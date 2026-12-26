@@ -1,0 +1,117 @@
+/** Meccanismi pronti: gli stessi della sezione «Meccanismi» e del menu Esempi. */
+import { addGroundGuide, addLink, addPoint, emptyDoc, newId, type MechDoc, type MPoint } from "./model/doc";
+
+type XY = [number, number];
+const rad = (d: number) => (d * Math.PI) / 180;
+const polar = (o: XY, r: number, deg: number): XY => [o[0] + r * Math.cos(rad(deg)), o[1] + r * Math.sin(rad(deg))];
+
+/** intersezione di due circonferenze; `side` = +1 a sinistra della retta a → b, −1 a destra */
+export function meet(a: XY, ra: number, b: XY, rb: number, side: 1 | -1): XY {
+  const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy);
+  const u = (d * d + ra * ra - rb * rb) / (2 * d), h2 = ra * ra - u * u;
+  if (h2 < 0) throw new Error("le circonferenze non si incontrano");
+  const h = side * Math.sqrt(h2);
+  return [a[0] + (u * dx - h * dy) / d, a[1] + (u * dy + h * dx) / d];
+}
+
+/** costruttore: punti, aste, guide e motori con meno parole */
+class Mech {
+  doc: MechDoc;
+  constructor(name: string) { this.doc = emptyDoc(name); }
+  ground(p: XY) { return addPoint(this.doc, p[0], p[1], "ground"); }
+  point(p: XY, trace = false) { return addPoint(this.doc, p[0], p[1], "free", trace); }
+  link(...pts: MPoint[]) { return addLink(this.doc, pts.map((p) => p.id)); }
+  slide(p: MPoint, angle = 0) { addGroundGuide(this.doc, p.id, angle); }
+  slot(p: MPoint, link: { id: string }, a: MPoint, b: MPoint) {
+    this.doc.guides.push({ id: newId(this.doc, "g"), point: p.id, on: { type: "link", link: link.id, a: a.id, b: b.id } });
+  }
+  motor(p: MPoint, link: { id: string }, rpm = 30) { this.doc.motors.push({ id: newId(this.doc, "m"), pivot: p.id, link: link.id, rpm }); }
+}
+
+export function sliderCrank(crank = 40, rod = 120, offset = 0, deg = 60, name = "Biella-manovella"): MechDoc {
+  const m = new Mech(name);
+  const O: XY = [0, 0], B = polar(O, crank, deg);
+  const C: XY = [B[0] + Math.sqrt(rod ** 2 - (B[1] - offset) ** 2), offset];
+  const a = m.ground(O), b = m.point(B), c = m.point(C, true);
+  m.motor(a, m.link(a, b));
+  m.link(b, c);
+  m.slide(c);
+  return m.doc;
+}
+
+export function fourBar(crank: number, rod: number, rocker: number, frame: number, deg = 60, coupler?: XY, name = "Quadrilatero articolato"): MechDoc {
+  const m = new Mech(name);
+  const A: XY = [0, 0], D: XY = [frame, 0], B = polar(A, crank, deg), C = meet(B, rod, D, rocker, 1);
+  const a = m.ground(A), b = m.point(B), c = m.point(C, !coupler), d = m.ground(D);
+  m.motor(a, m.link(a, b));
+  if (coupler) {
+    const ux = (C[0] - B[0]) / rod, uy = (C[1] - B[1]) / rod;
+    const p = m.point([B[0] + coupler[0] * ux - coupler[1] * uy, B[1] + coupler[0] * uy + coupler[1] * ux], true);
+    m.link(b, c, p);
+  } else m.link(b, c);
+  m.link(c, d);
+  return m.doc;
+}
+
+/** glifo oscillante: ritorno rapido, come nella limatrice */
+function shaper(): MechDoc {
+  const m = new Mech("Glifo oscillante a ritorno rapido");
+  const O: XY = [0, 0], B = polar(O, 35, 30), Q: XY = [0, -90];
+  const d = Math.hypot(B[0] - Q[0], B[1] - Q[1]);
+  const E: XY = [Q[0] + ((B[0] - Q[0]) / d) * 170, Q[1] + ((B[1] - Q[1]) / d) * 170];
+  const F: XY = [E[0] + Math.sqrt(90 ** 2 - (E[1] - 75) ** 2), 75];
+  const o = m.ground(O), b = m.point(B), q = m.ground(Q), e = m.point(E), f = m.point(F, true);
+  m.motor(o, m.link(o, b));
+  const arm = m.link(q, e);
+  m.slot(b, arm, q, e);
+  m.link(e, f);
+  m.slide(f);
+  return m.doc;
+}
+
+/** quadro scozzese: la guida è verticale su un carrello che trasla, il moto è sinusoidale puro */
+function scotchYoke(): MechDoc {
+  const m = new Mech("Glifo a croce (quadro scozzese)");
+  const O: XY = [0, 0], B = polar(O, 40, 50);
+  const o = m.ground(O), b = m.point(B);
+  const lo = m.point([B[0], -55]), hi = m.point([B[0], 55]), s1 = m.point([B[0] + 90, 0]), s2 = m.point([B[0] + 150, 0], true);
+  m.motor(o, m.link(o, b));
+  const yoke = m.link(lo, hi, s1, s2);
+  m.slot(b, yoke, lo, hi);
+  m.slide(s1); m.slide(s2);
+  return m.doc;
+}
+
+/** gamba di Theo Jansen, con le misure originali (×1,5) */
+function jansen(): MechDoc {
+  const m = new Mech("Gamba di Jansen");
+  const k = 1.5, O: XY = [0, 0], P: XY = [-38 * k, -7.8 * k], C = polar(O, 15 * k, 20);
+  const D = meet(P, 41.5 * k, C, 50 * k, 1), E = meet(P, 39.3 * k, C, 61.9 * k, -1);
+  const F = meet(P, 40.1 * k, D, 55.8 * k, 1);
+  const G = meet(F, 39.4 * k, E, 36.7 * k, -1), H = meet(G, 65.7 * k, E, 49 * k, -1);
+  const o = m.ground(O), p = m.ground(P), c = m.point(C), d = m.point(D), e = m.point(E), f = m.point(F), g = m.point(G), h = m.point(H, true);
+  m.motor(o, m.link(o, c));
+  m.link(c, d); m.link(c, e);
+  m.link(p, d, f); m.link(p, e);
+  m.link(f, g); m.link(g, e, h);
+  return m.doc;
+}
+
+/** quadrilatero di Hoecken: un tratto della traiettoria di P è quasi rettilineo e a velocità quasi costante */
+function hoecken(): MechDoc {
+  const d = fourBar(30, 75, 75, 60, 200, [150, 0], "Moto quasi rettilineo di Hoecken");
+  return d;
+}
+
+export interface Example { id: string; name: string; note: string; build: () => MechDoc }
+export const EXAMPLES: Example[] = [
+  { id: "biella", name: "Biella-manovella", note: "Rotazione in moto alternativo", build: () => sliderCrank() },
+  { id: "eccentrico", name: "Biella-manovella eccentrica", note: "Guida disassata: ritorno più rapido", build: () => sliderCrank(40, 120, -30, 60, "Biella-manovella eccentrica") },
+  { id: "quadrilatero", name: "Quadrilatero articolato", note: "Manovella-bilanciere con punto di biella", build: () => fourBar(40, 120, 80, 100, 60, [60, 45]) },
+  { id: "parallelogramma", name: "Parallelogramma", note: "La biella trasla senza ruotare", build: () => fourBar(50, 120, 50, 120, 60, [60, 40], "Parallelogramma articolato") },
+  { id: "bilanciere", name: "Doppio bilanciere", note: "Non fa giri completi: il motore inverte", build: () => fourBar(80, 60, 80, 120, 60, [30, -50], "Doppio bilanciere") },
+  { id: "glifo", name: "Glifo oscillante", note: "Ritorno rapido della limatrice", build: shaper },
+  { id: "scozzese", name: "Quadro scozzese", note: "Moto sinusoidale puro", build: scotchYoke },
+  { id: "hoecken", name: "Hoecken", note: "Tratto quasi rettilineo", build: hoecken },
+  { id: "jansen", name: "Gamba di Jansen", note: "Meccanismo che cammina, 7 corpi mobili", build: jansen },
+];

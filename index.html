@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Motiontrack</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%232563eb' stroke-width='3'%3E%3Cpath d='M7 24 L12 9 L26 24' stroke-linejoin='round'/%3E%3Ccircle cx='7' cy='24' r='3' fill='white'/%3E%3Ccircle cx='12' cy='9' r='3' fill='white'/%3E%3Ccircle cx='26' cy='24' r='3' fill='white'/%3E%3C/svg%3E">
+  <meta name="theme-color" content="#2563eb">
+</head>
+<body>
+<div id="app">
+  <header id="toolbar">
+    <div class="tb-left">
+      <div class="brand">Motiontrack <span id="app-version" class="version"></span></div>
+      <details id="file-menu" class="menu">
+        <summary title="Progetti, salvataggio, importa ed esporta">File ▾</summary>
+        <div class="menu-body menu-list">
+          <button data-act="projects" title="Apri o elimina i progetti salvati">Progetti…</button>
+          <button data-act="new" title="Nuovo foglio vuoto">Nuovo</button>
+          <hr>
+          <button data-act="save">Salva <kbd>Ctrl+S</kbd></button>
+          <button data-act="save-copy" title="Salva come progetto nuovo e continua su quello">Salva una copia</button>
+          <hr>
+          <button data-act="import">Importa file .motiontrack…</button>
+          <button data-act="export">Esporta file .motiontrack</button>
+          <button data-act="export-svg" title="Il disegno come si vede, in SVG vettoriale">Esporta disegno SVG</button>
+          <button data-act="export-csv" title="Posizioni, velocità e accelerazioni di tutto il ciclo, da aprire con Excel">Esporta dati CSV</button>
+          <hr>
+          <button data-act="manual">Manuale d'uso…</button>
+        </div>
+      </details>
+      <span class="doc"><span id="doc-name"></span> <span id="save-state" class="save-state" role="status"></span></span>
+    </div>
+    <div class="mode-switch" role="group" aria-label="Modalità">
+      <button id="btn-draw" data-act="mode-draw" aria-pressed="true" title="Disegna e modifica il meccanismo">✎ Disegno</button>
+      <button id="btn-sim" data-act="mode-sim" aria-pressed="false" title="Anima il meccanismo">▶ Simula</button>
+    </div>
+    <div class="tb-right">
+      <select id="examples" aria-label="Esempi"><option value="">Esempi…</option></select>
+      <button id="status" class="status ok" data-act="issues" aria-expanded="false" aria-controls="issues-panel" title="Controllo del meccanismo: fai clic per l'elenco dei problemi">…</button>
+    </div>
+    <input type="file" id="file-input" accept=".motiontrack,.json,application/json" hidden>
+  </header>
+  <div id="cmdbar" role="toolbar" aria-label="Comandi di modifica"></div>
+
+  <nav id="rail" aria-label="Sezioni della palette">
+    <button data-rail="draw" title="Elementi da disegnare"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 15 L9 5 L16 14"/><circle cx="4" cy="15" r="1.8"/><circle cx="9" cy="5" r="1.8"/><circle cx="16" cy="14" r="1.8"/></svg>Disegna</button>
+    <button data-rail="ready" title="Meccanismi pronti da aggiungere al foglio"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="6" height="6"/><rect x="11" y="3" width="6" height="6"/><rect x="3" y="11" width="6" height="6"/><rect x="11" y="11" width="6" height="6"/></svg>Pronti</button>
+  </nav>
+  <aside id="palette" aria-label="Elementi"></aside>
+
+  <main id="stage">
+    <svg id="canvas" xmlns="http://www.w3.org/2000/svg" aria-label="Foglio del meccanismo">
+      <defs>
+        <pattern id="grid-pattern" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1.2" cy="1.2" r="1.2" class="grid-dot"/></pattern>
+      </defs>
+      <rect id="grid" width="100%" height="100%" fill="url(#grid-pattern)"/>
+      <g id="viewport"></g>
+    </svg>
+    <div id="hint" class="hint" role="status" hidden></div>
+    <div id="view-tools" class="floating">
+      <button data-act="zoom-out" title="Riduci" aria-label="Riduci" class="ic"></button>
+      <button id="zoom-level" data-act="zoom-reset" title="Zoom al 100% (1 mm = 2 pixel)">100%</button>
+      <button data-act="zoom-in" title="Ingrandisci" aria-label="Ingrandisci" class="ic"></button>
+      <button data-act="fit" title="Adatta la vista (F)" aria-label="Adatta" class="ic"></button>
+      <details id="view-filter" class="menu up">
+        <summary title="Scegli cosa mostrare">Mostra ▾</summary>
+        <div class="menu-body" id="view-filter-body"></div>
+      </details>
+    </div>
+  </main>
+
+  <aside id="side"><section id="properties" aria-label="Proprietà"></section></aside>
+
+  <section id="issues-panel" class="popover" aria-label="Controllo del meccanismo" hidden>
+    <header><h2>Controllo del meccanismo</h2><button data-act="issues" class="icon" aria-label="Chiudi">✕</button></header>
+    <ul id="issues"></ul>
+  </section>
+
+  <section id="sim-bar" aria-label="Simulazione" hidden>
+    <div class="dock-bar">
+      <button id="btn-play" data-act="play" class="primary" title="Pausa / avvia (barra spaziatrice)">⏸ Pausa</button>
+      <button data-act="restart" title="Torna alla posizione disegnata">⟲ Ricomincia</button>
+      <label class="speed">Velocità
+        <select id="sim-speed" aria-label="Velocità della simulazione">
+          <option value="0.1">0,1×</option><option value="0.25">0,25×</option><option value="0.5">0,5×</option>
+          <option value="1" selected>1× tempo reale</option><option value="2">2×</option><option value="4">4×</option>
+        </select></label>
+      <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Posizione nel ciclo" title="Trascina per portare il meccanismo in una posizione precisa">
+      <span id="sim-time" class="sim-time"></span>
+      <span class="spacer"></span>
+      <label class="speed">Grafico <select id="graph-q" aria-label="Grandezza del grafico"></select></label>
+      <button data-act="export-csv" title="Scarica posizioni, velocità e accelerazioni di tutto il ciclo">CSV</button>
+    </div>
+    <div id="graph" hidden></div>
+  </section>
+
+  <div id="projects-dialog" class="overlay" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="projects-title">
+      <header><h2 id="projects-title">Progetti</h2><button data-act="close-dialog" class="icon" aria-label="Chiudi">✕</button></header>
+      <p id="store-label" class="store-label"></p>
+      <ul id="projects-list"></ul>
+    </div>
+  </div>
+  <div id="manual-dialog" class="overlay" hidden>
+    <div class="dialog wide" role="dialog" aria-modal="true" aria-labelledby="manual-title">
+      <header><h2 id="manual-title">Manuale d'uso</h2><button data-act="close-dialog" class="icon" aria-label="Chiudi">✕</button></header>
+      <div id="manual-tabs" class="manual-tabs" role="tablist"></div>
+      <div id="manual" class="manual"></div>
+    </div>
+  </div>
+  <div id="toast" role="status" aria-live="polite"></div>
+</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

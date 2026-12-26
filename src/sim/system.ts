@@ -1,0 +1,268 @@
+/**
+ * Equazioni di vincolo del meccanismo in coordinate dei punti, Φ(q, t) = 0, con lo jacobiano
+ * e i termini che servono per velocità e accelerazioni. Tutte le equazioni sono in millimetri
+ * e hanno derivate dell'ordine di 1, così una sola tolleranza vale per tutte.
+ *
+ * Le stesse formule sono spiegate in docs/manuale/calcoli.md.
+ */
+import { type MechDoc, linkOf } from "../model/doc";
+
+type Vec = Float64Array;
+
+/** riga dello jacobiano: coppie (coordinata, derivata) */
+interface Row {
+  phi(q: Vec, t: number): number;
+  jac(q: Vec, t: number, add: (coord: number, v: number) => void): void;
+  /** −∂Φ/∂t: termine noto delle velocità (0 se il vincolo non dipende dal tempo) */
+  nu?(q: Vec, t: number): number;
+  /** termine noto delle accelerazioni: J·q̈ = γ(q, q̇, t) */
+  gamma?(q: Vec, v: Vec, t: number): number;
+}
+
+export interface System {
+  /** coordinate di tutti i punti nella posizione disegnata: x0, y0, x1, y1… */
+  q0: Vec;
+  /** per ogni coordinata, la sua colonna tra le incognite; −1 se il punto è fermo */
+  col: Int32Array;
+  /** numero di incognite */
+  n: number;
+  rows: Row[];
+  /** quante delle righe (le ultime) sono dei motori */
+  motorRows: number;
+  /** dimensione caratteristica in mm, per le tolleranze */
+  size: number;
+  index: Map<string, number>;
+}
+
+/** base del riferimento di un corpo: i suoi primi due punti, oppure i due più lontani se i primi sono troppo vicini */
+export function basePair(doc: MechDoc, linkId: string): [string, string] {
+  const l = linkOf(doc, linkId)!;
+  const pts = l.points.map((id) => doc.points.find((p) => p.id === id)!);
+  let best: [string, string] = [l.points[0]!, l.points[1]!], d = -1;
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
+    const e = Math.hypot(pts[i]!.x - pts[j]!.x, pts[i]!.y - pts[j]!.y);
+    if (e > d + 1e-9) { d = e; best = [pts[i]!.id, pts[j]!.id]; }
+  }
+  const first = Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y);
+  return first > 0.05 * d ? [l.points[0]!, l.points[1]!] : best;
+}
+
+/** coordinate di un punto nel riferimento del corpo, in mm: lungo la base e perpendicolare (a sinistra) */
+export function localOf(doc: MechDoc, linkId: string, pointId: string): [number, number] {
+  const [a, b, p] = [...basePair(doc, linkId), pointId].map((id) => doc.points.find((q) => q.id === id)! as XY) as [XY, XY, XY];
+  const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1, rx = p.x - a.x, ry = p.y - a.y;
+  return [(rx * dx + ry * dy) / L, (dx * ry - dy * rx) / L];
+}
+interface XY { x: number; y: number }
+
+/** misure diverse da quelle disegnate: distanza tra i punti base di un corpo, o posizione di un altro suo punto */
+export interface Override { link: string; length?: number; local?: { point: string; u: number; v: number } }
+
+export function buildSystem(doc: MechDoc, change?: Override): System {
+  const N = doc.points.length;
+  const index = new Map(doc.points.map((p, i) => [p.id, i]));
+  const q0 = new Float64Array(2 * N);
+  doc.points.forEach((p, i) => { q0[2 * i] = p.x; q0[2 * i + 1] = p.y; });
+
+  // un punto mobile senza aste né guide resta dov'è: non è un grado di libertà del meccanismo
+  const used = new Set([...doc.links.flatMap((l) => l.points)]);
+  const col = new Int32Array(2 * N).fill(-1);
+  let n = 0;
+  doc.points.forEach((p, i) => {
+    if (p.kind === "ground" || !used.has(p.id)) return;
+    col[2 * i] = n++; col[2 * i + 1] = n++;
+  });
+
+  const rows: Row[] = [];
+  const at = (id: string) => index.get(id)! * 2;
+  let size = 1;
+
+  for (const l of doc.links) {
+    const [ida, idb] = basePair(doc, l.id);
+    const a = at(ida), b = at(idb);
+    const dx = q0[b]! - q0[a]!, dy = q0[b + 1]! - q0[a + 1]!;
+    const drawn = Math.hypot(dx, dy);
+    const ov = change?.link === l.id ? change : undefined;
+    const L = ov?.length ?? drawn;
+    if (!(L > 1e-9) || !(drawn > 1e-9)) continue; // asta di lunghezza nulla: la segnala la validazione
+    size = Math.max(size, L);
+    // distanza costante: (|d|² − L²) / 2L = 0
+    rows.push({
+      phi: (q) => ((q[b]! - q[a]!) ** 2 + (q[b + 1]! - q[a + 1]!) ** 2 - L * L) / (2 * L),
+      jac: (q, _t, add) => {
+        const ex = (q[b]! - q[a]!) / L, ey = (q[b + 1]! - q[a + 1]!) / L;
+        add(b, ex); add(b + 1, ey); add(a, -ex); add(a + 1, -ey);
+      },
+      gamma: (_q, v) => -((v[b]! - v[a]!) ** 2 + (v[b + 1]! - v[a + 1]!) ** 2) / L,
+    });
+    // gli altri punti hanno coordinate costanti nel riferimento del corpo: P = A + α·d + β·d⊥
+    for (const id of l.points) {
+      if (id === ida || id === idb) continue;
+      const p = at(id);
+      const [u, v] = ov?.local?.point === id ? [ov.local.u, ov.local.v] : localOf(doc, l.id, id);
+      const al = u / L, be = v / L;
+      rows.push({
+        phi: (q) => q[p]! - q[a]! - al * (q[b]! - q[a]!) + be * (q[b + 1]! - q[a + 1]!),
+        jac: (_q, _t, add) => { add(p, 1); add(a, al - 1); add(b, -al); add(b + 1, be); add(a + 1, -be); },
+      }, {
+        phi: (q) => q[p + 1]! - q[a + 1]! - al * (q[b + 1]! - q[a + 1]!) - be * (q[b]! - q[a]!),
+        jac: (_q, _t, add) => { add(p + 1, 1); add(a + 1, al - 1); add(b + 1, -al); add(b, -be); add(a, be); },
+      });
+    }
+  }
+
+  for (const g of doc.guides) {
+    const p = at(g.point);
+    if (g.on.type === "ground") {
+      const th = (g.on.angle * Math.PI) / 180, nx = -Math.sin(th), ny = Math.cos(th);
+      const x0 = q0[p]!, y0 = q0[p + 1]!;
+      rows.push({
+        phi: (q) => nx * (q[p]! - x0) + ny * (q[p + 1]! - y0),
+        jac: (_q, _t, add) => { add(p, nx); add(p + 1, ny); },
+      });
+    } else {
+      const a = at(g.on.a), b = at(g.on.b);
+      const dx0 = q0[b]! - q0[a]!, dy0 = q0[b + 1]! - q0[a + 1]!;
+      const L = Math.hypot(dx0, dy0);
+      if (!(L > 1e-9)) continue;
+      // distanza dalla retta a–b uguale a quella disegnata (0 se il punto è sulla retta)
+      const h = (dx0 * (q0[p + 1]! - q0[a + 1]!) - dy0 * (q0[p]! - q0[a]!)) / L;
+      rows.push({
+        phi: (q) => ((q[b]! - q[a]!) * (q[p + 1]! - q[a + 1]!) - (q[b + 1]! - q[a + 1]!) * (q[p]! - q[a]!)) / L - h,
+        jac: (q, _t, add) => {
+          const dx = q[b]! - q[a]!, dy = q[b + 1]! - q[a + 1]!, rx = q[p]! - q[a]!, ry = q[p + 1]! - q[a + 1]!;
+          add(b, ry / L); add(b + 1, -rx / L); add(p, -dy / L); add(p + 1, dx / L);
+          add(a, (dy - ry) / L); add(a + 1, (rx - dx) / L);
+        },
+        gamma: (_q, v) => -2 * ((v[b]! - v[a]!) * (v[p + 1]! - v[a + 1]!) - (v[b + 1]! - v[a + 1]!) * (v[p]! - v[a]!)) / L,
+      });
+    }
+  }
+
+  let motorRows = 0;
+  for (const m of doc.motors) {
+    const p = at(m.pivot);
+    const l = linkOf(doc, m.link)!;
+    // il punto del corpo più lontano dalla cerniera segue la direzione u(t) del motore
+    let far = -1, d = 0;
+    for (const id of l.points) {
+      const e = Math.hypot(q0[at(id)]! - q0[p]!, q0[at(id) + 1]! - q0[p + 1]!);
+      if (e > d) { d = e; far = at(id); }
+    }
+    if (far < 0) continue;
+    const k = far, w = (m.rpm * 2 * Math.PI) / 60;
+    const th0 = Math.atan2(q0[k + 1]! - q0[p + 1]!, q0[k]! - q0[p]!);
+    motorRows++;
+    rows.push({
+      phi: (q, t) => Math.cos(th0 + w * t) * (q[k + 1]! - q[p + 1]!) - Math.sin(th0 + w * t) * (q[k]! - q[p]!),
+      jac: (_q, t, add) => {
+        const c = Math.cos(th0 + w * t), s = Math.sin(th0 + w * t);
+        add(k + 1, c); add(p + 1, -c); add(k, -s); add(p, s);
+      },
+      nu: (q, t) => w * (Math.sin(th0 + w * t) * (q[k + 1]! - q[p + 1]!) + Math.cos(th0 + w * t) * (q[k]! - q[p]!)),
+      gamma: (q, v, t) => {
+        const c = Math.cos(th0 + w * t), s = Math.sin(th0 + w * t);
+        const dx = q[k]! - q[p]!, dy = q[k + 1]! - q[p + 1]!, vx = v[k]! - v[p]!, vy = v[k + 1]! - v[p + 1]!;
+        return w * w * (c * dy - s * dx) + 2 * w * (s * vy + c * vx);
+      },
+    });
+  }
+  return { q0, col, n, rows, motorRows, size, index };
+}
+
+/** jacobiano denso, una riga per vincolo */
+export function jacobian(s: System, q: Vec, t: number, rows = s.rows): Float64Array[] {
+  return rows.map((r) => {
+    const out = new Float64Array(s.n);
+    r.jac(q, t, (c, v) => { const k = s.col[c]!; if (k >= 0) out[k]! += v; });
+    return out;
+  });
+}
+
+/** rango numerico: ortogonalizzazione delle righe con scelta della riga più grande */
+export function rank(rowsIn: Float64Array[], tol = 1e-7): number {
+  const rows = rowsIn.map((r) => Float64Array.from(r));
+  let r = 0;
+  for (;;) {
+    let best = -1, bn = tol * tol;
+    rows.forEach((v, i) => { let s = 0; for (const x of v) s += x * x; if (s > bn) { bn = s; best = i; } });
+    if (best < 0) return r;
+    r++;
+    const u = rows.splice(best, 1)[0]!, inv = 1 / Math.sqrt(bn);
+    for (let i = 0; i < u.length; i++) u[i]! *= inv;
+    for (const v of rows) {
+      let d = 0;
+      for (let i = 0; i < u.length; i++) d += u[i]! * v[i]!;
+      for (let i = 0; i < u.length; i++) v[i]! -= d * u[i]!;
+    }
+  }
+}
+
+/** fattorizzazione di JᵀJ + λI; regge vincoli sovrabbondanti ma compatibili (per esempio tre manovelle parallele) */
+export class Factor {
+  private L: Float64Array[];
+  /** vero se JᵀJ è (quasi) singolare: punto di cambio o meccanismo non determinato */
+  singular = false;
+  constructor(private J: Float64Array[], private n: number) {
+    const A = Array.from({ length: n }, () => new Float64Array(n));
+    for (const r of J) for (let i = 0; i < n; i++) {
+      const ri = r[i]!;
+      if (ri !== 0) for (let j = 0; j <= i; j++) A[i]![j]! += ri * r[j]!;
+    }
+    for (let i = 0; i < n; i++) A[i]![i]! += 1e-13;
+    for (let i = 0; i < n; i++) for (let j = 0; j <= i; j++) {
+      let s = A[i]![j]!;
+      for (let k = 0; k < j; k++) s -= A[i]![k]! * A[j]![k]!;
+      if (i === j) {
+        if (s < 1e-9) this.singular = true;
+        A[i]![i] = Math.sqrt(Math.max(s, 1e-14));
+      } else A[i]![j] = s / A[j]![j]!;
+    }
+    this.L = A;
+  }
+  /** soluzione ai minimi quadrati di J·x = b */
+  solve(b: ArrayLike<number>): Float64Array {
+    const { n, L, J } = this, x = new Float64Array(n);
+    J.forEach((r, k) => { const bk = b[k]!; if (bk !== 0) for (let i = 0; i < n; i++) x[i]! += r[i]! * bk; });
+    for (let i = 0; i < n; i++) {
+      let s = x[i]!;
+      for (let k = 0; k < i; k++) s -= L[i]![k]! * x[k]!;
+      x[i] = s / L[i]![i]!;
+    }
+    for (let i = n - 1; i >= 0; i--) {
+      let s = x[i]!;
+      for (let k = i + 1; k < n; k++) s -= L[k]![i]! * x[k]!;
+      x[i] = s / L[i]![i]!;
+    }
+    return x;
+  }
+}
+
+/** Newton–Raphson da `guess`; null se non converge (il meccanismo non si chiude in quella posizione) */
+export function solvePosition(s: System, guess: Vec, t: number, maxIter = 25): Vec | null {
+  const q = Float64Array.from(guess);
+  const tol = 1e-9 * s.size;
+  for (let it = 0; it < maxIter; it++) {
+    const phi = s.rows.map((r) => -r.phi(q, t));
+    let e = 0;
+    for (const f of phi) e = Math.max(e, Math.abs(f));
+    if (!Number.isFinite(e)) return null;
+    if (e < tol) return q;
+    const dx = new Factor(jacobian(s, q, t), s.n).solve(phi);
+    // passo limitato: lontano dalla soluzione Newton può saltare su un'altra configurazione
+    let m = 0;
+    for (const v of dx) m = Math.max(m, Math.abs(v));
+    const f = Math.min(1, (0.5 * s.size) / (m || 1));
+    for (let c = 0; c < q.length; c++) { const k = s.col[c]!; if (k >= 0) q[c]! += f * dx[k]!; }
+  }
+  return null;
+}
+
+/** velocità e accelerazioni di tutte le coordinate nella posizione q */
+export function solveMotion(s: System, q: Vec, t: number): { v: Vec; a: Vec; singular: boolean } {
+  const f = new Factor(jacobian(s, q, t), s.n);
+  const spread = (x: Float64Array) => { const out = new Float64Array(q.length); s.col.forEach((k, c) => { if (k >= 0) out[c] = x[k]!; }); return out; };
+  const v = spread(f.solve(s.rows.map((r) => r.nu?.(q, t) ?? 0)));
+  const a = spread(f.solve(s.rows.map((r) => r.gamma?.(q, v, t) ?? 0)));
+  return { v, a, singular: f.singular };
+}
