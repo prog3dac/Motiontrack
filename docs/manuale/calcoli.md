@@ -71,9 +71,8 @@ parallela, più interna del raggio del rullo; più esterna in una camma interna.
   in mm/rad, e disassamento (positivo dal lato in cui la rotazione solleva) e h altezza del rullo sul centro, misurata lungo la guida. Per una lineare tan α = |s′| se la guida è perpendicolare alla piastra.
 - Raggio di curvatura del profilo: quello della curva primitiva meno il raggio del rullo, dov'è convessa vista dal materiale. Se è negativo c'è sottotaglio. Di una gola si controllano i due fianchi.
 
-**A verme.** Il tamburo si tratta sviluppato in piano: sotto il rullo la superficie si muove di lato di R·φ, con R raggio del tamburo, e la gola è la curva di W vista da
-quella superficie. L'angolo di pressione è quindi tan α = |s′| / R per una punteria lungo l'asse. La spinta ha una componente lungo l'asse e una laterale, che dà la coppia
-e va sulle guide o sulla cerniera della leva. Con una leva l'asse passa per il rullo a metà alzata. Lo scostamento del rullo dall'asse si misura in piano invece che sull'arco: è l'approssimazione segnalata dall'avviso.
+**A nervatura.** I due rulli sono fissati al cedente nella direzione in cui si muove, a distanza spessore + 2·raggio del rullo. Il fianco esterno è la parallela interna
+al percorso del primo rullo, quello interno la parallela esterna al percorso del secondo. Dove l'angolo di pressione è α lo spessore è circa (spessore + 2r)·cos α − 2r.
 
 **Coniugate.** Il secondo rullo è fissato al cedente dalla parte opposta e la sua camma si ricava con le stesse formule. La distanza tra i rulli, o l'angolo tra i bracci,
 è quella che lo porta sul raggio base 2 quando il primo è all'alzata massima.
@@ -82,7 +81,7 @@ Massimi e minimi si cercano ogni mezzo grado, o ogni 1/720 della corsa. Lo spigo
 
 Il vincolo agisce lungo la normale, quindi la sua forza è la spinta di contatto.
 Non ci sono attriti, né massa del rullo, e il contatto non si interrompe mai: una spinta negativa segnala il distacco, ma il moto resta quello della legge.
-Nelle camme coniugate, dove la spinta sarebbe negativa, le forze si ricalcolano con il contatto opposto, che ha un altro punto e un'altra normale.
+Nelle camme coniugate e a nervatura, dove la spinta sarebbe negativa, le forze si ricalcolano con il contatto opposto, che ha un altro punto e un'altra normale.
 Sugli spigoli delle leggi a velocità costante l'accelerazione è infinita e non viene contata.
 
 ## Quote di un elemento
@@ -147,6 +146,6 @@ Per le forze confrontano la coppia del biella-manovella con il lavoro virtuale, 
 accelerata e la spinta di un cilindro con l'equilibrio dei momenti. Per la ricerca controllano che una curva nota si ritrovi entro il 2% della sua larghezza.
 Per le asole confrontano velocità e accelerazione angolare della leva con le formule del glifo oscillante, e gli angoli di arresto con quelli geometrici.
 Per le quote controllano fori, angoli e tangenze con i valori esatti, il rifiuto delle quote ripetute o incompatibili e che un elemento bloccato resti uguale trascinandone i punti.
-Per ogni tipo di camma, nei due versi, controllano che il profilo tocchi il rullo in tutto il ciclo e che la potenza dell'azionamento sia quella di carichi e inerzia. Per quella a verme confrontano spinta, coppia e angolo di pressione con il tamburo sviluppato.
+Per ogni tipo di camma, nei due versi, controllano che il profilo tocchi il rullo in tutto il ciclo e che la potenza dell'azionamento sia quella di carichi e inerzia.
 Per le camme a rullo confrontano moto, velocità e accelerazione del cedente con la legge, nei due versi di rotazione; la distanza tra rullo e profilo con il raggio del
 rullo; l'angolo di pressione con la formula; la spinta con l'equilibrio della punteria e la potenza con il lavoro virtuale.

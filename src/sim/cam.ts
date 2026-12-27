@@ -3,7 +3,7 @@
  * Il moto si descrive nel riferimento del foglio, con origine nel punto `pivot` della camma nella posizione disegnata, in funzione
  * della coordinata di legge φ: radianti per una camma che gira, mm per una lineare. Togliendo il moto della camma si ha il profilo.
  */
-import { type CamType, corePoints, dist, guideOf, isCamBody, linkOf, type MCam, type MCamStep, type MechDoc, type MLink, pointOf } from "../model/doc";
+import { type CamType, corePoints, dist, guideOf, linkOf, type MCam, type MCamStep, type MechDoc, type MLink, pointOf } from "../model/doc";
 import type { Cycle } from "./cycle";
 import { profile } from "./drive";
 
@@ -63,14 +63,11 @@ export function camDir(doc: MechDoc, c: MCam): 1 | -1 {
 }
 
 /** tipi adatti a come si muovono la camma e il suo cedente */
-export function camTypes(doc: MechDoc, c: MCam): CamType[] {
-  if (c.linear) return ["roller", "groove"];
-  // il tamburo gira fuori dal piano: il suo corpo non può portare altro
-  const l = linkOf(doc, c.link), alone = !!l && isCamBody(doc, l) && doc.cams.filter((x) => x.link === c.link).length === 1;
-  return ["roller", "groove", "ring", "twin", ...(alone ? ["barrel" as const] : [])];
+export function camTypes(c: MCam): CamType[] {
+  return c.linear ? ["roller", "groove"] : ["roller", "groove", "rib", "ring", "twin"];
 }
 /** la camma trattiene il cedente anche quando questo tenderebbe a staccarsi */
-export const isPositive = (c: MCam) => c.type === "groove" || c.type === "twin" || c.type === "barrel";
+export const isPositive = (c: MCam) => c.type === "groove" || c.type === "rib" || c.type === "twin";
 /** contatto in un punto della legge, visto dal foglio */
 export interface CamPoint {
   /** punto del cedente su cui agisce la spinta: il centro del rullo */
@@ -105,13 +102,9 @@ export interface CamMotion extends CamContact {
   offset: number;
   /** mm percorsi dal cedente per ogni unità di alzata: 1 su guida, l'arco di un grado su leva */
   unit: number;
-  /** quanto avanza la superficie sotto il rullo per ogni unità di φ, per le camme che non sono dischi */
-  travel: XY | null;
-  /** asse del tamburo di una camma a verme, dal centro verso il rullo */
-  axis: XY | null;
   /** direzione in cui avanza una camma lineare, e quella che va dalla camma al cedente */
   along: XY; up: XY;
-  /** secondo contatto, dalla parte opposta: il rullo della camma coniugata */
+  /** secondo contatto, dalla parte opposta: il rullo della camma coniugata, o quello interno di una nervatura */
   mate?: CamContact & { /** distanza tra i due contatti (mm), o angolo tra i bracci (gradi) */ gap: number; /** il secondo punto rispetto al centro, nella posizione disegnata */ x: number; y: number };
   /** corpo del cedente, se non può girare per conto suo */
   body: { link: string; point: string } | null;
@@ -120,7 +113,7 @@ export interface CamMotion extends CamContact {
 /** quello che serve sia al moto sia a spostare il cedente; null se la camma non è definita */
 function setup(doc: MechDoc, c: MCam) {
   const f = followerOf(doc, c), l = linkOf(doc, c.link), O = pointOf(doc, c.pivot), Q = pointOf(doc, c.point);
-  if (!f || !l || !O || !Q || !c.law.length || !camTypes(doc, c).includes(c.type)) return null;
+  if (!f || !l || !O || !Q || !c.law.length || !camTypes(c).includes(c.type)) return null;
   const mark = c.linear ? partner(doc, l, c.pivot) : corePoints(doc, l).reduce((a, b) => (dist(pointOf(doc, b)!, O) > dist(pointOf(doc, a)!, O) + 1e-9 ? b : a), c.pivot);
   const X = Q.x - O.x, Y = Q.y - O.y, far = Math.hypot(X, Y), dir = camDir(doc, c);
   if (!mark || mark === c.pivot || far < 1e-6) return null;
@@ -145,7 +138,7 @@ function setup(doc: MechDoc, c: MCam) {
 export function camMotion(doc: MechDoc, c: MCam): CamMotion | null {
   const S = setup(doc, c);
   if (!S) return null;
-  const { f, X, Y, dir, along, up, inward, s0, u, E, R, away } = S, linear = !!c.linear, barrel = c.type === "barrel", r = c.roller, per = linear ? 1 : rad, slide = f.type === "slide";
+  const { f, X, Y, dir, along, up, inward, s0, u, E, R, away } = S, linear = !!c.linear, r = c.roller, per = linear ? 1 : rad, slide = f.type === "slide";
   const body = followerBody(doc, c, f), M0 = body && pointOf(doc, body.point)!, arm = M0 && { x: M0.x - S.Q.x, y: M0.y - S.Q.y };
   const law = (phi: number) => lawAt(c.law, phi / per, linear);
   /** punto del cedente che nella posizione disegnata è in (x, y), quando l'alzata vale s */
@@ -166,28 +159,29 @@ export function camMotion(doc: MechDoc, c: MCam): CamMotion | null {
     const q = pose(X, Y, s), m = slide ? arm : { x: E.x - q.x, y: E.y - q.y }, L2 = m.x * m.x + m.y * m.y, wx = x - q.x, wy = y - q.y;
     return [(wx * m.x + wy * m.y) / L2, (wy * m.x - wx * m.y) / L2];
   };
-  if (barrel && !(c.drum! > 0)) return null;
-  const low = pose(X, Y, 0), top = Math.max(...c.law.map((s) => s.to)), mid = pose(X, Y, top / 2), far = Math.hypot(mid.x, mid.y);
-  // con una leva l'asse del tamburo passa per il rullo a metà alzata, così l'arco se ne scosta poco
-  const axis = !barrel ? null : slide ? u : { x: mid.x / far, y: mid.y / far };
-  const travel = linear ? along : axis && { x: -axis.y * dir * c.drum!, y: axis.x * dir * c.drum! };
   // da che parte sta il materiale rispetto alla tangente
   const hand = linear ? (along.y * up.x - along.x * up.y > 0 ? 1 : -1) : dir;
 
-  const roller = (x0: number, y0: number) => (phi: number): CamPoint => {
+  /** rullo con il centro in (x0, y0); `out` −1 se tocca il profilo dall'interno */
+  const roller = (x0: number, y0: number, out = inward) => (phi: number): CamPoint => {
     const [s, v, a] = law(phi), { x, y } = pose(x0, y0, s), [dx, dy, ddx, ddy] = rates(x, y, v, a);
     // tangente e curvatura della curva primitiva, tolto il moto della camma
-    const tx = travel ? dx - travel.x : dx + dir * y, ty = travel ? dy - travel.y : dy - dir * x, T = Math.hypot(tx, ty) || 1;
-    const cx = travel ? ddx : ddx + 2 * dir * dy - x, cy = travel ? ddy : ddy - 2 * dir * dx - y;
-    const nx = (-inward * hand * ty) / T, ny = (inward * hand * tx) / T, curv = -(cx * nx + cy * ny) / (T * T);
-    const [mx, my] = slide ? [u.x, u.y] : [-(y - E.y) / R, (x - E.x) / R], [al, be] = share(x, y, s);
+    const tx = linear ? dx - along.x : dx + dir * y, ty = linear ? dy - along.y : dy - dir * x, T = Math.hypot(tx, ty) || 1;
+    const cx = linear ? ddx : ddx + 2 * dir * dy - x, cy = linear ? ddy : ddy - 2 * dir * dx - y;
+    const nx = (-out * hand * ty) / T, ny = (out * hand * tx) / T, curv = -(cx * nx + cy * ny) / (T * T);
+    const [mx, my] = slide ? [u.x, u.y] : [-(y - E.y) / Math.hypot(x - E.x, y - E.y), (x - E.x) / Math.hypot(x - E.x, y - E.y)], [al, be] = share(x, y, s);
     return { x, y, dx, dy, ddx, ddy, nx, ny, tx: tx / T, ty: ty / T, al, be, press: Math.acos(Math.min(1, Math.abs(nx * mx + ny * my))),
-      rho: curv > 1e-9 ? 1 / curv - r : Infinity, rho2: (barrel || c.type === "groove") && curv < -1e-9 ? -1 / curv - r : Infinity };
+      rho: curv > 1e-9 ? 1 / curv - r : Infinity, rho2: c.type === "groove" && curv < -1e-9 ? -1 / curv - r : Infinity };
   };
-  const pitch = linear ? low.x * up.x + low.y * up.y : Math.hypot(low.x, low.y);
-  const base = barrel ? pitch : pitch - inward * r;
+  const low = pose(X, Y, 0), top = Math.max(...c.law.map((s) => s.to)), pitch = linear ? low.x * up.x + low.y * up.y : Math.hypot(low.x, low.y);
+  const base = pitch - inward * r;
   let mate: CamMotion["mate"];
-  if (c.type === "twin") {
+  if (c.type === "rib") {
+    // il rullo interno sta di fronte a quello esterno, nella direzione in cui si muove il cedente
+    if (!(c.rib! > 0)) return null;
+    const gap = c.rib! + 2 * r, x = X - gap * (slide ? u.x : (-away * (Y - E.y)) / R), y = Y - gap * (slide ? u.y : (away * (X - E.x)) / R);
+    mate = { at: roller(x, y, -1), base: base - c.rib!, gap, x, y };
+  } else if (c.type === "twin") {
     // il secondo rullo tocca il raggio base della sua camma quando il primo è in cima
     const p2 = (c.base2 ?? base) + r, q = pose(X, Y, top);
     let m: XY, gap: number;
@@ -205,7 +199,7 @@ export function camMotion(doc: MechDoc, c: MCam): CamMotion | null {
     }
     mate = { at: roller(m.x, m.y), base: p2 - r, gap, ...m };
   }
-  return { type: f.type, linear, dir, per, phase: c.phase * per, mark: S.mark, pitch, base, offset: slide && !linear ? Math.abs(X * u.y - Y * u.x) : 0, unit: slide ? 1 : R * rad, travel, axis, along, up, body,
+  return { type: f.type, linear, dir, per, phase: c.phase * per, mark: S.mark, pitch, base, offset: slide && !linear ? Math.abs(X * u.y - Y * u.x) : 0, unit: slide ? 1 : R * rad, along, up, body,
     at: roller(X, Y), ...(mate ? { mate } : {}) };
 }
 
@@ -216,7 +210,7 @@ export function camMotion(doc: MechDoc, c: MCam): CamMotion | null {
 export function camPath(doc: MechDoc, c: MCam, base: number): ((f: number) => [number, number, number, number]) | null {
   const S = setup(doc, c);
   if (!S) return null;
-  const { f, O, X, Y, up, inward, s0, u, E, R, away } = S, pitch = base + (c.type === "barrel" ? 0 : inward * c.roller), height = X * up.x + Y * up.y;
+  const { f, O, X, Y, up, inward, s0, u, E, R, away } = S, pitch = base + inward * c.roller, height = X * up.x + Y * up.y;
   if (f.type === "slide") {
     const now = X * u.x + Y * u.y, e = X * u.y - Y * u.x;
     if (!c.linear && !(pitch > Math.abs(e))) return null;
@@ -240,9 +234,9 @@ export function camPath(doc: MechDoc, c: MCam, base: number): ((f: number) => [n
   return (k) => { const v = turned(rx, ry, away * k * (end - now)); return [O.x + E.x + v.x, O.y + E.y + v.y, -v.y / R, v.x / R]; };
 }
 
-/** porta un punto dal riferimento del foglio, con la camma a φ, a quello della camma ferma nella posizione disegnata; un tamburo si sviluppa in piano */
+/** porta un punto dal riferimento del foglio, con la camma a φ, a quello della camma ferma nella posizione disegnata */
 function onCam(m: CamMotion, phi: number, x: number, y: number): XY {
-  return m.travel ? { x: x - (phi - m.phase) * m.travel.x, y: y - (phi - m.phase) * m.travel.y } : turned(x, y, -m.dir * (phi - m.phase));
+  return m.linear ? { x: x - (phi - m.phase) * m.along.x, y: y - (phi - m.phase) * m.along.y } : turned(x, y, -m.dir * (phi - m.phase));
 }
 /** valori di φ da campionare: passo di circa mezzo grado, con gli estremi di ogni tratto */
 function angles(c: MCam, m: CamMotion, step = 0.5): number[] {
@@ -270,14 +264,11 @@ const reachOf = (p: XY[]) => p.reduce((a, q) => Math.max(a, Math.hypot(q.x, q.y)
  * o riempiti alternativamente. `cuts` sono le curve da lavorare, senza i contorni che servono solo al disegno.
  */
 export function camShape(c: MCam, m: CamMotion, step = 0.5): { solids: XY[][][]; cuts: { points: XY[]; closed: boolean }[] } {
-  if (m.axis) {
-    const a = m.axis, w = { x: -a.y, y: a.x }, R = c.drum!, flanks = [c.roller, -c.roller].map((d) => camProfile(c, m, step, d));
-    const s = flanks.flat().map((q) => q.x * a.x + q.y * a.y), lo = Math.min(...s) - c.roller, hi = Math.max(...s) + c.roller, at = (x: number, y: number): XY => ({ x: x * a.x + y * w.x, y: x * a.y + y * w.y });
-    // lo sviluppo della gola sta di fianco al tamburo
-    const shift = 1.5 * R - Math.min(...flanks.flat().map((q) => q.x * w.x + q.y * w.y));
-    return { solids: [[[at(lo, -R), at(hi, -R), at(hi, R), at(lo, R)]]], cuts: flanks.map((f) => ({ points: f.map((q) => ({ x: q.x + shift * w.x, y: q.y + shift * w.y })), closed: false })) };
-  }
   const p = camProfile(c, m, step), closed = !m.linear;
+  if (c.type === "rib" && m.mate) {
+    const q = camProfile(c, m, step, c.roller, m.mate), r = reachOf(p);
+    return { solids: [[circle(r + Math.max(2.5 * c.roller, 0.12 * r))], [p, q]], cuts: [{ points: p, closed }, { points: q, closed }] };
+  }
   if (c.type === "ring") { const r = reachOf(p); return { solids: [[circle(r + Math.max(1.5 * c.roller, 0.12 * r)), p]], cuts: [{ points: p, closed }] }; }
   const other = c.type === "groove" ? camProfile(c, m, step, -c.roller) : null, cuts = [{ points: p, closed }, ...(other ? [{ points: other, closed }] : [])];
   if (m.linear) {
@@ -291,24 +282,9 @@ export function camShape(c: MCam, m: CamMotion, step = 0.5): { solids: XY[][][];
   if (c.type === "twin" && m.mate) { const q = camProfile(c, m, step, c.roller, m.mate); return { solids: [[q], [p]], cuts: [...cuts, { points: q, closed }] }; }
   return { solids: [[p]], cuts };
 }
-/** gola di un tamburo sulla metà che si vede, con la camma a φ: contorno chiuso, rispetto al centro */
-export function camGroove(c: MCam, m: CamMotion, phi: number): XY[] {
-  const a = m.axis!, R = c.drum!, w = { x: m.travel!.x / R, y: m.travel!.y / R }, edge = (d: number) => Array.from({ length: 91 }, (_, i): XY => {
-    const back = ((i - 45) * 2 * rad), p = m.at(phi + back), x = p.x - d * p.nx, y = p.y - d * p.ny;
-    const t = Math.max(-TAU / 4, Math.min(TAU / 4, (x * w.x + y * w.y) / R - back)), s = x * a.x + y * a.y;
-    return { x: s * a.x + R * Math.sin(t) * w.x, y: s * a.y + R * Math.sin(t) * w.y };
-  });
-  return [...edge(c.roller), ...edge(-c.roller).reverse()];
-}
-/** raggio del tamburo, mm, che tiene l'angolo di pressione a 28° */
-export function drumFor(c: MCam, unit: number): number {
-  let v = 0;
-  for (let a = 0.25; a < 360; a += 0.5) v = Math.max(v, Math.abs(lawAt(c.law, a)[1]) * unit);
-  return Math.ceil(Math.max(v / Math.tan(28 * rad), 2.5 * c.roller, 1));
-}
 /** porta sul foglio un punto della camma, data la posizione dei punti del meccanismo */
 export function camPlace(doc: MechDoc, c: MCam, m: CamMotion, pos: (id: string) => XY): (p: XY) => XY {
-  const O = pos(c.pivot), t = m.travel ? 0 : turnOf(doc, c, m, pos);
+  const O = pos(c.pivot), t = m.linear ? 0 : turnOf(doc, c, m, pos);
   return (p) => { const v = turned(p.x, p.y, t); return { x: O.x + v.x, y: O.y + v.y }; };
 }
 /** rotazione della camma rispetto alla posizione disegnata, rad */
@@ -332,11 +308,9 @@ export interface CamReport {
   lift: number;
   /** distanza massima dei profili dal centro, mm */
   outer: number;
-  /** quanto il rullo si scosta dall'asse del tamburo, mm */
-  aside: number;
 }
 export function camReport(c: MCam, m: CamMotion): CamReport {
-  const r: CamReport = { press: 0, pressAt: 0, radius: Infinity, radiusAt: 0, lift: Math.max(...c.law.map((s) => s.to)), outer: 0, aside: 0 }, list = angles(c, m), n = list.length;
+  const r: CamReport = { press: 0, pressAt: 0, radius: Infinity, radiusAt: 0, lift: Math.max(...c.law.map((s) => s.to)), outer: 0 }, list = angles(c, m), n = list.length;
   for (const k of m.mate ? [m, m.mate] : [m]) list.forEach((a, i) => {
     const p = k.at(a), last = i === n - 1;
     if (p.press > r.press) { r.press = p.press; r.pressAt = a / m.per; }
@@ -346,14 +320,21 @@ export function camReport(c: MCam, m: CamMotion): CamReport {
     if (small && !(m.linear && last)) {
       const q = k.at(next);
       const bend = (q.nx - p.nx) * p.tx + (q.ny - p.ny) * p.ty;
-      if (bend > 0.002 || ((c.type === "groove" || m.axis) && bend < -0.002)) rho = Math.min(rho, -c.roller);
+      if (bend > 0.002 || (c.type === "groove" && bend < -0.002)) rho = Math.min(rho, -c.roller);
     }
     if (rho < r.radius) { r.radius = rho; r.radiusAt = a / m.per; }
-    if (m.axis) r.aside = Math.max(r.aside, Math.abs(p.y * m.axis.x - p.x * m.axis.y));
     r.outer = Math.max(r.outer, Math.hypot(p.x, p.y) + (c.type === "ring" || c.type === "groove" ? c.roller : -c.roller));
   });
   r.press /= rad;
   return r;
+}
+/** spessore minimo e massimo di una nervatura, mm: dove la spinta è inclinata i due fianchi si avvicinano */
+export function ribRange(c: MCam, m: CamMotion): [number, number] {
+  const p = camProfile(c, m, 3), q = camProfile(c, m, 1, c.roller, m.mate!), w = p.map((a) => q.reduce((d, b, i) => {
+    const e = q[(i + 1) % q.length]!, ux = e.x - b.x, uy = e.y - b.y, t = Math.max(0, Math.min(1, ((a.x - b.x) * ux + (a.y - b.y) * uy) / (ux * ux + uy * uy || 1)));
+    return Math.min(d, Math.hypot(b.x + t * ux - a.x, b.y + t * uy - a.y));
+  }, Infinity));
+  return [Math.min(...w), Math.max(...w)];
 }
 /** angolo di pressione oltre il quale il cedente rischia di impuntarsi, gradi */
 export const pressLimit = (m: CamMotion) => (m.type === "slide" ? 30 : 45);

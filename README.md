@@ -6,7 +6,7 @@ Disegno e simulazione cinematica di manovellismi piani, nel browser. Impostazion
 Online: <https://prog3dac.github.io/Motiontrack/> (la versione su `main`, aggiornata quando i test sono verdi).
 
 - Aste, corpi rigidi, cerniere a telaio, corsoi su guide fisse o lungo un'asta, motori e cilindri con leggi di moto.
-- Camme con punteria o leva oscillante: a rullo, a gola, interne, coniugate, a verme e lineari. Profilo dalla legge di alzata, angolo di pressione, sottotaglio.
+- Camme con punteria o leva oscillante: a rullo, a gola, a nervatura, interne, coniugate e lineari. Profilo dalla legge di alzata, angolo di pressione, sottotaglio.
 - Traiettorie, velocità, accelerazioni, corse, punti morti e gradi di libertà.
 - Forze, coppie e reazioni; angolo di trasmissione; confronto tra varianti.
 - Ricerca del meccanismo da una traiettoria disegnata.

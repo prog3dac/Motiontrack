@@ -134,11 +134,11 @@ export interface MCylinder {
 export interface MCamStep { deg: number; to: number; profile: Profile }
 
 /**
- * Come la camma tocca il cedente: rullo sul profilo esterno, rullo in una gola, rullo dentro un anello,
- * due camme coniugate con un rullo ciascuna, rullo nella gola a elica di un tamburo (a verme).
+ * Come la camma tocca il cedente: rullo sul profilo esterno, rullo in una gola, nervatura chiusa
+ * stretta tra due rulli (detta anche camma a verme), rullo dentro un anello, due camme coniugate con un rullo ciascuna.
  */
-export type CamType = "roller" | "groove" | "ring" | "twin" | "barrel";
-export const CAM_TYPES: CamType[] = ["roller", "groove", "ring", "twin", "barrel"];
+export type CamType = "roller" | "groove" | "rib" | "ring" | "twin";
+export const CAM_TYPES: CamType[] = ["roller", "groove", "rib", "ring", "twin"];
 /**
  * Camma calettata sul corpo `link`, che ruota attorno alla cerniera a telaio `pivot`; se è `linear` il corpo trasla sulla guida di `pivot`.
  * Muove il punto `point`, che sta su una guida fissa (alzata in mm) o su un'asta incernierata a telaio (alzata in gradi): è il centro
@@ -164,8 +164,8 @@ export interface MCam {
   cw?: boolean;
   /** raggio base della seconda camma coniugata, mm */
   base2?: number;
-  /** raggio del tamburo di una camma a verme, mm. Il tamburo è visto dall'alto: il suo asse sta nel foglio e parte da `pivot` */
-  drum?: number;
+  /** spessore della nervatura, mm: è lo spazio tra i due rulli nella direzione in cui si muove il cedente */
+  rib?: number;
 }
 
 /** carico su un punto: forza costante (N), resistenza opposta al moto (N), massa concentrata (kg) */
@@ -516,7 +516,7 @@ export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number): stri
   }
   for (const o of src.motors) d.motors.push({ id: newId(d, "m"), pivot: m(o.pivot), link: lm.get(o.link)!, rpm: o.rpm, ...(o.swing ? { swing: structuredClone(o.swing) } : {}) });
   for (const c of src.cylinders) Object.assign(addCylinder(d, m(c.a), m(c.b)), { stroke: c.stroke, from: c.from, program: { ...c.program } });
-  for (const c of src.cams) Object.assign(addCam(d, lm.get(c.link)!, m(c.pivot), m(c.point), c.roller, structuredClone(c.law)), { type: c.type, phase: c.phase, ...(c.cw ? { cw: true } : {}), ...(c.linear ? { linear: true } : {}), ...(c.base2 !== undefined ? { base2: c.base2 } : {}), ...(c.drum !== undefined ? { drum: c.drum } : {}) });
+  for (const c of src.cams) Object.assign(addCam(d, lm.get(c.link)!, m(c.pivot), m(c.point), c.roller, structuredClone(c.law)), { type: c.type, phase: c.phase, ...(c.cw ? { cw: true } : {}), ...(c.linear ? { linear: true } : {}), ...(c.base2 !== undefined ? { base2: c.base2 } : {}), ...(c.rib !== undefined ? { rib: c.rib } : {}) });
   for (const l of src.loads) setLoad(d, m(l.point), { ...l, point: m(l.point) });
   return [...map.values()];
 }
@@ -565,7 +565,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
     const law = steps.map((s): MCamStep => ({ deg: c.linear === true || Math.abs(sum - 360) < 1e-6 ? s.deg : (s.deg * 360) / sum, to: s.to, profile: PROFILE_IDS.find((x) => x === s.profile) ?? "cycloidal" }));
     return { id: c.id, name: String(c.name ?? c.id), type: CAM_TYPES.find((x) => x === c.type) ?? "roller", ...(c.linear === true ? { linear: true } : {}),
       link: c.link, pivot: c.pivot, point: c.point, roller: num(c.roller) && c.roller >= 0 ? c.roller : 0, phase: num(c.phase) ? c.linear === true ? c.phase : ((c.phase % 360) + 360) % 360 : 0,
-      law: law.length ? law : defaultLaw(10), ...(c.cw === true ? { cw: true } : {}), ...(num(c.base2) && c.base2 > 0 ? { base2: c.base2 } : {}), ...(num(c.drum) && c.drum > 0 ? { drum: c.drum } : {}) };
+      law: law.length ? law : defaultLaw(10), ...(c.cw === true ? { cw: true } : {}), ...(num(c.base2) && c.base2 > 0 ? { base2: c.base2 } : {}), ...(num(c.rib) && c.rib > 0 ? { rib: c.rib } : {}) };
   });
   const n0 = (v: unknown) => (num(v) ? v : 0);
   for (const l of arr<MLoad>(r.loads)) if (has.has(l.point)) setLoad(d, l.point, { fx: n0(l.fx), fy: n0(l.fy), resist: Math.max(0, n0(l.resist)), mass: Math.max(0, n0(l.mass)) });

@@ -95,28 +95,27 @@ passa al rullo. Se il cedente muove altri elementi il cambio non si fa: prima va
 
 Con lo strumento attivo il tipo si sceglie nella palette; dopo si cambia dal pannello della camma.
 
+Le **camme a disco** girano attorno a un asse perpendicolare al foglio:
+
 | Tipo | Come lavora | Trattiene il cedente |
 |---|---|---|
 | Rullo | Rullo sul profilo esterno. Con raggio 0 è una punta | No |
 | Rullo in gola | Il rullo corre in una gola scavata nel disco | Sì |
+| A nervatura | Detta anche a verme. Una nervatura chiusa sul disco, stretta tra due rulli dello stesso cedente, uno interno e uno esterno | Sì |
 | Interna | Il rullo sta dentro un anello e l'alzata lo spinge verso il centro | No |
 | Coniugate | Due camme sullo stesso albero, due rulli sullo stesso cedente. Il secondo profilo si ricava dal primo | Sì |
-| A verme | Tamburo con una gola a elica: girando sposta il rullo lungo il proprio asse | Sì |
-| Lineare | Una piastra che trasla su una guida, con rullo sul profilo o in gola | Con la gola |
 
 Dove la camma non trattiene il cedente serve una molla, un peso o un'altra forza che lo tenga a contatto.
 
-Per una **lineare** parti da un corsoio su guida fissa, oppure dal vuoto: in quel caso nascono la piastra, le sue guide e il cilindro che la tira. La piastra può
+La camma **lineare** non è a disco: è una piastra che trasla su una guida, con il rullo sul profilo o in una gola. Solo la gola trattiene il cedente.
+Per disegnarla parti da un corsoio su guida fissa, oppure dal vuoto: in quel caso nascono la piastra, le sue guide e il cilindro che la tira. La piastra può
 essere mossa anche da una biella. Deve avere due punti su guide parallele, altrimenti potrebbe girare.
 
-Una camma **a verme** si vede dall'alto: l'asse del tamburo sta nel foglio, parte dal centro della camma e il rullo sta sopra il tamburo. La rotazione avviene fuori dal
-foglio, quindi si vedono la gola che scorre e una freccia con il verso in cui si muove la superficie visibile. Trascina dal centro nella direzione dell'asse.
+In una camma **a nervatura** la distanza tra i due rulli è fissa, mentre la spinta si inclina durante la salita e la discesa. Per restare a contatto con entrambi la nervatura
+si assottiglia un po' in quei tratti: il pannello riporta lo **spessore reale** e un avviso compare sotto la metà di quello scritto. Lavorandola a spessore costante,
+nei tratti inclinati i rulli forzerebbero. Per questo nel DXF ci sono i due fianchi veri. Su una leva i rulli stanno uno di fronte all'altro, perpendicolari al braccio.
 
-- Un giro del tamburo è un ciclo completo: il rullo va e torna. Una gola lunga più giri non è prevista.
-- Il tamburo non può portare altre camme o aste, che girerebbero nel piano.
-- Il rullo deve stare vicino all'asse. Con una leva percorre un arco: se se ne scosta di oltre il 40% del raggio del tamburo compare un avviso.
-
-Le camme frontali, con la gola sulla faccia di un disco che spinge lungo l'asse, non sono previste.
+Le camme a tamburo e frontali, che spingono lungo il proprio asse, non stanno in un piano e non sono previste.
 
 ### Misure
 
@@ -125,8 +124,7 @@ Un clic sulla camma apre il suo pannello:
 | Misura | Significato |
 |---|---|
 | Raggio base | Distanza del profilo dal centro ad alzata zero. In una camma interna è il raggio più grande. Per una lineare è l'altezza sulla guida della piastra |
-| Distanza iniziale | Per una camma a verme, la distanza del rullo dal centro ad alzata zero |
-| Raggio tamburo | Per una camma a verme. Un tamburo più grande abbassa l'angolo di pressione; quello proposto lo tiene a 28° |
+| Spessore | Della nervatura. Con il diametro dei rulli dà la distanza tra i loro centri |
 | Raggio base 2 | Quello della seconda camma coniugata. Da qui si ricava la distanza tra i rulli, o l'angolo tra i bracci |
 | Raggio rullo | 0 per una punta |
 | Parte da | Punto della legge in cui si trova la camma nella posizione disegnata. Cambiarlo gira la camma; in una lineare sposta il profilo sulla piastra |
@@ -149,12 +147,11 @@ Due avvisi non impediscono la simulazione:
 - **Sottotaglio**: il rullo è troppo grande per la curva e il profilo vero non darebbe la legge scritta.
 - **Angolo di pressione** oltre 30° per una punteria o 45° per una leva: la spinta è troppo di lato e il cedente può impuntarsi. Sono limiti di massima.
 
-In entrambi i casi aiuta un raggio base, o del tamburo, più grande oppure un tratto più lungo.
+In entrambi i casi aiuta un raggio base più grande o un tratto più lungo.
 
 Nel calcolo il cedente resta sempre a contatto. Con dei carichi, i Risultati riportano la **spinta** della camma: dove è negativa il cedente si staccherebbe, oppure,
 nei tipi che lo trattengono, lavora il lato opposto (l'altro fianco della gola o l'altro rullo). Il gioco tra i due lati è zero. La molla si può
-rappresentare con una forza costante sul cedente. I profili si esportano in scala 1:1 con il DXF; il bordo esterno di anelli, gole, piastre e tamburi serve solo al disegno e non viene esportato. Di una
-camma a verme si esportano i due fianchi della gola sviluppati in piano, di fianco al tamburo: la lunghezza è quella della circonferenza.
+rappresentare con una forza costante sul cedente. I profili si esportano in scala 1:1 con il DXF; il bordo esterno di dischi, anelli e piastre serve solo al disegno e non viene esportato.
 
 ## Quotare e bloccare un elemento
 

@@ -210,16 +210,6 @@ function camOnRocker(name: string, cam: Partial<MCam>, roller: number): MechDoc 
   setLoad(m.doc, e.id, { mass: 1 });
   return m.doc;
 }
-/** camma a verme: il tamburo gira attorno all'asse orizzontale e sposta avanti e indietro uno stelo guidato */
-function camBarrel(): MechDoc {
-  const m = new Mech("Camma a verme");
-  const o = m.ground([0, 0]), body = addCamBody(m.doc, o.id, 20), q = m.point([50, 0]), t = m.point([210, 0], true);
-  m.link(q, t).mass = 1;
-  m.slide(q); m.slide(t);
-  m.motor(o, body, 240);
-  Object.assign(addCam(m.doc, body.id, o.id, q.id, 7, [[150, 50], [30, 50], [150, 0], [30, 0]].map(([deg, to]) => ({ deg: deg!, to: to!, profile: "cycloidal" }))), { type: "barrel", drum: 75 } satisfies Partial<MCam>);
-  return m.doc;
-}
 /** camma lineare: una piastra tirata da un cilindro solleva la punteria e la riabbassa a metà */
 function camPlate(): MechDoc {
   const m = new Mech("Camma lineare");
@@ -248,9 +238,9 @@ export const EXAMPLES: Example[] = [
   { id: "camma", name: "Camma con punteria", note: "Salita, sosta, discesa, sosta", build: camTappet },
   { id: "bilanciere-camma", name: "Camma con leva oscillante", note: "Rullo su una leva che muove una slitta", build: camRocker },
   { id: "camma-gola", name: "Camma a gola", note: "Il rullo è guidato nei due versi", build: () => camOnRocker("Camma a gola", { type: "groove" }, 8) },
+  { id: "camma-nervatura", name: "Camma a nervatura", note: "Detta a verme: due rulli stringono la nervatura", build: () => camOnRocker("Camma a nervatura", { type: "rib", rib: 10 }, 7) },
   { id: "camma-interna", name: "Camma interna", note: "Il rullo sta dentro un anello", build: () => camOnGuide("Camma interna", 80, 90, { type: "ring" }, { fy: 60 }) },
   { id: "camme-coniugate", name: "Camme coniugate", note: "Due camme e due rulli, senza molla", build: () => camOnRocker("Camme coniugate", { type: "twin", base2: 45 }, 8) },
-  { id: "camma-verme", name: "Camma a verme", note: "Tamburo con gola a elica, visto dall'alto", build: camBarrel },
   { id: "camma-lineare", name: "Camma lineare", note: "Una piastra che trasla, tirata da un cilindro", build: camPlate },
   { id: "sollevatore", name: "Sollevatore", note: "Leva mossa da un cilindro, con carico", build: lift },
   { id: "ginocchiera", name: "Pressa a ginocchiera", note: "La spinta cresce a fine corsa", build: togglePress },

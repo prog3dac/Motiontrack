@@ -11,7 +11,7 @@ import { disconnect, type Joint, jointsOf, sharedPoints, splitAll } from "../mod
 import { lineAngleAt, skeletonExtent, type Snap, snapTo } from "../model/skeleton";
 import { nearestInSlot, slotPath } from "../model/slots";
 import { type Analysis, analyse, describe, family, transmission } from "../sim/analysis";
-import { camDir, camMotion, camPlace, camReport, camSeries, camShape, camTypes, drumFor, followerOf, isPlate, isPositive, lawAt, pressLimit } from "../sim/cam";
+import { camDir, camMotion, camPlace, camReport, camSeries, camShape, camTypes, followerOf, isPlate, isPositive, lawAt, pressLimit, ribRange } from "../sim/cam";
 import { type Cycle, computeCycle, linkAngle, withGround, withBase, type Sample, sampleAt, withMeasure, withPose, withRotation } from "../sim/cycle";
 import { mainMotor, programTime } from "../sim/drive";
 import { computeForces, type Forces, hasLoads } from "../sim/forces";
@@ -612,12 +612,12 @@ export function start() {
     return out;
   }
   const CAM_LIFT = { slide: "mm", rocker: "°" } as const;
-  const CAM_NAMES: Record<CamType, string> = { roller: "Rullo", groove: "Rullo in gola", ring: "Interna", twin: "Coniugate", barrel: "A verme" };
+  const CAM_NAMES: Record<CamType, string> = { roller: "Rullo", groove: "Rullo in gola", rib: "A nervatura", ring: "Interna", twin: "Coniugate" };
   const CAM_NOTES: Partial<Record<CamType, string>> = {
     groove: "La gola guida il rullo nei due versi: non serve una molla. Nella realtà il rullo ha un piccolo gioco e cambia fianco quando la spinta si inverte.",
+    rib: "Detta anche a verme: una nervatura chiusa sul disco, stretta tra due rulli dello stesso cedente. Quello esterno spinge all'andata, quello interno al ritorno: non serve una molla.",
     ring: "Il rullo sta dentro l'anello e l'alzata lo spinge verso il centro.",
     twin: "Due camme sullo stesso albero e due rulli sullo stesso cedente: una lo spinge all'andata, l'altra al ritorno. Il secondo profilo si ricava dal primo.",
-    barrel: "Tamburo con una gola a elica, visto dall'alto. Gira attorno al suo asse, che sta nel foglio, e sposta il rullo lungo l'asse nei due versi. Un giro del tamburo è un ciclo.",
   };
   /** cambia la camma tenendo il raggio base (o portandolo a `base`): si sposta il cedente, le aste restano uguali */
   function camEdit(id: string, fn: (c: MCam) => boolean | void, base?: number): boolean {
@@ -636,7 +636,7 @@ export function start() {
     const c = camOf(doc, id)!, was = camMotion(doc, c);
     c.type = type;
     if (type === "twin") c.base2 ??= Math.max(1, Math.round((was?.base ?? 20) * 2) / 2);
-    if (type === "barrel") c.drum ??= drumFor(c, was?.unit ?? 1);
+    if (type === "rib") c.rib ??= Math.max(1, Math.round((was?.base ?? 50) * 0.24) / 2);
     if (was && !camMotion(doc, c)) { toast("Qui questo tipo non si può costruire: sposta prima il cedente"); return false; }
     return true;
   }
@@ -716,14 +716,15 @@ export function start() {
   function camTable(c: MCam, m: NonNullable<ReturnType<typeof camMotion>>, first: [string, string][], press: string, last: [string, string, boolean?][] = []) {
     const r = camReport(c, m), rows: [string, string, boolean?][] = [...first];
     rows.push(["Angolo di pressione", press, r.press > pressLimit(m)], ["Raggio minimo profilo", r.radius === Infinity ? "–" : r.radius < 0 ? "sottotaglio" : `${fmt(r.radius, 1)} mm`, r.radius < 0]);
-    if (m.mate) rows.push([m.type === "slide" ? "Distanza tra i rulli" : "Angolo tra i bracci", `${show(m.mate.gap, 2)}${m.type === "rocker" ? "°" : " mm"}`]);
+    if (m.mate) rows.push([c.type === "rib" || m.type === "slide" ? "Distanza tra i rulli" : "Angolo tra i bracci", `${show(m.mate.gap, 2)}${c.type === "twin" && m.type === "rocker" ? "°" : " mm"}`]);
+    if (c.type === "rib") { const [lo, hi] = ribRange(c, m); rows.push(["Spessore reale", `da ${fmt(lo, 1)} a ${fmt(hi, 1)} mm`, lo < 0.5 * c.rib!]); }
     rows.push(...last);
     const t = table(rows.map(([a, b]): [string, string] => [a, b]));
     t.querySelectorAll("td:last-child").forEach((x, i) => x.classList.toggle("warn", !!rows[i]![2]));
     return t;
   }
   function camPanel(c: MCam): Node[] {
-    const m = camMotion(doc, c), f = followerOf(doc, c), roll = pointOf(doc, c.point)!.name, types = camTypes(doc, c), at = c.linear ? "mm" : "°";
+    const m = camMotion(doc, c), f = followerOf(doc, c), roll = pointOf(doc, c.point)!.name, types = camTypes(c), at = c.linear ? "mm" : "°";
     const out: Node[] = [h2(`Camma ${c.name}`), textField("Nome", c.name, (s) => { camOf(doc, c.id)!.name = s; }),
       choice("Tipo", c.type, (types.includes(c.type) ? types : [c.type, ...types]).map((t): [string, string] => [t, CAM_NAMES[t]]), (v) => setCamType(c.id, v as CamType))];
     if (f) out.push(choice("Cedente", f.type, [["slide", "Punteria"], ["rocker", "Leva oscillante"]], (v) => setFollower(c.id, v === "rocker")));
@@ -733,9 +734,9 @@ export function start() {
       const r = camReport(c, m);
       out.push(camTable(c, m, f.type === "rocker" ? [["Lunghezza della leva", `${show(m.unit * 180 / Math.PI, 2)} mm`]] : c.linear ? [] : [["Disassamento", `${show(m.offset, 2)} mm`]],
         `${fmt(r.press, 1)}° a ${fmt(r.pressAt, 0)}${c.linear ? " mm" : "°"}`),
-        field(c.linear ? "Altezza base" : m.axis ? "Distanza iniziale" : "Raggio base", m.base, "mm", (n) => camEdit(c.id, () => {}, n), (n) => n > 0),
-        ...(m.axis ? [field("Raggio tamburo", c.drum!, "mm", (n) => { camOf(doc, c.id)!.drum = n; }, (n) => n > 0)] : []),
+        field(c.linear ? "Altezza base" : "Raggio base", m.base, "mm", (n) => camEdit(c.id, () => {}, n), (n) => n > 0),
         ...(c.type === "twin" ? [field("Raggio base 2", c.base2 ?? m.base, "mm", (n) => camEdit(c.id, (k) => { k.base2 = n; }), (n) => n > 0)] : []),
+        ...(c.type === "rib" ? [field("Spessore", c.rib!, "mm", (n) => { camOf(doc, c.id)!.rib = n; }, (n) => n > 0, "Spessore della nervatura")] : []),
         field("Raggio rullo", c.roller, "mm", (n) => camEdit(c.id, (k) => { k.roller = n; }), (n) => n >= 0),
         field("Parte da", c.phase, at, (n) => {
           if (c.linear) return camEdit(c.id, (k) => { k.phase = n; });
@@ -873,7 +874,7 @@ export function start() {
     if (gr.length > 1) out.push(table(gr.slice(1).map((p) => [`Telaio ${gr[0]!.name}–${p.name}`, `${show(dist(gr[0]!, p))} mm`])));
     for (const m of doc.motors) out.push(h3(`Motore in ${pointOf(doc, m.pivot)!.name}`), ...motorFields(m));
     for (const c of doc.cylinders) out.push(h3(`Cilindro ${c.name}`), field("Corsa", c.stroke, "mm", (n) => { cylinderOf(doc, c.id)!.stroke = n; }, (n) => n > 0, `Corsa ${c.name}`), button("Ciclo e misure…", () => { sel = new Set([c.id]); refresh(); }, "link"));
-    for (const c of doc.cams) { const m = camMotion(doc, c); if (m) out.push(h3(`Camma ${c.name}`), field(c.linear ? "Altezza base" : m.axis ? "Distanza iniziale" : "Raggio base", m.base, "mm", (n) => camEdit(c.id, () => {}, n), (n) => n > 0, `Raggio base ${c.name}`), button("Legge e misure…", () => { sel = new Set([c.id]); refresh(); }, "link")); }
+    for (const c of doc.cams) { const m = camMotion(doc, c); if (m) out.push(h3(`Camma ${c.name}`), field(c.linear ? "Altezza base" : "Raggio base", m.base, "mm", (n) => camEdit(c.id, () => {}, n), (n) => n > 0, `Raggio base ${c.name}`), button("Legge e misure…", () => { sel = new Set([c.id]); refresh(); }, "link")); }
     if (hasLoads(doc)) out.push(h3("Forze"), check("Il peso agisce verso il basso", doc.gravity, (v) => edit(() => { doc.gravity = v; })));
     return out;
   }
@@ -901,7 +902,7 @@ export function start() {
     doc.cams.forEach((k, j) => {
       const m = camMotion(doc, k);
       if (!m) return;
-      const s = camSeries(doc, c, k), l = extremes(s.lift), p = extremes(s.press), x = F && !wild ? extremes(F.cams[j]!.force) : null, both = isPositive(k), other = k.type !== "twin" ? "sull'altro fianco" : "sull'altro rullo";
+      const s = camSeries(doc, c, k), l = extremes(s.lift), p = extremes(s.press), x = F && !wild ? extremes(F.cams[j]!.force) : null, both = isPositive(k), other = k.type === "groove" ? "sull'altro fianco" : "sull'altro rullo";
       out.push(h3(`Camma ${k.name}`), camTable(k, m, [["Corsa del cedente", `${fmt(l.max - l.min, 2)} mm`]], `${deg(p.max)} ${when(doc, c, p.iMax)}`,
         !x ? [] : both ? [["Spinta massima", `${fmt(Math.max(0, x.max), 1)} N`], [`Spinta ${other}`, `${fmt(Math.max(0, -x.min), 1)} N`]] : [["Spinta massima", `${fmt(x.max, 1)} N ${when(doc, c, x.iMax)}`], ["Spinta minima", `${fmt(x.min, 1)} N ${when(doc, c, x.iMin)}`, x.min < -1e-6]]));
       if (x && x.min < -1e-6 && !both) out.push(note(`Dove la spinta è negativa il rullo si stacca dalla camma: serve una molla più forte, da rappresentare con una forza sul cedente, oppure una camma che guida nei due versi.`));
@@ -982,7 +983,8 @@ export function start() {
         b.onclick = () => { setTool(t.id); refresh(); };
         grid.append(b);
       }
-      const kinds = el("select", {}, ...([...Object.entries(CAM_NAMES), ["linear", "Lineare"]] as [string, string][]).map(([v, t]) => el("option", { value: v, textContent: t })));
+      const kinds = el("select", {}, el("optgroup", { label: "Camme a disco" }, ...Object.entries(CAM_NAMES).map(([v, t]) => el("option", { value: v, textContent: t }))),
+        el("optgroup", { label: "Camma a piastra" }, el("option", { value: "linear", textContent: "Lineare" })));
       kinds.value = camKind; kinds.setAttribute("aria-label", "Tipo di camma nuova"); kinds.onchange = () => { camKind = kinds.value as typeof camKind; };
       const lever = el("select", {}, el("option", { value: "", textContent: "Punteria" }), el("option", { value: "1", textContent: "Leva oscillante" }));
       lever.value = camLever ? "1" : ""; lever.setAttribute("aria-label", "Cedente della camma nuova"); lever.onchange = () => { camLever = !!lever.value; };
@@ -1256,8 +1258,7 @@ export function start() {
         addFollower(Q, (Q.x - O.x) / P, (Q.y - O.y) / P, P, camLever);
       }
       const c = linear ? plateCam(O, Q, round(P * 2.4), round) : discCam(O, Q, alone, round), m = camMotion(doc, c);
-      if (m && !linear) c.law = defaultLaw(round((P * (camKind === "barrel" ? 0.25 : 0.35)) / m.unit));
-      if (m && camKind === "barrel") c.roller = round(P * 0.1);
+      if (m && !linear) c.law = defaultLaw(round((P * 0.35) / m.unit));
       if (m && linear) for (const s of c.law) if (s.to) s.to = round((P * 0.22) / m.unit);
       if (!m) toast("Metti il cedente su una guida fissa o su un'asta con una cerniera a telaio");
       else if (camKind !== "linear" && camKind !== "roller" && !setCamType(c.id, camKind)) { c.type = "roller"; toast("Con questo cedente il tipo scelto non si può costruire: ho messo un rullo sul profilo"); }

@@ -1,7 +1,7 @@
 /** Gradi di libertà e controllo del meccanismo. */
 import { corePoints, type MechDoc, dist, guideOf, linkOf, pointOf, slotOf, usedPoints } from "../model/doc";
 import { slotPath } from "../model/slots";
-import { camMotion, camReport, camTypes, followerOf, isPlate, pressLimit } from "./cam";
+import { camMotion, camReport, camTypes, followerOf, isPlate, pressLimit, ribRange } from "./cam";
 import type { Cycle, Sample } from "./cycle";
 import { buildSystem, jacobian, rank } from "./system";
 
@@ -60,7 +60,7 @@ export function analyse(doc: MechDoc): Analysis {
   for (const c of doc.cams) {
     const roll = pointOf(doc, c.point)!.name, m = camMotion(doc, c), sum = c.law.reduce((a, s) => a + s.deg, 0), f = followerOf(doc, c);
     if (!f) { err(`Il rullo ${roll} della camma ${c.name} deve stare su una guida fissa o su un'asta con una cerniera a telaio.`, [c.point]); continue; }
-    if (!camTypes(doc, c).includes(c.type)) { err(`La camma ${c.name} non può essere di questo tipo ${c.linear ? "perché trasla: scegline un altro" : "se al suo centro sono fissati altri pezzi: il tamburo gira fuori dal piano"}.`, [c.id]); continue; }
+    if (!camTypes(c).includes(c.type)) { err(`La camma ${c.name} non può essere di questo tipo perché trasla: scegline un altro.`, [c.id]); continue; }
     if (!m) {
       err(c.linear && !isPlate(doc, c) ? `La camma lineare ${c.name} può girare: il suo corpo deve avere due punti su guide fisse parallele.`
         : c.type === "twin" ? `Il secondo rullo della camma ${c.name} non arriva sulla sua camma: cambia il raggio base 2.`
@@ -71,9 +71,13 @@ export function analyse(doc: MechDoc): Analysis {
     if (!(m.base > 0)) { err(`${c.linear ? "L'altezza" : "Il raggio"} base della camma ${c.name} è null${c.linear ? "a o negativa" : "o o negativo"}: allontana il rullo dalla camma.`, [c.id]); continue; }
     const r = camReport(c, m), n = (v: number) => v.toFixed(1).replace(".", ","), at = `${n(r.radiusAt)}${c.linear ? " mm" : "°"}`;
     if (c.type === "ring" && r.lift * m.unit >= m.pitch) { err(`L'alzata della camma interna ${c.name} porta il rullo oltre il centro: riducila o aumenta il raggio base.`, [c.id]); continue; }
-    if (m.axis && r.aside > 0.4 * c.drum!) { const text = `Il rullo della camma a verme ${c.name} si scosta di ${n(r.aside)} mm dall'asse del tamburo`; if (r.aside >= c.drum!) { err(`${text}: ne esce. Allinealo al centro o allunga la leva.`, [c.id]); continue; } warn(`${text}: la gola calcolata è approssimata. Allinealo al centro o allunga la leva.`, [c.id]); }
-    if (r.radius < 0) warn(`La camma ${c.name} ha un sottotaglio a ${at}: il rullo non può seguire la legge. Aumenta il raggio ${m.axis ? "del tamburo" : "base"}, riduci il rullo o allunga il tratto.`, [c.id]);
-    if (r.press > pressLimit(m)) warn(`L'angolo di pressione della camma ${c.name} arriva a ${n(r.press)}° (consigliato fino a ${pressLimit(m)}°): il cedente può impuntarsi. Aumenta il raggio ${m.axis ? "del tamburo" : "base"} o allunga il tratto.`, [c.id]);
+    if (c.type === "rib") {
+      if (!(m.base - c.rib! - 2 * c.roller > 0)) { err(`Il rullo interno della camma a nervatura ${c.name} non sta tra la nervatura e il centro: aumenta il raggio base.`, [c.id]); continue; }
+      const thin = ribRange(c, m)[0];
+      if (r.radius >= 0 && thin < 0.5 * c.rib!) warn(`La nervatura della camma ${c.name} si assottiglia fino a ${n(thin)} mm. Aumenta il raggio base o lo spessore, o allunga il tratto.`, [c.id]);
+    }
+    if (r.radius < 0) warn(`La camma ${c.name} ha un sottotaglio a ${at}: il rullo non può seguire la legge. Aumenta il raggio base, riduci il rullo o allunga il tratto.`, [c.id]);
+    if (r.press > pressLimit(m)) warn(`L'angolo di pressione della camma ${c.name} arriva a ${n(r.press)}° (consigliato fino a ${pressLimit(m)}°): il cedente può impuntarsi. Aumenta il raggio base o allunga il tratto.`, [c.id]);
   }
 
   const drivers = doc.motors.length + doc.cylinders.length;
