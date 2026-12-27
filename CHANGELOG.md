@@ -1,6 +1,6 @@
 # Novità
 
-## 0.6.0 (27 dicembre 2026)
+## 0.7.0 (27 dicembre 2026)
 
 - Camme: strumento Camma (E), dal centro di rotazione al cedente. Muovono una punteria su guida, anche disassata, o una leva oscillante con il rullo in punta; si scambiano dal pannello.
 - Camme a disco di quattro tipi: rullo, rullo in gola, a nervatura tra due rulli (detta anche a verme), coniugate con due rulli.
@@ -11,7 +11,15 @@
 - Spinta della camma sul cedente, con avviso dove si staccherebbe; per i tipi che guidano nei due versi, la spinta su ognuno dei due lati. Grafici di alzata, angolo di pressione e spinta.
 - Profilo della camma nel DXF, sul layer CAMME, e nell'SVG. Alzata e angolo di pressione nel CSV.
 - Legge polinomiale 3-4-5, anche per motori alternati e cilindri.
-- Sette meccanismi pronti con camme, almeno uno per tipo.
+- Otto meccanismi pronti con camme, almeno uno per tipo.
+
+## 0.6.0 (27 dicembre 2026)
+
+- Livelli (L): gruppi di elementi da mostrare o nascondere, in Disegno e in Simula. Cambiano solo la vista, il calcolo comprende sempre tutto il foglio.
+- Un elemento può stare in più livelli insieme e si vede se almeno uno è visibile. I punti seguono gli elementi che uniscono.
+- «Un livello per meccanismo» divide da solo i meccanismi non collegati tra loro. «Solo» isola un livello con un clic.
+- I livelli nascosti si possono lasciare in trasparenza. Non si selezionano, non si agganciano e non compaiono in misure, risultati e grafici.
+- Se una modifica cambia anche un elemento nascosto, un avviso dice quale. Canc non elimina i punti che servono a elementi nascosti.
 
 ## 0.5.3 (27 dicembre 2026)
 

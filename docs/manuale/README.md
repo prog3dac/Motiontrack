@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione 0.6.0.
+Aggiornato alla versione 0.7.0.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -67,6 +67,25 @@ Un cerchietto arancione mostra l'aggancio; Alt lo sospende. Un corsoio messo su 
 L'aggancio vale nel momento in cui si posa l'elemento: se poi cambi lo scheletro, il meccanismo resta dov'è.
 
 Lo scheletro si nasconde da **Mostra**. È lo stesso per tutte le varianti e viene salvato nel file.
+
+## Livelli
+
+I livelli servono quando nel foglio ci sono più meccanismi che si sovrappongono: si lascia visibile solo quello su cui si lavora.
+Cambiano solo la vista. **Il calcolo comprende sempre tutto il foglio**, anche i gradi di libertà e gli errori del controllo.
+
+1. Apri la sezione **Livelli** (L). **Un livello per meccanismo** divide il livello in cui stai disegnando: ogni gruppo di elementi collegati riceve il suo.
+   Due meccanismi che hanno in comune solo una cerniera a telaio contano come separati.
+2. Per dividere a mano, seleziona gli elementi e usa le spunte **Livelli** nel pannello a destra, oppure **Sposta in un livello nuovo**.
+3. L'occhio mostra o nasconde un livello, **Solo questo** nasconde tutti gli altri. Il menu **Livelli** in basso fa lo stesso anche in Simula.
+
+- Un elemento può stare in **più livelli insieme**: si vede se almeno uno è visibile. Sta sempre in almeno un livello.
+- Un punto segue gli elementi che unisce: resta visibile finché ne resta visibile uno. Asole e camme seguono l'elemento che le porta, i motori l'asta che muovono.
+- Gli elementi nuovi vanno nel livello evidenziato, che si cambia con **Disegna qui**. Deve essere visibile: se lo nascondi, passa a un altro.
+- Quello che è nascosto non si seleziona, non si aggancia e non compare in misure, risultati, grafici, SVG e DXF. Il CSV contiene tutto.
+- Con **Livelli nascosti in trasparenza** il resto del foglio si vede appena, senza poterlo toccare.
+- Se sposti un punto in comune con un elemento nascosto, cambia anche quello: un avviso dice quale. Per proteggerlo, bloccalo.
+- **Elimina** toglie il livello, non gli elementi: quelli che stavano solo lì passano a un altro livello.
+- Mostrare e nascondere non passa da Annulla. I livelli si salvano nel progetto e valgono per tutte le varianti.
 
 ## Asole nelle leve
 
