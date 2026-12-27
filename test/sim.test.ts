@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EXAMPLES, fourBar, sliderCrank } from "../src/examples";
-import { addGroundGuide, addLink, addPoint, emptyDoc, linkOf, mergeDoc, parseDoc, pointOf, removeItems, type MechDoc } from "../src/model/doc";
+import { addGroundGuide, addLink, addPoint, emptyDoc, freePoints, heldPoints, linkOf, mergeDoc, parseDoc, pointOf, removeItems, type MechDoc } from "../src/model/doc";
 import { analyse, describe as family } from "../src/sim/analysis";
 import { computeCycle, linkValue, pointValue, sampleAt, withMeasure, withRotation } from "../src/sim/cycle";
 
@@ -169,6 +169,19 @@ describe("modifiche", () => {
     removeItems(d, new Set(["l2"]));
     expect(d.points.map((p) => p.name)).toEqual(["A"]);
     expect(d.guides).toEqual([]);
+  });
+  it("liberare un punto toglie cerniera, motore o guida e lascia le aste", () => {
+    const d = sliderCrank(), [A, B, C] = d.points.map((p) => p.id) as [string, string, string], links = structuredClone(d.links);
+    expect(heldPoints(d, new Set([A, B, C])).map((p) => p.id)).toEqual([A, C]);
+    expect(heldPoints(d, new Set([B]))).toEqual([]);
+    expect(heldPoints(d, new Set([A, "l1"]))).toEqual([]); // con un'asta scelta si elimina tutto
+    expect(heldPoints(d, new Set([addPoint(d, 9, 9, "ground").id]))).toEqual([]); // cerniera senza aste
+    freePoints(d, new Set([A]));
+    expect(pointOf(d, A)!.kind).toBe("free");
+    expect(d.motors).toEqual([]); expect(d.guides).toHaveLength(1);
+    freePoints(d, new Set([C]));
+    expect(d.guides).toEqual([]); expect(d.links).toEqual(links);
+    expect(heldPoints(d, new Set([A, B, C]))).toEqual([]);
   });
   it("due meccanismi nello stesso foglio non si mescolano", () => {
     const d = sliderCrank();

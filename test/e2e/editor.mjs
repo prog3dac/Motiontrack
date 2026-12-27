@@ -81,7 +81,14 @@ await drag(e, [e[0] - 20, e[1] - 60]);
 assert.match(await status(), /1 GDL/);
 await shot("quadrilatero");
 // unione di punti, eliminazione e corsoio
-await page.keyboard.press("v"); await page.mouse.click(...D); await page.keyboard.press("Delete");
+await page.keyboard.press("v"); await page.mouse.click(...D);
+const parts = () => page.evaluate(() => { const d = JSON.parse(localStorage.getItem("motiontrack.draft")).doc; return [d.points.length, d.links.length, d.points.filter((p) => p.kind === "ground").length]; });
+const [np, nl, ng] = await parts();
+assert.equal(await page.locator("button", { hasText: /^Elimina punto e asta/ }).count(), 1, "il pulsante dice che va via anche l'asta");
+await page.keyboard.press("Delete");
+assert.deepEqual(await parts(), [np, nl, ng - 1], "il primo Canc toglie solo la cerniera a telaio");
+await page.keyboard.press("Delete");
+assert.deepEqual(await parts(), [np - 1, nl - 1, ng - 1], "il secondo elimina il punto e la sua asta");
 assert.doesNotMatch(await status(), /GDL/);
 await page.keyboard.press("g"); await page.mouse.click(...(await pins())[2]);
 assert.match(await status(), /1 GDL/, "il quadrilatero è diventato un biella-manovella");
