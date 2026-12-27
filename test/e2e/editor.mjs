@@ -41,9 +41,11 @@ assert.ok(Math.abs(len(1, 2) - 120) < 1e-6, "annulla");
 // simulazione: si muove, pausa, grafico, trascinamento
 await page.click("#btn-sim");
 const p0 = await pins();
-await page.waitForTimeout(500);
-const p1 = await pins();
-assert.ok(Math.hypot(p1[1][0] - p0[1][0], p1[1][1] - p0[1][1]) > 5, "la manovella gira");
+// la manovella gira: si aspetta il movimento, non un tempo fisso, perché con la macchina carica i fotogrammi sono pochi
+await page.waitForFunction(([x, y]) => {
+  const r = document.querySelectorAll(".m-pin")[1].getBoundingClientRect();
+  return Math.hypot(r.x + r.width / 2 - x, r.y + r.height / 2 - y) > 5;
+}, p0[1], { timeout: 10000 });
 await shot("simula");
 assert.match(await page.textContent("#properties"), /Corsa80,00 mm/);
 assert.match(await page.textContent("#properties"), /Punto morto 1manovella a 0,0°/);
