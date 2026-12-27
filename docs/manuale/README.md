@@ -147,7 +147,7 @@ vuoto che lo diventa.
 - Se finisci **nel vuoto** nasce il cedente scelto nella palette: una **punteria**, con lo stelo e le sue guide, o una **leva oscillante**, con il rullo in punta e la cerniera a telaio.
 - Se finisci su un **corsoio** a guida fissa, o su un'**asta incernierata a telaio**, la camma muove quello. Nel secondo caso il cedente è una leva oscillante.
 - Se nel centro c'è già un'asta, la camma si cala su quella: più camme sullo stesso centro girano insieme.
-- Se invece le camme hanno centri solo sovrapposti e motori diversi, ognuna segue il suo: si fanno muovere insieme con un [motore in comune](#un-motore-per-più-cinematismi).
+- Se invece le camme hanno centri solo sovrapposti e motori diversi, ognuna segue il suo: si fanno muovere insieme con un [motore in comune](#motore-in-comune).
 
 Punteria e leva si scambiano anche dal pannello della camma, voce **Cedente**: rullo e raggio base restano uguali, l'alzata si converte tra mm e gradi e il carico
 passa al rullo. Se il cedente muove altri elementi o ha quote il cambio non si fa: prima vanno scollegati, o tolte nell'Editor.
@@ -278,7 +278,7 @@ cinque tempi: attesa, andata, sosta, ritorno, sosta finale. La legge di moto dic
 Per mettere in sequenza più cilindri si usano le attese, con cicli della stessa durata. L'esempio «Cilindri in sequenza» fa A+ B+ B− A−, e il
 grafico «Corsa cilindri e attuatori» mostra le fasi.
 
-### Un motore per più cinematismi
+### Motore in comune
 
 Ogni motore ha un **nome**: M1, M2 e così via. Alberi con lo stesso nome hanno lo stesso motore, anche se stanno su assi diversi o in meccanismi separati:
 moto, velocità, verso e tabella delle posizioni si cambiano da uno qualsiasi e valgono per tutti. Con più motori il nome compare anche sul foglio.
