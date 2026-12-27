@@ -55,6 +55,17 @@ await page.keyboard.press("Escape");
 assert.equal(await page.isHidden("#install-dialog"), true);
 assert.equal(await page.getAttribute("#file-menu", "open"), null, "il menu si chiude");
 
+// novità: chiuse al primo avvio, si aprono dal numero di versione
+const news = page.locator("#news-dialog"), VERSION = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version;
+assert.ok(await news.isHidden(), "al primo avvio le novità restano chiuse");
+assert.equal(await page.textContent("#app-version"), `v${VERSION}`);
+await page.click("#app-version");
+await page.locator("#news-body h3", { hasText: `Versione ${VERSION} (in uso)` }).waitFor();
+assert.doesNotMatch(await page.textContent("#news-body"), /\*\*/);
+if (shots) await page.screenshot({ path: `${shots}/novita.png` });
+await page.keyboard.press("Escape");
+assert.ok(await news.isHidden());
+
 // senza rete si apre, simula e mostra il manuale
 await context.setOffline(true);
 await page.goto(`${url}?prova=1`);
@@ -65,6 +76,9 @@ await page.click("#btn-draw");
 await page.click("#file-menu summary");
 await page.click('#file-menu [data-act="manual"]');
 await page.locator("#manual", { hasText: "Installare l'app" }).waitFor();
+await page.keyboard.press("Escape");
+await page.click("#app-version");
+await page.locator("#news-body", { hasText: "(in uso)" }).waitFor();
 await page.keyboard.press("Escape");
 await context.setOffline(false);
 
@@ -82,8 +96,14 @@ release = "nuova-";
 await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration()).update(); });
 await page.waitForSelector("#update-bar:not([hidden])", { timeout: 15000 });
 if (shots) await page.screenshot({ path: `${shots}/aggiorna.png` });
+await page.evaluate(() => localStorage.setItem("motiontrack.version", "0.0.1")); // le novità viste sono quelle di prima
 await Promise.all([page.waitForEvent("load"), page.click("#update-now")]);
 await ready();
+await page.locator("#news-body", { hasText: "(in uso)" }).waitFor();
+await page.keyboard.press("Escape");
+await page.reload();
+await ready();
+assert.ok(await news.isHidden(), "dopo un aggiornamento le novità si aprono una volta sola");
 assert.deepEqual(await draft(), work);
 assert.equal(await page.getByLabel("Asta B–C").inputValue(), "150", "il lavoro aperto resta");
 const keys = await memories();
