@@ -3,7 +3,7 @@
  * Se il meccanismo arriva a fine corsa il motore inverte, e il ciclo va avanti e indietro.
  */
 import { cylinderOf, linkOf, type MechDoc, type MPoint, pointOf } from "../model/doc";
-import { camDir } from "./cam";
+import { camDir, camPath } from "./cam";
 import { mainMotor, programTime } from "./drive";
 import { basePair, buildSystem, localOf, type Override, solveMotion, solvePosition, type System, tangent } from "./system";
 
@@ -235,10 +235,17 @@ export function withMeasure(doc: MechDoc, change: Override): Float64Array | null
 /** senza azionamenti, ma con le camme che conservano il verso dato dal loro motore */
 const undriven = (doc: MechDoc): MechDoc => ({ ...doc, motors: [], cylinders: [], cams: doc.cams.map((c) => ({ ...c, cw: camDir(doc, c) < 0 })) });
 
-/** porta il rullo `point` alla distanza `d` dal centro `pivot` della camma `cam`, con motori e altre camme fermi */
-export function withRoller(doc: MechDoc, cam: string, pivot: string, point: string, d: number): Float64Array | null {
-  const s = buildSystem({ ...doc, cylinders: [], cams: doc.cams.filter((c) => c.id !== cam) });
-  return withDistance(s, pivot, point, d);
+/** porta la camma `cam` al raggio base `base` spostando il cedente, con motori e altre camme fermi */
+export function withBase(doc: MechDoc, cam: string, base: number): Float64Array | null {
+  const c = doc.cams.find((x) => x.id === cam)!, path = camPath(doc, c, base);
+  if (!path) return null;
+  // restano i cilindri che tengono ferma una camma lineare
+  const plates = new Set(doc.cams.filter((x) => x.linear).flatMap((x) => doc.links.find((l) => l.id === x.link)!.points));
+  const s = buildSystem({ ...doc, cylinders: doc.cylinders.filter((y) => plates.has(y.a) || plates.has(y.b)), cams: doc.cams.filter((x) => x.id !== cam) }), p = s.index.get(c.point)! * 2;
+  return morph(s.q0, (f) => {
+    const [x, y, tx, ty] = path(f);
+    return { t: 0, s: { ...s, rows: [...s.rows, { owner: null, phi: (q) => (q[p]! - x) * tx + (q[p + 1]! - y) * ty, jac: (_q, _t, add) => { add(p, tx); add(p + 1, ty); } }] } };
+  });
 }
 function withDistance(s: System, from: string, to: string, value: number): Float64Array | null {
   const a = s.index.get(from)! * 2, b = s.index.get(to)! * 2, L0 = Math.hypot(s.q0[b]! - s.q0[a]!, s.q0[b + 1]! - s.q0[a + 1]!);

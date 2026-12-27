@@ -3,6 +3,7 @@
  * Jᵀλ = M·q̈ − F. Da λ si ricavano coppia dei motori, spinta dei cilindri e reazioni nelle cerniere.
  */
 import { corePoints, loadOf, type MechDoc, pointOf } from "../model/doc";
+import { isFlat } from "./cam";
 import type { Cycle } from "./cycle";
 import { buildSystem, Factor, jacobian } from "./system";
 
@@ -12,7 +13,7 @@ export interface Forces {
   drivers: { id: string; name: string; type: "motor" | "cylinder"; /** N·m per i motori, N per i cilindri (positivi quando spingono) */ effort: number[]; /** W */ power: number[] }[];
   /** forza nella cerniera, N: a telaio è la risultante sul telaio, altrove la più grande tra quelle delle aste sul perno */
   joints: { point: string; force: number[] }[];
-  /** spinta della camma sul rullo lungo la normale, N; negativa dove il rullo si staccherebbe */
+  /** spinta della camma sul cedente lungo la normale, N; negativa dove si staccherebbe, o dove lavora il contatto opposto */
   cams: { id: string; force: number[] }[];
   /** reazione della guida fissa, N */
   guides: { point: string; force: number[] }[];
@@ -38,7 +39,7 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
   // le cerniere: punti a telaio, o con almeno due elementi collegati
   const pins = doc.points.filter((p) => {
     const k = doc.links.filter((l) => l.points.includes(p.id)).length + doc.cylinders.filter((y) => y.a === p.id || y.b === p.id).length;
-    return p.kind === "ground" ? k > 0 : k > 1 || (k > 0 && doc.guides.some((g) => g.point === p.id && g.on.type === "slot")) || (k > 0 && doc.cams.some((c) => c.point === p.id));
+    return p.kind === "ground" ? k > 0 : k > 1 || (k > 0 && doc.guides.some((g) => g.point === p.id && g.on.type === "slot")) || (k > 0 && doc.cams.some((c) => c.point === p.id && !isFlat(c)));
   });
   const out: Forces = {
     drivers: s.drivers.map((d) => ({
@@ -81,15 +82,22 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
     for (let i = 0; i < N; i++) { const col = s.col[i]!; if (col >= 0) { let t = ext[i]!; for (const F of f) t += F[i]!; b[col] = -t; } }
     // λ di norma minima: con vincoli ridondanti la ripartizione tra gli appoggi non è unica, coppie e spinte sì
     const J = jacobian(s, q, k.drive);
-    const x = new Factor(J, n).solveNormal(b);
-    const lam = J.map((r) => { let t = 0; for (let i = 0; i < n; i++) t += r[i]! * x[i]!; return t; });
+    const solve = () => { const x = new Factor(J, n).solveNormal(b); return J.map((r) => { let t = 0; for (let i = 0; i < n; i++) t += r[i]! * x[i]!; return t; }); };
+    let lam = solve();
+    // una spinta negativa la dà il contatto opposto, se c'è: agisce in un altro punto e con un'altra normale
+    const swap = s.rows.flatMap((r, i) => (r.mate && lam[i]! < 0 ? [i] : [])), jac = (i: number) => (swap.includes(i) ? s.rows[i]!.mate! : s.rows[i]!.jac);
+    if (swap.length) {
+      for (const i of swap) { const row = J[i]!; row.fill(0); jac(i)(q, k.drive, (co, val) => { const c = s.col[co]!; if (c >= 0) row[c]! += val; }); }
+      lam = solve();
+    }
 
     s.rows.forEach((r, i) => {
       if (r.owner === null) return;
       const F = f[ownerIndex.get(r.owner)!]!;
-      r.jac(q, k.drive, (co, val) => { F[co]! += val * lam[i]!; });
+      const B = r.body ? f[ownerIndex.get(r.body)!]! : F;
+      jac(i)(q, k.drive, (co, val) => { (r.body && !r.side!(co) ? B : F)[co]! += val * lam[i]!; });
     });
-    doc.cams.forEach((x, j) => out.cams[j]!.force.push(lam[camRow.get(x.id)!] ?? 0));
+    doc.cams.forEach((x, j) => { const i = camRow.get(x.id)!, l = lam[i] ?? 0; out.cams[j]!.force.push(swap.includes(i) ? -l : l); });
     s.drivers.forEach((d, i) => {
       const l = lam[first + i]!, row = s.rows[first + i]!;
       out.drivers[i]!.effort.push(d.type === "motor" ? (l * d.arm(q)) / 1000 : l * d.arm(q));

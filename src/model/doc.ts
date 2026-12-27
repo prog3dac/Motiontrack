@@ -130,28 +130,40 @@ export interface MCylinder {
   program: Program;
 }
 
-/** tratto della legge di una camma: in `deg` gradi l'alzata arriva a `to`. Se era già a quel valore è una sosta */
+/** tratto della legge di una camma: in `deg` gradi (mm per una camma lineare) l'alzata arriva a `to`. Se era già a quel valore è una sosta */
 export interface MCamStep { deg: number; to: number; profile: Profile }
 
 /**
- * Camma a disco calettata sul corpo `link`, che ruota attorno alla cerniera a telaio `pivot`. Muove il centro del rullo `point`,
- * che sta su una guida fissa (alzata in mm) o su un'asta incernierata a telaio (alzata in gradi). Il profilo non si salva:
- * si ricava dalla legge e dalla posizione disegnata, che è quella con la camma a `phase` gradi.
+ * Come la camma tocca il cedente: rullo sul profilo esterno; faccia piana; rullo in una gola; rullo dentro un anello;
+ * due camme coniugate con un rullo ciascuna; quadro, cioè due facce piane opposte.
+ */
+export type CamType = "roller" | "flat" | "groove" | "ring" | "twin" | "yoke";
+export const CAM_TYPES: CamType[] = ["roller", "flat", "groove", "ring", "twin", "yoke"];
+/**
+ * Camma calettata sul corpo `link`, che ruota attorno alla cerniera a telaio `pivot`; se è `linear` il corpo trasla sulla guida di `pivot`.
+ * Muove il punto `point`, che sta su una guida fissa (alzata in mm) o su un'asta incernierata a telaio (alzata in gradi): è il centro
+ * del rullo, oppure un punto della faccia piana. Il profilo non si salva: si ricava dalla legge e dalla posizione disegnata, che è quella
+ * con la camma nel punto `phase` della legge.
  */
 export interface MCam {
   id: string;
   name: string;
+  type: CamType;
+  /** la camma trasla: i tratti della legge sono in mm di corsa, l'alzata parte da zero */
+  linear?: boolean;
   link: string;
   pivot: string;
   point: string;
-  /** raggio del rullo, mm; 0 per una punta */
+  /** raggio del rullo, mm; 0 per una punta. Con una faccia piana non conta */
   roller: number;
   /** punto della legge nella posizione disegnata, gradi */
   phase: number;
   /** tratti nell'ordine in cui passano sotto il rullo; insieme fanno 360° e l'alzata riparte da dove finisce l'ultimo */
   law: MCamStep[];
-  /** senza un motore sul corpo: la legge si legge ruotando in senso orario */
+  /** senza un motore sul corpo: la legge si legge ruotando in senso orario; in una lineare, muovendosi contro la direzione della guida */
   cw?: boolean;
+  /** raggio base della seconda camma coniugata, mm */
+  base2?: number;
 }
 
 /** carico su un punto: forza costante (N), resistenza opposta al moto (N), massa concentrata (kg) */
@@ -318,7 +330,7 @@ export const defaultLaw = (lift: number): MCamStep[] => [[120, lift], [60, lift]
 export function addCam(d: MechDoc, link: string, pivot: string, point: string, roller: number, law: MCamStep[]): MCam {
   let n = 1;
   while (d.cams.some((c) => c.name === `K${n}`)) n++;
-  const c: MCam = { id: newId(d, "e"), name: `K${n}`, link, pivot, point, roller, phase: 0, law };
+  const c: MCam = { id: newId(d, "e"), name: `K${n}`, type: "roller", link, pivot, point, roller, phase: 0, law };
   d.cams.push(c);
   return c;
 }
@@ -343,7 +355,7 @@ export function heldPoints(d: MechDoc, ids: ReadonlySet<string>): MPoint[] {
 /** toglie cerniere a telaio e guide dai punti, che restano mobili sulle loro aste. Con la cerniera va via il motore */
 export function freePoints(d: MechDoc, ids: ReadonlySet<string>): void {
   // una camma senza il suo centro non esiste più, e nemmeno il corpo che serviva solo a lei
-  const cams = d.cams.filter((c) => ids.has(c.pivot));
+  const cams = d.cams.filter((c) => ids.has(c.pivot) && !c.linear);
   if (cams.length) removeItems(d, new Set(cams.map((c) => c.id)));
   for (const p of d.points) if (ids.has(p.id)) { p.kind = "free"; delete p.locked; }
   d.guides = d.guides.filter((g) => !ids.has(g.point));
@@ -424,7 +436,7 @@ export function prune(d: MechDoc): void {
   const rollers = new Set<string>();
   d.cams = d.cams.filter((c) => {
     const l = linkOf(d, c.link);
-    return pointOf(d, c.pivot)?.kind === "ground" && !!l?.points.includes(c.pivot) && !l.points.includes(c.point) && pointOf(d, c.point)?.kind === "free" && !rollers.has(c.point) && !!rollers.add(c.point);
+    return (c.linear ? guideOf(d, c.pivot)?.on.type === "ground" : pointOf(d, c.pivot)?.kind === "ground") && !!l?.points.includes(c.pivot) && !l.points.includes(c.point) && pointOf(d, c.point)?.kind === "free" && !rollers.has(c.point) && !!rollers.add(c.point);
   });
   d.motors = d.motors.filter((m) => pointOf(d, m.pivot)?.kind === "ground" && !!linkOf(d, m.link)?.points.includes(m.pivot));
 }
@@ -502,7 +514,7 @@ export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number): stri
   }
   for (const o of src.motors) d.motors.push({ id: newId(d, "m"), pivot: m(o.pivot), link: lm.get(o.link)!, rpm: o.rpm, ...(o.swing ? { swing: structuredClone(o.swing) } : {}) });
   for (const c of src.cylinders) Object.assign(addCylinder(d, m(c.a), m(c.b)), { stroke: c.stroke, from: c.from, program: { ...c.program } });
-  for (const c of src.cams) Object.assign(addCam(d, lm.get(c.link)!, m(c.pivot), m(c.point), c.roller, structuredClone(c.law)), { phase: c.phase, ...(c.cw ? { cw: true } : {}) });
+  for (const c of src.cams) Object.assign(addCam(d, lm.get(c.link)!, m(c.pivot), m(c.point), c.roller, structuredClone(c.law)), { type: c.type, phase: c.phase, ...(c.cw ? { cw: true } : {}), ...(c.linear ? { linear: true } : {}), ...(c.base2 !== undefined ? { base2: c.base2 } : {}) });
   for (const l of src.loads) setLoad(d, m(l.point), { ...l, point: m(l.point) });
   return [...map.values()];
 }
@@ -548,9 +560,10 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
     .map((c) => ({ id: c.id, name: String(c.name ?? c.id), a: c.a, b: c.b, stroke: c.stroke, from: c.from === "out" ? "out" : "in", program: program(c.program) }));
   d.cams = arr<MCam>(r.cams).filter((c) => typeof c.link === "string" && fresh(c.id)).map((c) => {
     const steps = arr<MCamStep>(c.law).filter((s) => num(s.deg) && s.deg > 0 && num(s.to) && s.to >= 0).slice(0, 36), sum = steps.reduce((a, s) => a + s.deg, 0);
-    const law = steps.map((s): MCamStep => ({ deg: Math.abs(sum - 360) < 1e-6 ? s.deg : (s.deg * 360) / sum, to: s.to, profile: PROFILE_IDS.find((x) => x === s.profile) ?? "cycloidal" }));
-    return { id: c.id, name: String(c.name ?? c.id), link: c.link, pivot: c.pivot, point: c.point, roller: num(c.roller) && c.roller >= 0 ? c.roller : 0, phase: num(c.phase) ? ((c.phase % 360) + 360) % 360 : 0,
-      law: law.length ? law : defaultLaw(10), ...(c.cw === true ? { cw: true } : {}) };
+    const law = steps.map((s): MCamStep => ({ deg: c.linear === true || Math.abs(sum - 360) < 1e-6 ? s.deg : (s.deg * 360) / sum, to: s.to, profile: PROFILE_IDS.find((x) => x === s.profile) ?? "cycloidal" }));
+    return { id: c.id, name: String(c.name ?? c.id), type: CAM_TYPES.find((x) => x === c.type) ?? "roller", ...(c.linear === true ? { linear: true } : {}),
+      link: c.link, pivot: c.pivot, point: c.point, roller: num(c.roller) && c.roller >= 0 ? c.roller : 0, phase: num(c.phase) ? c.linear === true ? c.phase : ((c.phase % 360) + 360) % 360 : 0,
+      law: law.length ? law : defaultLaw(10), ...(c.cw === true ? { cw: true } : {}), ...(num(c.base2) && c.base2 > 0 ? { base2: c.base2 } : {}) };
   });
   const n0 = (v: unknown) => (num(v) ? v : 0);
   for (const l of arr<MLoad>(r.loads)) if (has.has(l.point)) setLoad(d, l.point, { fx: n0(l.fx), fy: n0(l.fy), resist: Math.max(0, n0(l.resist)), mass: Math.max(0, n0(l.mass)) });

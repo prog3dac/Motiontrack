@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { EXAMPLES } from "../src/examples";
 import { freePoints, addCam, addCamBody, addGroundGuide, addLink, addPoint, defaultLaw, emptyDoc, isCamBody, type MCamStep, type MechDoc, mergeDoc, mergePoints, parseDoc, pointOf, removeItems, setLoad } from "../src/model/doc";
 import { analyse } from "../src/sim/analysis";
-import { camMotion, camProfile, camReport, camSeries, lawAt, rollerDistance } from "../src/sim/cam";
-import { computeCycle, withRoller, withRotation } from "../src/sim/cycle";
+import { camMotion, camProfile, camReport, camSeries, lawAt } from "../src/sim/cam";
+import { computeCycle, withBase, withRotation } from "../src/sim/cycle";
 import { computeForces, G } from "../src/sim/forces";
 import { buildSystem, jacobian } from "../src/sim/system";
 
@@ -144,7 +144,7 @@ describe("forze", () => {
 describe("modello", () => {
   it("cambia il raggio base lasciando uguali le aste", () => {
     for (const d of [tappet(undefined, { offset: 12 }), rocker()]) {
-      const c = d.cams[0]!, q = withRoller(d, c.id, c.pivot, c.point, rollerDistance(d, c, 65)!)!, n = structuredClone(d);
+      const c = d.cams[0]!, q = withBase(d, c.id, 55)!, n = structuredClone(d);
       n.points.forEach((p, i) => { p.x = q[2 * i]!; p.y = q[2 * i + 1]!; });
       expect(camMotion(n, n.cams[0]!)!.pitch).toBeCloseTo(65, 5);
     }
