@@ -151,7 +151,22 @@ assert.equal(JSON.stringify((await draft()).skeleton), same, "Ctrl+Z annulla tut
 await page.click('[data-rail="skeleton"]');
 await page.locator("#palette").getByLabel("Mostra sul foglio").uncheck();
 assert.equal(await page.locator(".m-skel").count(), 0);
-await page.locator("#palette").getByLabel("Mostra sul foglio").check();
+await page.reload(); await page.waitForFunction(() => document.body.dataset.ready === "1");
+assert.equal(await page.locator(".m-skel").count(), 0, "la scelta resta alla riapertura");
+// dal menu Mostra: si vede e va in primo piano, sopra gli elementi e sotto le traiettorie
+const menu = page.locator("#view-filter-body"), front = menu.getByLabel("Scheletro in primo piano"), seen = menu.getByLabel("Scheletro di riferimento"), order = () => page.evaluate(() => { const all = [...document.querySelectorAll("#viewport *")], at = (q) => all.indexOf(document.querySelector(q)); return [at(".m-link"), at(".m-skel"), at("#viewport > .m-trace")]; });
+await page.click("#view-filter summary"); await seen.check();
+let [el1, sk, tr] = await order();
+assert.ok(sk >= 0 && sk < el1, "di norma sta dietro");
+await seen.uncheck(); await front.check();
+assert.ok(await menu.isVisible(), "il menu resta aperto");
+[el1, sk, tr] = await order();
+assert.ok(sk > el1, "davanti agli elementi, e di nuovo visibile"); assert.ok(tr < 0 || tr > sk, "sotto le traiettorie");
+await shot("sk-davanti");
+assert.equal((await draft()).skeletonFront, true);
+await page.click('[data-rail="skeleton"]'); // la palette riparte da Disegna
+await page.locator("#palette").getByLabel("In primo piano").uncheck();
+assert.equal((await draft()).skeletonFront, undefined);
 await page.reload(); await page.waitForFunction(() => document.body.dataset.ready === "1");
 assert.deepEqual((await draft()).skeleton, k); assert.ok(await page.locator(".m-skel").count() > 10);
 const save = async (act) => { const [f] = await Promise.all([page.waitForEvent("download"), (async () => { await page.click("#file-menu summary"); await page.click(`#file-menu [data-act="${act}"]`); })()]); return readFileSync(await f.path(), "utf8"); };

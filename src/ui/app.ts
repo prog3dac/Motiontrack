@@ -91,7 +91,7 @@ export function start() {
   let undo: string[] = [], redo: string[] = [];
   let info: Analysis = analyse(doc), cycle: Cycle | null = null;
   const view = { x: 0, y: 0, k: 2 };
-  const opts = { grid: true, snap: true, traces: true, names: true, lengths: true, vectors: true, loads: true, image: true, skeleton: true, ghost: false, tints: true };
+  const opts = { grid: true, snap: true, traces: true, names: true, lengths: true, vectors: true, loads: true, image: true, ghost: false, tints: true };
   let pending: { from: Pt; id: string | null; link: string | null; slot?: string; to: Pt; downAt: Pt } | null = null;
   let forcesCache: { c: Cycle | null; f: Forces | null } = { c: null, f: null };
   /** variante con cui si confronta: è solo una scelta di vista, non entra nel file */
@@ -104,7 +104,7 @@ export function start() {
   let lastW = 0;
   let marquee: { a: Pt; b: Pt } | null = null;
   /** riscrive le spunte di «Mostra» */
-  let syncView = () => {};
+  let syncView = () => {}, bonesKey = "";
   type Drag = { kind: "pan"; x: number; y: number } | { kind: "move"; ids: string[]; grab: string | null; start: Pt; before: string; orig: Map<string, Pt>; was: MechDoc; moved: boolean; /** perché non si può spostare */ no?: string; /** elemento da scegliere da solo se era un semplice clic */ only?: string }
     | { kind: "marquee"; keep: Set<string> } | { kind: "curve"; pts: Pt[] } | { kind: "image"; from: Pt; x: number; y: number; before: string } | { kind: "scrub"; id: string } | null;
   let drag: Drag = null, hoverSnap = false;
@@ -140,6 +140,18 @@ export function start() {
     refresh();
     if (rail === "draw") renderPalette();
   }
+  /** come per i livelli: non passa da Annulla e si salva nel progetto */
+  function viewSkeleton(key: "skeletonOff" | "skeletonFront", on: boolean) {
+    if (!doc.skeleton || on === !!doc[key]) return;
+    if (on) doc[key] = true; else delete doc[key];
+    project.dirty = true;
+    saveDraft({ id: project.id, dirty: project.dirty, doc: pack(doc) });
+    if (rail === "skeleton") renderPalette();
+    refresh();
+  }
+  const showSkeleton = (on: boolean) => viewSkeleton("skeletonOff", !on);
+  /** portarlo davanti lo mostra anche, altrimenti il comando sembrerebbe non fare niente */
+  function raiseSkeleton(on: boolean) { if (on) showSkeleton(true); viewSkeleton("skeletonFront", on); }
   const isOff = (id: string) => !!layersOf(doc).find((y) => y.id === id)?.hidden;
   const toggleLayer = (id: string) => showLayers((y) => (y === id ? isOff(y) : !isOff(y)));
   const onlyLayer = (id: string) => { current = id; showLayers((y) => y === id); };
@@ -251,10 +263,11 @@ export function start() {
     to.push(JSON.stringify(doc));
     run = null;
     // annullare una modifica non accende e non spegne i livelli
-    const off = new Map(doc.layers?.map((y) => [y.id, y.hidden]));
+    const off = new Map(doc.layers?.map((y) => [y.id, y.hidden])), { skeleton: had, skeletonOff, skeletonFront } = doc;
     doc = JSON.parse(s) as MechDoc;
     for (const y of doc.layers ?? []) if (off.has(y.id)) { if (off.get(y.id)) y.hidden = true; else delete y.hidden; }
     if (doc.layers?.every((y) => y.hidden)) delete doc.layers[0]!.hidden;
+    if (doc.skeleton && had) { delete doc.skeletonOff; delete doc.skeletonFront; Object.assign(doc, skeletonOff && { skeletonOff }, skeletonFront && { skeletonFront }); }
     project.dirty = true;
     afterChange();
     if (rail !== "synth" && rail !== "ready") renderPalette();
@@ -282,7 +295,7 @@ export function start() {
     render();
   }
   function fit() {
-    const pts: Pt[] = [...shown(doc.points), ...camExtent({ ...doc, cams: shown(doc.cams) }), ...goal.pts, ...(doc.skeleton && opts.skeleton ? skeletonExtent(doc.skeleton) : [])];
+    const pts: Pt[] = [...shown(doc.points), ...camExtent({ ...doc, cams: shown(doc.cams) }), ...goal.pts, ...(doc.skeleton && !doc.skeletonOff ? skeletonExtent(doc.skeleton) : [])];
     if (!pts.length && doc.background) { const g = doc.background; pts.push({ x: g.x, y: g.y }, { x: g.x + g.width, y: g.y - g.width * g.ratio }); }
     if (cycle) { const at = shown(doc.points).map((p) => cycle!.index.get(p.id)! * 2); for (const s of cycle.samples) for (const i of at) pts.push({ x: s.q[i]!, y: s.q[i + 1]! }); }
     const b = bounds(pts), H = canvas.clientHeight, box = $("#layers-window");
@@ -304,7 +317,7 @@ export function start() {
   let caught: Snap | null = null;
   /** aggancio di una posizione: prima lo scheletro, poi la griglia. Alt li sospende tutti e due */
   const snapPt = (p: Pt, e?: { altKey: boolean }): Pt => {
-    caught = doc.skeleton && opts.skeleton && !e?.altKey ? snapTo(doc.skeleton, p, 11 / view.k, 7 / view.k) : null;
+    caught = doc.skeleton && !doc.skeletonOff && !e?.altKey ? snapTo(doc.skeleton, p, 11 / view.k, 7 / view.k) : null;
     return caught ? { ...caught.p } : gridPt(p, e);
   };
 
@@ -413,7 +426,7 @@ export function start() {
       show: new Set([...doc.points, ...doc.links, ...doc.cylinders, ...doc.cams, ...doc.guides, ...doc.motors, ...doc.slides, ...doc.motions].map((e) => e.id).filter((id) => !sees(id))) })}</g>` : "";
     return faint + drawMechanism(doc, posAt(s), {
       k: 1 / view.k, show: seen, sel: forFile ? undefined : spot ? new Set([...sel, ...(spot.type === "hinge" ? [spot.element, ...spot.others] : spot.type === "motor" ? [spot.link] : [])]) : sel, bad: forFile ? undefined : bad, names: opts.names, lengths: opts.lengths && !s,
-      traces: traces(), vectors: vectors(s), travel: travels(), loads: opts.loads, locks: !s && !forFile, motions: !forFile, tints: opts.tints ? tints : undefined,
+      traces: traces(), vectors: vectors(s), travel: travels(), loads: opts.loads, locks: !s && !forFile, motions: !forFile, over: doc.skeletonFront ? `<g class="m-skel-front">${skeletonTag()}</g>` : "", tints: opts.tints ? tints : undefined,
       colors: new Map(doc.points.filter((p) => p.trace).map((p) => [p.id, colorOf(p.id)])),
     });
   }
@@ -435,7 +448,7 @@ export function start() {
     if (spot) { const p = posAt(s)(spot.at); extra += `<circle class="m-spot" stroke-width="${3 / view.k}" cx="${p.x}" cy="${-p.y}" r="${12 / view.k}"/>`; }
     drawBackdrop();
     viewport.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.k})`);
-    viewport.innerHTML = skeletonTag() + mechanism(s) + extra;
+    viewport.innerHTML = (doc.skeletonFront ? "" : skeletonTag()) + mechanism(s) + extra;
     const g = $("#grid-pattern"), step = gridStep() * view.k * (gridStep() * view.k < 14 ? 2 : 1);
     for (const a of ["width", "height"]) g.setAttribute(a, String(step));
     g.setAttribute("x", String((view.x % step) - 1.2)); g.setAttribute("y", String((view.y % step) - 1.2));
@@ -452,7 +465,7 @@ export function start() {
     const g = doc.background, data = g && imageData(g.image);
     return g && data && opts.image ? `<image href="${data}" x="${g.x}" y="${-g.y}" width="${g.width}" height="${g.width * g.ratio}" opacity="${g.opacity}" preserveAspectRatio="none"/>` : "";
   };
-  const skeletonTag = () => (doc.skeleton && opts.skeleton ? drawSkeleton(doc.skeleton, 1 / view.k) : "");
+  const skeletonTag = () => (doc.skeleton && !doc.skeletonOff ? drawSkeleton(doc.skeleton, 1 / view.k) : "");
   let backdropKey = "";
   /** l'immagine può essere grande: si riscrive solo quando cambia, non a ogni fotogramma */
   function drawBackdrop() {
@@ -481,6 +494,9 @@ export function start() {
     status.textContent = blank ? "Foglio vuoto" : errors.length ? (errors.length === 1 ? "1 problema" : `${errors.length} problemi`) : info.ok ? `Si muove · ${info.dof} GDL` : "Da completare";
     renderIssues();
     syncLayers();
+    // il menu «Mostra» si rifà solo se cambia lo scheletro, per non perdere il fuoco
+    const bones = JSON.stringify([!!doc.skeleton, doc.skeletonOff, doc.skeletonFront]);
+    if (bones !== bonesKey) { bonesKey = bones; syncView(); }
     const hint = $("#hint"), tip = TOOLS.find((x) => x.id === tool)?.hint ?? HINTS[tool] ?? "", choosing = pick && "Posizione voluta: fai clic sul foglio dove deve arrivare l'elemento.";
     hint.hidden = sim ? !cycle?.limits && cycle?.stop == null : !tip && !choosing;
     const ended = sim && cycle?.slotEnd.length ? ` Il perno ${cycle.slotEnd.map((p) => pointOf(doc, p)!.name).join(", ")} arriva in fondo all'asola.` : "";
@@ -723,7 +739,7 @@ export function start() {
       Object.assign(p, nearestInSlot(pathOfSlot(k), p));
     }
     // su una linea dello scheletro la guida ne prende la direzione
-    if (v === "guide") addGroundGuide(doc, id, (doc.skeleton && opts.skeleton && lineAngleAt(doc.skeleton, pointOf(doc, id)!)) || 0);
+    if (v === "guide") addGroundGuide(doc, id, (doc.skeleton && !doc.skeletonOff && lineAngleAt(doc.skeleton, pointOf(doc, id)!)) || 0);
     if (v.includes("/")) { const [link, a, b] = v.split("/") as [string, string, string]; doc.guides.push({ id: newId(doc, "g"), point: id, on: { type: "link", link, a, b } }); }
     prune(doc);
   }
@@ -1176,7 +1192,7 @@ export function start() {
     const still = { ...doc, loads: [] }, show = seen;
     openSkeleton({ ...doc, points: shown(doc.points) }, (k) => imageTag() + drawMechanism(still, (id) => pointOf(still, id)!, { k, show, names: true }), (shape) => {
       edit(() => { if (isEmptySketch(shape.sketch)) delete doc.skeleton; else doc.skeleton = shape.sketch; }, true);
-      if (doc.skeleton) opts.skeleton = true;
+      showSkeleton(true);
       syncView(); renderPalette(); refresh(); fit();
       return null;
     });
@@ -1614,7 +1630,7 @@ export function start() {
 
   // --- varianti --------------------------------------------------------------------------
   /** sfondo, scheletro ed elenco dei livelli appartengono al foglio, non alla variante */
-  const plain = (d: MechDoc): MechDoc => { const { background: _, skeleton: __, layers: ___, ...rest } = structuredClone(d); return { ...rest, variants: [] }; };
+  const plain = (d: MechDoc): MechDoc => { const { background: _, skeleton: __, skeletonOff: ____, skeletonFront: _____, layers: ___, ...rest } = structuredClone(d); return { ...rest, variants: [] }; };
   function variantPalette(): Node[] {
     const add = button("Salva come variante", () => {
       edit(() => { let n = 1; while (doc.variants.some((v) => v.name === `Variante ${n}`)) n++; doc.variants.push({ id: newId(doc, "v"), name: `Variante ${n}`, doc: plain(doc) }); });
@@ -1627,7 +1643,7 @@ export function start() {
       const on = compare === v.id;
       return el("div", { className: `variant${on ? " on" : ""}` }, name, el("div", { className: "row" },
         button(on ? "Togli confronto" : "Confronta", () => { compare = on ? null : v.id; if (compare && !reference()) { compare = null; toast("Questa variante non si muove: non si può confrontare"); } renderPalette(); refresh(); }),
-        button("Apri", () => { edit(() => { const { variants, background, skeleton, layers } = doc; doc = { ...structuredClone(v.doc), name: doc.name, variants, ...(background ? { background } : {}), ...(skeleton ? { skeleton } : {}), ...(layers ? { layers } : {}) }; sel.clear(); }, false, true); renderPalette(); fit(); }),
+        button("Apri", () => { edit(() => { const { variants, background, skeleton, skeletonOff, skeletonFront, layers } = doc; doc = { ...structuredClone(v.doc), name: doc.name, variants, ...(background ? { background } : {}), ...(skeleton ? { skeleton } : {}), ...(skeletonOff ? { skeletonOff } : {}), ...(skeletonFront ? { skeletonFront } : {}), ...(layers ? { layers } : {}) }; sel.clear(); }, false, true); renderPalette(); fit(); }),
         button("Elimina", () => { edit(() => { doc.variants = doc.variants.filter((x) => x.id !== v.id); }); renderPalette(); }, "danger")));
     });
     return [title("Varianti"), el("div", { className: "stack" }, add, ...list),
@@ -1642,7 +1658,7 @@ export function start() {
     out.push(stack);
     if (!k) return out;
     const n = freedom({ points: [], slots: [], sketch: k, world: true }).dof, count = (v: number, one: string, many: string): string[] => (v ? [`${v} ${v === 1 ? one : many}`] : []);
-    stack.append(check("Mostra sul foglio", opts.skeleton, (v) => { opts.skeleton = v; syncView(); refresh(); }));
+    stack.append(check("Mostra sul foglio", !doc.skeletonOff, showSkeleton), check("In primo piano", !!doc.skeletonFront, raiseSkeleton));
     const rm = button("Elimina scheletro", () => { edit(() => { delete doc.skeleton; }); renderPalette(); }, "danger");
     stack.append(rm);
     out.push(note(`${[...count(k.lines.length, "linea", "linee"), ...count(k.circles.length, "circonferenza", "circonferenze"), ...count(k.arcs.length, "arco", "archi"), ...count(k.nodes.filter((x) => x.mark).length, "punto", "punti")].join(", ")}. ${n ? `${n === 1 ? "Manca 1 quota" : `Mancano ${n} quote`} per definirlo del tutto.` : "Definito del tutto."}`),
@@ -2410,7 +2426,7 @@ export function start() {
     if (anchor) box.querySelector(`[id="${CSS.escape(anchor)}"]`)?.scrollIntoView();
   }
   function exportSvg() {
-    const pts: Pt[] = [...shown(doc.points), ...traces().flatMap((t) => t.points)], s = sample(), pos = posAt(s), b = bounds([...pts, ...camExtent({ ...doc, cams: shown(doc.cams) }), ...shown(doc.points).map((p) => pos(p.id)), ...(doc.skeleton && opts.skeleton ? skeletonExtent(doc.skeleton) : [])]);
+    const pts: Pt[] = [...shown(doc.points), ...traces().flatMap((t) => t.points)], s = sample(), pos = posAt(s), b = bounds([...pts, ...camExtent({ ...doc, cams: shown(doc.cams) }), ...shown(doc.points).map((p) => pos(p.id)), ...(doc.skeleton && !doc.skeletonOff ? skeletonExtent(doc.skeleton) : [])]);
     if (!b) return;
     const m = 50 / view.k, w = b.x1 - b.x0 + 2 * m, h = b.y1 - b.y0 + 2 * m;
     // il file non ha il foglio di stile: si scrivono i colori effettivi del tema chiaro
@@ -2418,7 +2434,7 @@ export function start() {
       "--sel": "#ea580c", "--error": "#d92d20", "--s1": "#257de0", "--s2": "#f47230", "--s3": "#00b894", "--s4": "#f2a600", "--s5": "#ee7fac", "--s6": "#008a17", "--s7": "#6a4ce2", "--s8": "#ec4647" };
     const flat = (t: string) => t.replace(/var\((--[\w-]+)\)/g, (_, v: string) => colors[v] ?? "#000000");
     const css = [...document.styleSheets].flatMap((x) => { try { return [...x.cssRules]; } catch { return []; } }).map((r) => r.cssText).filter((t) => /^\.m-/.test(t)).join("\n");
-    send("svg", `<svg xmlns="http://www.w3.org/2000/svg" width="${w.toFixed(2)}mm" height="${h.toFixed(2)}mm" viewBox="${b.x0 - m} ${-b.y1 - m} ${w} ${h}"><style>${flat(css)}</style>${imageTag()}${flat(skeletonTag() + mechanism(s, true))}</svg>\n`, "image/svg+xml");
+    send("svg", `<svg xmlns="http://www.w3.org/2000/svg" width="${w.toFixed(2)}mm" height="${h.toFixed(2)}mm" viewBox="${b.x0 - m} ${-b.y1 - m} ${w} ${h}"><style>${flat(css)}</style>${imageTag()}${flat((doc.skeletonFront ? "" : skeletonTag()) + mechanism(s, true))}</svg>\n`, "image/svg+xml");
   }
   /** profili delle camme nella posizione mostrata */
   function camOutlines() {
@@ -2440,7 +2456,7 @@ export function start() {
     "import": () => $<HTMLInputElement>("#file-input").click(),
     "export": () => send("motiontrack", JSON.stringify(pack(doc), null, 1), "application/json"),
     "export-svg": exportSvg,
-    "export-dxf": () => { if (doc.points.length) send("dxf", toDxf({ ...doc, points: shown(doc.points), links: shown(doc.links), cylinders: shown(doc.cylinders), slots: shown(doc.slots) }, posAt(sample()), cycle && opts.traces ? tracesOf(doc, cycle, false).map((t) => (t.closed ? [...t.points, t.points[0]!] : t.points)) : [], travels(), camOutlines()), "application/dxf"); else toast("Il foglio è vuoto"); },
+    "export-dxf": () => { if (doc.points.length) send("dxf", toDxf({ ...doc, skeleton: doc.skeletonOff ? undefined : doc.skeleton, points: shown(doc.points), links: shown(doc.links), cylinders: shown(doc.cylinders), slots: shown(doc.slots) }, posAt(sample()), cycle && opts.traces ? tracesOf(doc, cycle, false).map((t) => (t.closed ? [...t.points, t.points[0]!] : t.points)) : [], travels(), camOutlines()), "application/dxf"); else toast("Il foglio è vuoto"); },
     "export-csv": () => { if (cycle) send("csv", csv(doc, cycle, forces()), "text/csv"); else toast("Prima completa il meccanismo: i dati vengono dalla simulazione"); },
     "manual": () => showManual(),
     "news": () => void openNews(),
@@ -2538,8 +2554,8 @@ export function start() {
   initNews();
   $("#cmdbar").innerHTML = barHtml(commands, LAYOUT);
   for (const [id, icon] of [["zoom-out", ICON.zoomOut], ["zoom-in", ICON.zoomIn], ["fit", ICON.fit]] as const) $(`#view-tools [data-act="${id}"]`).innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${icon}</svg>`;
-  const labels: [keyof typeof opts, string][] = [["grid", "Griglia"], ["snap", "Aggancio alla griglia (Alt lo sospende)"], ["traces", "Traiettorie"], ["names", "Nomi dei punti"], ["lengths", "Lunghezze delle aste"], ["vectors", "Vettori velocità in Simula"], ["loads", "Carichi"], ["image", "Immagine di sfondo"], ["skeleton", "Scheletro di riferimento"], ["tints", "Colori dei livelli"], ["ghost", "Livelli nascosti in trasparenza"]];
-  syncView = () => $("#view-filter-body").replaceChildren(...labels.map(([k, t]) => check(t, opts[k], (v) => { opts[k] = v; if (k === rail) renderPalette(); refresh(); })));
+  const labels: [keyof typeof opts, string][] = [["grid", "Griglia"], ["snap", "Aggancio alla griglia (Alt lo sospende)"], ["traces", "Traiettorie"], ["names", "Nomi dei punti"], ["lengths", "Lunghezze delle aste"], ["vectors", "Vettori velocità in Simula"], ["loads", "Carichi"], ["image", "Immagine di sfondo"], ["tints", "Colori dei livelli"], ["ghost", "Livelli nascosti in trasparenza"]];
+  syncView = () => $("#view-filter-body").replaceChildren(...labels.map(([k, t]) => check(t, opts[k], (v) => { opts[k] = v; if (k === rail) renderPalette(); refresh(); })), ...(doc.skeleton ? [check("Scheletro di riferimento", !doc.skeletonOff, showSkeleton), check("Scheletro in primo piano", !!doc.skeletonFront, raiseSkeleton)] : []));
   syncView();
   const d = loadDraft();
   if (d && (d.doc.points.length || d.doc.background || d.doc.skeleton)) { doc = unpack(d.doc); project = { id: d.id, dirty: d.dirty }; } else doc = EXAMPLES[0]!.build();

@@ -266,6 +266,7 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
 #layers-window h2 { margin: 0; font-size: 14px; }
 #layers-body { overflow-y: auto; padding: 8px 10px 4px; }
 .layer { display: grid; grid-template-columns: 42px 32px 38px minmax(0, 1fr) 48px auto 26px; gap: 3px; align-items: center; padding: 3px 4px; border-radius: 6px; }
+.m-skel-front .m-skel { opacity: 1; }
 .layer.on { background: var(--accent-soft); }
 .layer .eye { justify-self: center; border-color: transparent; background: none; color: var(--muted); }
 .layer .eye[aria-pressed="true"] { color: var(--accent); }

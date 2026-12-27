@@ -100,7 +100,9 @@ Sul foglio aste, cilindri, cerniere, corsoi e punti si agganciano a estremi, cen
 Un cerchietto arancione mostra l'aggancio; Alt lo sospende. Un corsoio messo su una linea ne prende la direzione.
 L'aggancio vale nel momento in cui si posa l'elemento: se poi cambi lo scheletro, il meccanismo resta dov'è.
 
-Lo scheletro si nasconde da **Mostra**. È lo stesso per tutte le varianti e viene salvato nel file.
+Nella sezione **Scheletro** e nel menu **Mostra**, che c'è anche in Simula, si sceglie se vederlo e se portarlo **in primo piano**: passa sopra gli elementi e resta sotto le traiettorie.
+Da nascosto non aggancia e non entra in SVG e DXF. Non è un livello, quindi mostrare o nascondere i livelli non lo tocca.
+Le due scelte si salvano nel progetto. Lo scheletro è lo stesso per tutte le varianti e viene salvato nel file.
 
 ## Livelli
 

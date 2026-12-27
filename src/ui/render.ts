@@ -28,6 +28,8 @@ export interface RenderOptions {
   /** posizioni dei movimenti voluti */
   motions?: boolean;
   colors?: ReadonlyMap<string, string>;
+  /** disegno da mettere sopra gli elementi e sotto le traiettorie */
+  over?: string;
   /** colori dei livelli di aste, cilindri, camme e punti isolati: con più di uno si alternano */
   tints?: ReadonlyMap<string, string[]>;
 }
@@ -268,7 +270,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     stacked.set(key, over + 1);
     out.push(`<text class="m-name" x="${f(q.x + 9 * k)}" y="${f(-q.y - (9 + 13 * over) * k)}" font-size="${f(12.5 * k)}" stroke-width="${f(3.5 * k)}">${esc(p.name)}</text>`);
   }
-  return out.join("") + front.join("");
+  return out.join("") + (o.over ?? "") + front.join("");
 }
 
 /** scheletro di riferimento sul foglio: linee sottili sotto il meccanismo, assi a tratto e punto */
