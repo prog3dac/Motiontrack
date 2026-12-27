@@ -3,6 +3,16 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.21.0 · 2026-12-27
+
+- **Un motore per più cinematismi**: i motori hanno un nome, e quelli con lo stesso nome sono uno solo. Giri, verso e legge si cambiano una volta per tutti, anche tra assi e meccanismi diversi.
+- Tre camme sullo stesso asse con tre motori si collegano in un passaggio: senza niente di selezionato, **Un solo motore** nel pannello fa scegliere quale resta. Posizione, fase e legge di ogni camma non cambiano.
+- Un albero può girare al contrario del suo motore, o tornare ad averne uno separato.
+- Nei Risultati, nel grafico e nel CSV coppia e potenza di un motore in comune sono la somma dei suoi alberi.
+- **Duplica** lascia la copia sullo stesso motore, e lo dice. Prima ne creava uno nuovo.
+- Portando un albero sull'asse di un altro con un motore diverso, un messaggio lo segnala.
+- I messaggi lunghi restano visibili più a lungo.
+
 ## 0.20.0 · 2026-12-27
 
 - **Griglia a righe** al posto dei punti, con una riga più marcata ogni 10, 50, 100… mm secondo lo zoom.

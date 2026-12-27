@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.20.0**.
+Aggiornato alla versione **0.21.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -147,6 +147,7 @@ vuoto che lo diventa.
 - Se finisci **nel vuoto** nasce il cedente scelto nella palette: una **punteria**, con lo stelo e le sue guide, o una **leva oscillante**, con il rullo in punta e la cerniera a telaio.
 - Se finisci su un **corsoio** a guida fissa, o su un'**asta incernierata a telaio**, la camma muove quello. Nel secondo caso il cedente è una leva oscillante.
 - Se nel centro c'è già un'asta, la camma si cala su quella: più camme sullo stesso centro girano insieme.
+- Se invece le camme hanno centri solo sovrapposti e motori diversi, ognuna segue il suo: si fanno muovere insieme con un [motore in comune](#motore-in-comune).
 
 Punteria e leva si scambiano anche dal pannello della camma, voce **Cedente**: rullo e raggio base restano uguali, l'alzata si converte tra mm e gradi e il carico
 passa al rullo. Se il cedente muove altri elementi o ha quote il cambio non si fa: prima vanno scollegati, o tolte nell'Editor.
@@ -276,6 +277,25 @@ cinque tempi: attesa, andata, sosta, ritorno, sosta finale. La legge di moto dic
 
 Per mettere in sequenza più cilindri si usano le attese, con cicli della stessa durata. L'esempio «Cilindri in sequenza» fa A+ B+ B− A−, e il
 grafico «Corsa cilindri e attuatori» mostra le fasi.
+
+### Motore in comune
+
+Ogni motore ha un **nome**: M1, M2 e così via. Alberi con lo stesso nome hanno lo stesso motore, anche se stanno su assi diversi o in meccanismi separati:
+moto, velocità, verso e tabella delle posizioni si cambiano da uno qualsiasi e valgono per tutti. Con più motori il nome compare anche sul foglio.
+
+- **Un solo motore**: compare se non c'è niente di selezionato, se selezioni elementi con motori diversi e nel pannello di una camma con altri motori sullo stesso asse. L'elenco riporta il comando di ogni motore: quello che scegli resta, gli altri lo prendono.
+- **Motore**, nel pannello di una camma o di un'asta, sposta solo quell'elemento su un altro motore. **Un motore suo, separato** lo stacca e gli lascia il comando che aveva.
+- **Nome del motore** cambia il nome per tutti gli alberi. Se scrivi il nome di un motore che c'è già, i due diventano uno e vale il comando di quello che c'era.
+- **Gira al contrario del motore** inverte solo quell'albero, a parità di giri: nella realtà servono due ruote dentate uguali. Altri rapporti tra gli alberi non sono previsti.
+
+Collegando un motore, posizione disegnata, fase e legge di ogni camma restano uguali. Se una camma cambia verso il suo profilo si specchia, come quando inverti il motore, e un messaggio lo dice.
+Gli alberi collegati contano come un solo grado di libertà e un solo azionamento. Se uno dei meccanismi si blocca si fermano tutti.
+
+- **Duplica** lascia la copia sullo stesso motore. Un meccanismo aggiunto da Pronti ne ha uno nuovo.
+- Specchiando solo una parte degli elementi collegati, quella parte gira al contrario.
+- Un motore ricavato da un **movimento voluto** muove un albero solo: per collegarlo prima fissalo come legge propria. Con un motore in comune si ricavano le camme, non il motore.
+- Nei Risultati coppia e potenza sono la somma, istante per istante, di quelle di tutti gli alberi, seguita dalla coppia massima su ognuno. Nel CSV ci sono sia i valori di ogni albero sia i totali.
+- Se in un file due motori hanno lo stesso nome ma comandi diversi, vale quello del primo.
 
 ### Attuatore lineare
 

@@ -219,6 +219,12 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     out.push(`<g transform="translate(${f(q.x)} ${f(-q.y)}) scale(${ccw} 1)"><path class="m-motor" stroke-width="${f(2.2 * k)}" d="M${f(c)} ${f(s)}A${f(r)} ${f(r)} 0 1 0 ${f(-c)} ${f(s)}"/>` +
       `<path class="m-motor-tip" d="M${f(-c + 5 * k)} ${f(s + 6.5 * k)}L${f(-c - 6 * k)} ${f(s + 1 * k)}L${f(-c + 3.5 * k)} ${f(s - 4 * k)}Z"/></g>`);
   }
+  // con più motori il nome dice quali alberi hanno lo stesso comando
+  if (o.names !== false && doc.motors.length > 1) {
+    const at = new Map<string, { q: Pt; names: Set<string> }>();
+    for (const m of shown(doc.motors)) { const q = pos(m.pivot), key = `${f(q.x)} ${f(q.y)}`, e = at.get(key) ?? { q, names: new Set<string>() }; at.set(key, e); if (m.name) e.names.add(m.name); }
+    for (const { q, names } of at.values()) out.push(`<text class="m-name m-motor-name" text-anchor="end" x="${f(q.x - 19 * k)}" y="${f(-q.y - 9 * k)}" font-size="${f(12.5 * k)}" stroke-width="${f(3.5 * k)}">${esc([...names].join(", "))}</text>`);
+  }
   for (const p of shown(doc.points)) {
     const q = pos(p.id), color = o.colors?.get(p.id);
     if (marks.has(p.id) || (ends.has(p.id) && !color && linksAt(doc, p.id).length < 2)) {

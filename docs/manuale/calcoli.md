@@ -134,7 +134,7 @@ rispetta tutti e tre i valori ai due estremi. Da qui il profilo segue le formule
 
 Noti il moto e i carichi, le forze dei vincoli λ risolvono Jᵀ·λ = M·a − F (dinamica inversa). Da λ si ricavano:
 
-- coppia del motore: forza del vincolo per il braccio; potenza: coppia per velocità angolare;
+- coppia del motore: forza del vincolo per il braccio; potenza: coppia per velocità angolare. Per un motore che muove più alberi si sommano a ogni passo, e la coppia di un albero al contrario cambia segno;
 - spinta di cilindri e attuatori tra due punti, positiva quando lo stelo spinge; per l'attuatore su guida è positiva nel verso della guida;
 - reazione in una cerniera a telaio: risultante sul telaio. Nelle altre cerniere: la più grande tra le forze che le aste collegate esercitano sul perno.
 
@@ -159,6 +159,8 @@ traccia quasi sul corsoio, che danno sempre una retta.
 Sono il numero di incognite meno il rango di J, senza azionamenti né movimenti voluti. A differenza della formula di Grübler, il conto è giusto anche con
 vincoli ridondanti, come tre manovelle parallele. Vale per la posizione disegnata: se è una posizione singolare, con le aste tutte allineate,
 può risultare un grado in più.
+
+Gli alberi con lo stesso motore (stesso nome) hanno ognuno la propria equazione, con la stessa legge nel tempo, cambiata di segno per quelli al contrario. Nei gradi di libertà e negli azionamenti riportati contano come uno.
 
 ## Ciclo
 

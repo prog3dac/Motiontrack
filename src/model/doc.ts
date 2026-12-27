@@ -5,6 +5,7 @@
  */
 
 import { nextColor, settleLayers } from "./layers";
+import { alignMotors, nameMotors, nextMotorName } from "./motors";
 
 export type PointKind = "free" | "ground";
 
@@ -153,6 +154,10 @@ export interface MMotion {
 /** motore sulla cerniera a telaio `pivot`, che trascina il corpo `link` */
 export interface MMotor {
   id: string;
+  /** motori con lo stesso nome sono uno solo che muove più alberi (vedi `motors.ts`) */
+  name?: string;
+  /** l'albero gira al contrario del suo motore, che ne muove anche altri. Il comando scritto qui è già quello dell'albero */
+  rev?: boolean;
   pivot: string;
   link: string;
   /** giri al minuto, positivi in senso antiorario (senza `swing`) */
@@ -407,14 +412,19 @@ export const driverIds = (d: MechDoc) => [...d.motors, ...d.cylinders, ...d.slid
 export function driverName(d: MechDoc, id: string): string {
   const m = d.motors.find((x) => x.id === id), c = cylinderOf(d, id), s = d.slides.find((x) => x.id === id);
   const k = d.cams.find((x) => x.id === id);
-  return k ? `Camma ${k.name}` : m ? `Motore in ${pointOf(d, m.pivot)!.name}` : c ? `${c.axis ? "Attuatore" : "Cilindro"} ${c.name}` : `Attuatore ${s?.name ?? ""}`;
+  return k ? `Camma ${k.name}` : m ? `Motore ${m.name ? `${m.name} ` : ""}in ${pointOf(d, m.pivot)!.name}` : c ? `${c.axis ? "Attuatore" : "Cilindro"} ${c.name}` : `Attuatore ${s?.name ?? ""}`;
 }
 /** elemento di un movimento voluto, da mettere in una frase */
 export function targetName(d: MechDoc, on: MMotion["on"]): string {
   return on.type !== "turn" ? pointOf(d, on.point)!.name : corePoints(d, linkOf(d, on.link)!).map((p) => pointOf(d, p)!.name).join("–");
 }
 /** azionamenti e camme che si possono ricavare da un movimento voluto; prima le camme, che stanno più vicine all'uscita */
-export const sourceIds = (d: MechDoc) => [...d.cams.filter((c) => !c.linear).map((c) => c.id), ...driverIds(d)];
+export const sourceIds = (d: MechDoc) => [...d.cams.filter((c) => !c.linear).map((c) => c.id), ...driverIds(d).filter((id) => !motorMates(d, id).length)];
+/** altri alberi mossi dallo stesso motore. Un motore che ne muove più di uno non si ricava da un movimento voluto: ne servirebbe uno per tutti */
+export function motorMates(d: MechDoc, id: string): MMotor[] {
+  const m = d.motors.find((x) => x.id === id);
+  return m?.name ? d.motors.filter((x) => x !== m && x.name === m.name) : [];
+}
 /** movimenti che comandano: una camma ricavata ha già il movimento nel suo profilo */
 export const activeMotions = (d: MechDoc) => d.motions.filter((m) => isDriving(m) && !d.cams.some((c) => motionDrivers(m).includes(c.id)));
 /** azionamenti di un movimento: due per una traiettoria. Una voce vuota è ancora da scegliere */
@@ -614,8 +624,8 @@ export function mirrorSketch(k: MSketch): void {
   }
 }
 
-/** aggiunge `src` a `d` con id e nomi nuovi; restituisce gli id dei punti aggiunti */
-export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number): string[] {
+/** aggiunge `src` a `d` con id e nomi nuovi; restituisce gli id dei punti aggiunti. Con `keepMotors` gli alberi aggiunti restano sui motori che hanno lo stesso nome */
+export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number, keepMotors = false): string[] {
   const map = new Map<string, string>();
   for (const p of src.points) {
     const n = addPoint(d, p.x + dx, p.y + dy, p.kind, p.trace);
@@ -644,8 +654,12 @@ export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number): stri
     d.guides.push({ id: newId(d, "g"), point: m(g.point),
       on: g.on.type === "ground" ? { ...g.on } : g.on.type === "slot" ? { type: "slot", slot: sm.get(g.on.slot)! } : { type: "link", link: lm.get(g.on.link)!, a: m(g.on.a), b: m(g.on.b) } });
   }
-  const dm = new Map<string, string>();
-  for (const o of src.motors) { const { id, pivot, link, ...rest } = structuredClone(o), n = { id: newId(d, "m"), pivot: m(pivot), link: lm.get(link)!, ...rest }; d.motors.push(n); dm.set(id, n.id); }
+  const dm = new Map<string, string>(), motors = new Map<string, string>();
+  for (const o of src.motors) {
+    const { id, pivot, link, name: was, ...rest } = structuredClone(o), name = (was && (keepMotors ? was : motors.get(was))) || nextMotorName(d), n: MMotor = { id: newId(d, "m"), name, pivot: m(pivot), link: lm.get(link)!, ...rest };
+    if (was) motors.set(was, name);
+    d.motors.push(n); dm.set(id, n.id);
+  }
   for (const c of src.cylinders) { const n = addCylinder(d, m(c.a), m(c.b)); dm.set(c.id, n.id); Object.assign(n, structuredClone({ stroke: c.stroke, from: c.from, program: c.program, ...(c.axis ? { axis: c.axis } : {}), ...(c.layers ? { layers: c.layers } : {}) })); }
   for (const s of src.slides) { const n = addSlide(d, m(s.point)); n.axis = structuredClone(s.axis); dm.set(s.id, n.id); }
   for (const c of src.cams) dm.set(c.id, Object.assign(addCam(d, lm.get(c.link)!, m(c.pivot), m(c.point), c.roller, structuredClone(c.law)), { type: c.type, phase: c.phase, ...(c.cw ? { cw: true } : {}), ...(c.linear ? { linear: true } : {}), ...(c.base2 !== undefined ? { base2: c.base2 } : {}), ...(c.rib !== undefined ? { rib: c.rib } : {}), ...(c.mm ? { mm: true } : {}) }).id);
@@ -700,7 +714,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
     .map((g) => ({ id: g.id, point: g.point, on: g.on.type === "ground"
       ? { type: "ground", angle: g.on.angle } : g.on.type === "slot" ? { type: "slot", slot: g.on.slot } : { type: "link", link: g.on.link, a: g.on.a, b: g.on.b } }));
   d.motors = arr<MMotor>(r.motors).filter((m) => num(m.rpm) && fresh(m.id))
-    .map((m) => ({ id: m.id, pivot: m.pivot, link: m.link, rpm: m.rpm,
+    .map((m) => ({ id: m.id, ...(typeof m.name === "string" && m.name.trim() ? { name: m.name.trim().slice(0, 60) } : {}), ...(m.rev === true ? { rev: true } : {}), pivot: m.pivot, link: m.link, rpm: m.rpm,
       ...(m.swing && num(m.swing.angle) ? { swing: { angle: m.swing.angle, program: program(m.swing.program) } } : {}), ...(m.law ? { law: steps(m.law, 60) } : {}) }));
   d.cylinders = arr<MCylinder>(r.cylinders).filter((c) => num(c.stroke) && fresh(c.id))
     .map((c) => ({ id: c.id, name: String(c.name ?? c.id), a: c.a, b: c.b, stroke: c.stroke, from: c.from === "out" ? "out" : "in", program: program(c.program), ...(c.axis ? { axis: axis(c.axis) } : {}), ...tags(c.layers) }));
@@ -732,6 +746,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
   if (top) d.variants = arr<MVariant>(r.variants).filter((v) => fresh(v.id)).flatMap((v) => {
     try { return [{ id: v.id, name: String(v.name ?? v.id), doc: readDoc(v.doc, false) }]; } catch { return []; }
   });
+  nameMotors(d); alignMotors(d);
   prune(d);
   // nei file un elemento senza livello, o con uno che non c'è più, sta nel primo
   if (d.layers) settleLayers(d, d, d.layers[0]!.id);

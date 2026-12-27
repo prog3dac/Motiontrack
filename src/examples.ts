@@ -1,5 +1,6 @@
 /** Meccanismi pronti: gli stessi della sezione «Meccanismi» e del menu Esempi. */
 import { addCam, addCamBody, addCylinder, addMotion, addSlide, defaultLaw, defaultSteps, addSlot, addGroundGuide, addLink, addPoint, emptyDoc, type MCam, type MCylinder, newId, putInSlot, setLoad, type MechDoc, type MPoint } from "./model/doc";
+import { nextMotorName } from "./model/motors";
 
 type XY = [number, number];
 const rad = (d: number) => (d * Math.PI) / 180;
@@ -25,7 +26,7 @@ class Mech {
   slot(p: MPoint, link: { id: string }, a: MPoint, b: MPoint) {
     this.doc.guides.push({ id: newId(this.doc, "g"), point: p.id, on: { type: "link", link: link.id, a: a.id, b: b.id } });
   }
-  motor(p: MPoint, link: { id: string }, rpm = 30) { this.doc.motors.push({ id: newId(this.doc, "m"), pivot: p.id, link: link.id, rpm }); }
+  motor(p: MPoint, link: { id: string }, rpm = 30) { this.doc.motors.push({ id: newId(this.doc, "m"), name: nextMotorName(this.doc), pivot: p.id, link: link.id, rpm }); }
 }
 
 export function sliderCrank(crank = 40, rod = 120, offset = 0, deg = 60, name = "Biella-manovella"): MechDoc {

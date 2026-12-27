@@ -1,5 +1,6 @@
 /** Gradi di libertà e controllo del meccanismo. */
-import { activeMotions, corePoints, type MechDoc, dist, driverIds, driverName, guideOf, isDriving, linkOf, type MotionStep, motionOf, pointOf, slotOf, targetId, targetName, usedPoints } from "../model/doc";
+import { activeMotions, corePoints, type MechDoc, dist, driverIds, driverName, guideOf, isDriving, linkOf, type MMotor, type MotionStep, motionOf, pointOf, slotOf, targetId, targetName, usedPoints } from "../model/doc";
+import { motorGroups } from "../model/motors";
 import { slotPath } from "../model/slots";
 import { camMotion, camReport, camTypes, followerOf, isPlate, pressLimit, ribRange } from "./cam";
 import { camLaw } from "./camlaw";
@@ -8,7 +9,7 @@ import { buildSystem, jacobian, rank } from "./system";
 
 export interface Issue { level: "error" | "warning"; text: string; ids: string[] }
 export interface Analysis {
-  /** gradi di libertà senza i motori */
+  /** gradi di libertà senza i motori; gli alberi mossi dallo stesso motore contano come uno */
   dof: number;
   /** azionamenti: motori e cilindri */
   drivers: number;
@@ -61,7 +62,8 @@ export function analyse(doc: MechDoc): Analysis {
     } else closes(w.law, `Il movimento voluto di ${name}`, ids, w.on.type === "turn");
   }
   for (const s of doc.slides) if (!motionOf(doc, s.id)) closes(s.axis.law, `L'attuatore ${s.name}`, [s.point], false);
-  for (const m of doc.motors) {
+  // il comando di un motore in comune si controlla una volta sola
+  for (const [m] of motorGroups(doc) as [MMotor][]) {
     const name = pointOf(doc, m.pivot)!.name;
     if (motionOf(doc, m.id)) continue;
     if (m.law) closes(m.law, `Il motore in ${name}`, [m.pivot], true);
@@ -116,7 +118,7 @@ export function analyse(doc: MechDoc): Analysis {
   const J = jacobian(s, s.q0, 0);
   const free = J.slice(0, J.length - s.motorRows);
   const r = rank(free), rAll = rank(J);
-  const dof = s.n - r;
+  const dof = s.n - r, shared = doc.motors.length - motorGroups(doc).length;
 
   if (!issues.some((i) => i.level === "error")) {
     if (!doc.points.some((p) => p.kind === "ground") && !doc.guides.some((g) => g.on.type === "ground")) {
@@ -125,9 +127,9 @@ export function analyse(doc: MechDoc): Analysis {
     else if (!drivers) err("Manca il motore: mettilo su una cerniera a telaio, oppure usa un cilindro o un attuatore lineare.");
     else if (rAll - r < s.motorRows) err(activeMotions(doc).length ? "Il movimento voluto non si può imporre: è già determinato dal resto del meccanismo, oppure la posizione disegnata è un punto morto." : "C'è un azionamento di troppo, oppure la posizione disegnata è un punto morto.",
       [...doc.motions.map((w) => targetId(w.on)), ...doc.motors.map((m) => m.pivot), ...doc.cylinders.map((c) => c.id), ...doc.slides.map((s) => s.point)]);
-    else if (rAll < s.n) err(`I gradi di libertà sono ${dof} ma gli azionamenti sono ${drivers}: ${dof - drivers === 1 ? "manca un vincolo o un motore" : `mancano ${dof - drivers} vincoli o motori`}.`);
+    else if (rAll < s.n) err(`I gradi di libertà sono ${dof - shared} ma gli azionamenti sono ${drivers - shared}: ${dof - drivers === 1 ? "manca un vincolo o un motore" : `mancano ${dof - drivers} vincoli o motori`}.`);
   }
-  return { dof, drivers, issues, ok: !issues.some((i) => i.level === "error") };
+  return { dof: dof - Math.min(shared, Math.max(0, dof - 1)), drivers: drivers - shared, issues, ok: !issues.some((i) => i.level === "error") };
 }
 
 /** nomi delle famiglie più comuni: quadrilatero (regola di Grashof) e manovellismo di spinta */

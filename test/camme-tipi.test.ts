@@ -175,7 +175,7 @@ describe("modello", () => {
   });
   it("si salva e si copia con tipo, verso e seconda camma", () => {
     for (const [name, make] of all) {
-      const d = make();
+      const d = make(); for (const m of d.motors) m.name = "M1";
       expect(parseDoc(JSON.stringify(d)), name).toEqual(d);
       mergeDoc(d, structuredClone(d), 400, 0);
       const same = ({ type, linear, cw, base2, rib, phase }: MCam) => ({ type, linear, cw, base2, rib, phase });
@@ -247,7 +247,7 @@ describe("alzata di una leva in mm al rullo", () => {
     const t = tappet("roller"), top = camMotion(t, t.cams[0]!)!.law.top;
     t.cams[0]!.mm = true;
     expect(camMotion(t, t.cams[0]!)!.law.top).toBe(top);
-    const d = inMm(rocker("roller"));
+    const d = inMm(rocker("roller")); for (const m of d.motors) m.name = "M1";
     expect(parseDoc(JSON.stringify(d))).toEqual(d);
     mergeDoc(d, structuredClone(d), 400, 0);
     expect(d.cams[1]!.mm).toBe(true);
