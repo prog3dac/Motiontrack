@@ -1,9 +1,10 @@
 /** Grandezze ricavate dal ciclo: corse, punti morti, massimi, tabella dei dati. */
-import { camMarks, corePoints, isCamBody, type MechDoc, guideOf, linkOf, pointOf, slotEnds, slotOf } from "../model/doc";
+import { camMarks, corePoints, driverName, motionOf, isCamBody, type MechDoc, guideOf, linkOf, pointOf, slotEnds, slotOf } from "../model/doc";
 import { slotPath } from "../model/slots";
 import { camSeries } from "./cam";
 import { type Cycle, linkValue, pointValue, type Sample, unwrap } from "./cycle";
 import { mainMotor } from "./drive";
+import { driveSeries } from "./inverse";
 import type { Forces } from "./forces";
 import { buildSystem } from "./system";
 
@@ -91,18 +92,21 @@ export function csv(doc: MechDoc, c: Cycle, forces: Forces | null = null): strin
   const n = (x: number) => { const s = x.toFixed(4); return (Number(s) === 0 ? "0,0000" : s.replace(".", ",")); };
   const q = (s: string) => (/[;"\n]/.test(s) || /^[=+\-@]/.test(s) ? `"${(/^[=+\-@]/.test(s) ? "'" : "") + s.replace(/"/g, '""')}"` : s);
   const ends = slotEnds(doc), marks = camMarks(doc), pts = movingPoints(doc).filter((p) => !ends.has(p.id) && !marks.has(p.id)), links = movingLinks(doc).filter((l) => !isCamBody(doc, l)), cams = doc.cams.map((k) => camSeries(doc, c, k));
+  // legge di ogni asse e di ogni azionamento ricavato: è quella da dare al suo controllo
+  const laws = [...doc.motors.filter((m) => m.law || motionOf(doc, m.id)), ...doc.cylinders.filter((y) => y.axis || motionOf(doc, y.id)), ...doc.slides].map((x) => driveSeries(doc, c, x.id));
   const head = ["t [s]", ...(main ? ["manovella [°]"] : []),
     ...pts.flatMap((p) => ["x [mm]", "y [mm]", "vx [m/s]", "vy [m/s]", "v [m/s]", "a [m/s²]"].map((h) => `${p.name} ${h}`)),
     ...links.flatMap((l) => ["angolo [°]", "ω [rad/s]", "α [rad/s²]"].map((h) => `asta ${l.name} ${h}`)),
     ...doc.cylinders.map((y) => `cilindro ${y.name} lunghezza [mm]`),
     ...doc.cams.flatMap((k) => [`camma ${k.name} alzata [mm]`, `camma ${k.name} angolo di pressione [°]`]),
+    ...laws.flatMap((d) => { const u = d.type === "motor" ? "°" : "mm"; return [`posizione [${u}]`, `velocità [${u}/s]`, `accelerazione [${u}/s²]`].map((h) => `${driverName(doc, d.id)} ${h}`); }),
     ...(forces?.drivers.map((d) => `${d.name} ${d.type === "motor" ? "coppia [N·m]" : "forza [N]"}`) ?? []),
     ...(forces?.joints.map((j) => `${pointOf(doc, j.point)!.name} reazione [N]`) ?? []), ...(forces ? doc.cams.map((k) => `camma ${k.name} spinta sul cedente [N]`) : [])];
   const angles = links.map((l) => unwrap(c.samples.map((s) => linkValue(doc, c, s, l.id, "angle"))));
   const rows = c.samples.map((s, i) => [s.t, ...(main ? [crankAngle(doc, s.angle)] : []),
     ...pts.flatMap((p) => (["x", "y", "vx", "vy", "v", "a"] as const).map((k) => pointValue(s, c.index.get(p.id)!, k))),
     ...links.flatMap((l, j) => [angles[j]![i]!, linkValue(doc, c, s, l.id, "omega"), linkValue(doc, c, s, l.id, "alpha")]),
-    ...doc.cylinders.map((y) => cylinderLength(c, s, y)), ...cams.flatMap((k) => [k.lift[i] ?? NaN, k.press[i] ?? NaN]),
+    ...doc.cylinders.map((y) => cylinderLength(c, s, y)), ...cams.flatMap((k) => [k.lift[i] ?? NaN, k.press[i] ?? NaN]), ...laws.flatMap((d) => [d.pos[i]!, d.vel[i]!, d.acc[i]!]),
     ...(forces?.drivers.map((d) => d.effort[i]!) ?? []), ...(forces?.joints.map((j) => j.force[i]!) ?? []), ...(forces?.cams.map((k) => k.force[i]!) ?? [])].map(n).join(";"));
   return "\ufeff" + [head.map(q).join(";"), ...rows].join("\r\n") + "\r\n";
 }

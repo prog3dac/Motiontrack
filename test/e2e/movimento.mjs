@@ -1,0 +1,94 @@
+// Prova dei movimenti voluti e dell'attuatore lineare. Uso come editor.mjs
+import { createRequire } from "node:module";
+import assert from "node:assert/strict";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const url = process.argv[2] || "http://127.0.0.1:4174/", shots = process.env.SHOTS;
+const browser = await chromium.launch();
+const page = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
+const errors = [];
+page.on("pageerror", (e) => errors.push(e.message));
+page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+const shot = async (n) => { if (shots) await page.screenshot({ path: `${shots}/${n}.png` }); };
+const draft = () => page.evaluate(() => JSON.parse(localStorage.getItem("motiontrack.draft")).doc);
+const px = (x, y) => page.evaluate(([x, y]) => { const m = document.querySelector("#viewport").getScreenCTM(); return [m.a * x + m.e, m.d * -y + m.f]; }, [x, y]);
+const at = async (name) => { const p = (await draft()).points.find((q) => q.name === name); return px(p.x, p.y); };
+const drag = async (a, b) => { await page.mouse.move(...a); await page.mouse.down(); await page.mouse.move((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, { steps: 4 }); await page.mouse.move(...b, { steps: 4 }); await page.mouse.up(); };
+const press = (name) => page.getByRole("button", { name, exact: true }).click();
+const pickOption = (label, text) => page.getByLabel(label, { exact: true }).selectOption({ label: text });
+
+await page.goto(url);
+await page.waitForFunction(() => document.body.dataset.ready === "1");
+
+// biella-manovella: si impone il corsoio, il motore si ricava
+await page.selectOption("#examples", "biella");
+await page.mouse.click(...(await at("C")));
+await press("Imponi movimento");
+let d = await draft();
+assert.equal(d.motions.length, 1);
+assert.equal(d.motions[0].driver, d.motors[0].id, "il motore è l'azionamento da ricavare");
+await shot("voluto-corsoio");
+
+// la posizione si prende dal foglio
+const C = d.points.find((p) => p.name === "C");
+await page.getByRole("button", { name: "Prendi dal foglio la posizione del tratto 1", exact: true }).click();
+await page.mouse.click(...(await px(C.x - 15, C.y + 40)));
+d = await draft();
+assert.ok(Math.abs(d.motions[0].law[0].to + 15) < 0.6, `posizione dal foglio: ${d.motions[0].law[0].to}`);
+assert.equal(d.points.length, 3, "il clic non disegna niente");
+await page.keyboard.press("Control+z");
+
+// legge propria e ritorno
+await pickOption("Azionamento da ricavare", "Nessuno (sospeso)");
+assert.equal((await draft()).motions[0].driver, "");
+await pickOption("Azionamento da ricavare", "Motore in A");
+await press("Fissa come legge propria");
+d = await draft();
+assert.equal(d.motions.length, 0, "il movimento è diventato la legge del motore");
+assert.ok(d.motors[0].law.length >= 2);
+
+// attuatore su guida con un clic, e tolto con un altro
+await page.selectOption("#examples", "biella");
+await page.keyboard.press("x");
+await page.mouse.click(...(await at("C")));
+d = await draft();
+assert.equal(d.slides.length, 1, "attuatore sul corsoio");
+await page.keyboard.press("x");
+await page.mouse.click(...(await at("C")));
+assert.equal((await draft()).slides.length, 0, "un secondo clic lo toglie");
+await page.keyboard.press("Escape");
+
+// attuatore tra due punti
+await page.keyboard.press("x");
+const B = await at("B");
+await drag([B[0], B[1] - 200], [B[0] + 170, B[1] - 200]);
+d = await draft();
+assert.equal(d.cylinders.length, 1);
+assert.ok(d.cylinders[0].axis, "è un attuatore, non un cilindro");
+
+// limiti: l'avviso dice quale si supera
+await page.selectOption("#examples", "attuatore");
+await page.mouse.click(...(await at("A")));
+await page.getByLabel("Velocità massima", { exact: true }).fill("10");
+await page.keyboard.press("Enter");
+assert.equal((await draft()).slides[0].axis.speed, 10);
+await shot("attuatore");
+
+// sollevatore: attuatore, poi cilindro pneumatico con lo scarto
+await page.selectOption("#examples", "voluto-leva");
+await shot("voluto-leva");
+await page.getByRole("button", { name: "Movimento e misure…", exact: true }).click();
+assert.match(await page.locator("body").innerText(), /serve un asse controllato/);
+await shot("elettrocilindro");
+await pickOption("Tipo", "Cilindro pneumatico");
+assert.match(await page.locator("body").innerText(), /ha solo due posizioni/, "tre posizioni: il cilindro non basta");
+await page.keyboard.press("Control+z");
+await page.selectOption("#examples", "voluto-leva");
+await page.getByRole("button", { name: /Simula/ }).click();
+await page.waitForTimeout(300);
+assert.match(await page.locator("body").innerText(), /ATTUATORE C1[\s\S]*Accelerazione massima/i);
+await shot("voluto-leva-simula");
+
+assert.deepEqual(errors, []);
+await browser.close();
+console.log("movimento: ok");

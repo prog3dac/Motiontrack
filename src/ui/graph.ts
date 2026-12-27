@@ -5,7 +5,7 @@ import { crankAngle } from "../sim/results";
 import { type Cycle, type LinkQuantity, linkValue, type PointQuantity, pointValue, unwrap } from "../sim/cycle";
 import { fmt } from "./render";
 
-export type Quantity = PointQuantity | LinkQuantity | "stroke" | "lift" | "press" | "contact" | "mu" | "torque" | "thrust" | "power" | "reaction";
+export type Quantity = PointQuantity | LinkQuantity | "stroke" | "rate" | "lift" | "press" | "contact" | "mu" | "torque" | "thrust" | "power" | "reaction";
 export const QUANTITIES: { id: Quantity; of: "point" | "link" | "other"; name: string; unit: string; dec: number }[] = [
   { id: "x", of: "point", name: "Posizione X", unit: "mm", dec: 1 },
   { id: "y", of: "point", name: "Posizione Y", unit: "mm", dec: 1 },
@@ -16,12 +16,13 @@ export const QUANTITIES: { id: Quantity; of: "point" | "link" | "other"; name: s
   { id: "angle", of: "link", name: "Angolo aste", unit: "°", dec: 1 },
   { id: "omega", of: "link", name: "Velocità angolare", unit: "rad/s", dec: 2 },
   { id: "alpha", of: "link", name: "Accelerazione angolare", unit: "rad/s²", dec: 1 },
-  { id: "stroke", of: "other", name: "Corsa cilindri", unit: "mm", dec: 1 },
+  { id: "stroke", of: "other", name: "Corsa cilindri e attuatori", unit: "mm", dec: 1 },
+  { id: "rate", of: "other", name: "Velocità cilindri e attuatori", unit: "mm/s", dec: 1 },
   { id: "lift", of: "other", name: "Alzata camme", unit: "mm", dec: 2 },
   { id: "press", of: "other", name: "Angolo di pressione camme", unit: "°", dec: 1 },
   { id: "mu", of: "other", name: "Angolo di trasmissione", unit: "°", dec: 1 },
   { id: "torque", of: "other", name: "Coppia motori", unit: "N·m", dec: 3 },
-  { id: "thrust", of: "other", name: "Spinta cilindri", unit: "N", dec: 1 },
+  { id: "thrust", of: "other", name: "Spinta cilindri e attuatori", unit: "N", dec: 1 },
   { id: "contact", of: "other", name: "Spinta delle camme sul cedente", unit: "N", dec: 1 },
   { id: "power", of: "other", name: "Potenza", unit: "W", dec: 2 },
   { id: "reaction", of: "other", name: "Reazioni nelle cerniere", unit: "N", dec: 1 },

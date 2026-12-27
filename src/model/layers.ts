@@ -39,6 +39,8 @@ export function visibleIds(d: MechDoc): Set<string> | null {
   for (const c of d.cams) if (out.has(c.link)) { out.add(c.id); out.add(c.point); }
   for (const g of d.guides) if (out.has(g.point)) out.add(g.id);
   for (const m of d.motors) if (out.has(m.link)) out.add(m.id);
+  for (const s of d.slides) if (out.has(s.point)) out.add(s.id);
+  for (const m of d.motions) if (out.has(m.on.type === "slide" ? m.on.point : m.on.link)) out.add(m.id);
   return out;
 }
 

@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione 0.9.0.
+Aggiornato alla versione 0.10.0.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -24,6 +24,7 @@ La sezione **Disegna** contiene gli elementi:
 | Asta | A | Si trascina da un punto all'altro, oppure due clic. Se parte da un'asta, vi aggiunge un punto |
 | Asola | S | Si trascina dentro un'asta, da un estremo all'altro |
 | Cilindro | C | Si trascina dall'attacco della camicia a quello dello stelo |
+| Attuatore lineare | X | Un clic su un corsoio a guida fissa lo motorizza (un altro clic toglie l'attuatore). Trascinando tra due punti si disegna un elettrocilindro |
 | Camma | E | Si trascina dal centro di rotazione al cedente; il tipo si sceglie nella palette |
 | Cerniera a telaio | T | Fissa o libera un punto |
 | Corsoio su guida | G | Il punto scorre nell'asola o lungo l'asta che ha sotto, altrimenti su una guida fissa |
@@ -34,6 +35,7 @@ La sezione **Disegna** contiene gli elementi:
 - Spostare un punto cambia le lunghezze delle aste collegate, se non sono quotate.
 - I punti si agganciano alla griglia. Alt sospende l'aggancio.
 - Canc elimina la selezione. Da un punto toglie un passo alla volta: prima la cerniera a telaio (con il motore) o la guida, poi separa le aste unite in quel punto, infine elimina il punto. Un'asta che rimane con un solo punto sparisce. Togliendo la cerniera al centro di una camma sparisce anche la camma.
+  Se con un elemento va via anche un attuatore o un movimento voluto, un messaggio lo dice.
 - **Collegamenti**: il pannello dell'elemento scelto elenca a che cosa è legato, punto per punto: altre aste, telaio, guide, asole. Passa su una riga per vederlo sul foglio.
   **Scollega** stacca solo quell'elemento: riceve un punto suo nella stessa posizione, mentre cerniera a telaio, guida, carichi e traiettoria restano al punto di prima se lì ci sono altri elementi.
   Le misure non cambiano, quindi funziona anche con gli elementi vincolati. Per ricollegare, trascina il punto sopra l'altro.
@@ -218,9 +220,9 @@ Le geometrie di costruzione possono restare libere: contano solo i punti e le as
 Con Maiusc + clic scegli due aste: il pannello mostra l'**angolo** tra loro. Scegli due punti: mostra la **distanza**. Scrivendo il valore il meccanismo si porta in quella
 posizione e le aste restano uguali. Tra due cerniere a telaio si sposta la seconda.
 
-## Motori e cilindri
+## Motori, cilindri e attuatori
 
-Un motore può girare in continuo oppure andare avanti e indietro. Un cilindro va sempre avanti e indietro. Il movimento alternato ha
+Un motore può girare in continuo, andare avanti e indietro oppure seguire una tabella di posizioni. Un cilindro va sempre avanti e indietro. Il movimento alternato ha
 cinque tempi: attesa, andata, sosta, ritorno, sosta finale. La legge di moto dice come cambia la velocità durante la corsa:
 
 | Legge | Uso |
@@ -232,12 +234,53 @@ cinque tempi: attesa, andata, sosta, ritorno, sosta finale. La legge di moto dic
 | Velocità costante | Parte e si ferma di colpo |
 
 Per mettere in sequenza più cilindri si usano le attese, con cicli della stessa durata. L'esempio «Cilindri in sequenza» fa A+ B+ B− A−, e il
-grafico «Corsa cilindri» mostra le fasi.
+grafico «Corsa cilindri e attuatori» mostra le fasi.
+
+### Attuatore lineare
+
+È un asse elettrico: a differenza del cilindro pneumatico va in qualsiasi posizione e segue qualsiasi curva. Ha due montaggi:
+
+- **su guida**: un carrello che muove un corsoio a guida fissa. Si comanda dal pannello del corsoio;
+- **tra due punti**: un elettrocilindro. Dal pannello di un cilindro si passa da «Cilindro pneumatico» ad «Attuatore lineare» e viceversa: il ciclo diventa una tabella.
+  Tornando al cilindro valgono di nuovo la corsa e i tempi che aveva.
+
+Il moto si scrive in una tabella. Ogni riga è un tratto: quanto dura, a che posizione arriva e con quale legge. Le posizioni si misurano da quella disegnata,
+che è la partenza. Una riga che non cambia posizione è una sosta. L'ultima posizione deve essere 0, perché il ciclo si ripeta; per una rotazione vanno bene anche i giri interi.
+
+I **limiti dell'asse** sono facoltativi: corsa utile, velocità, accelerazione e spinta. Se il movimento li supera un avviso dice quale, di quanto e quando.
+La spinta si controlla solo se ci sono dei carichi.
+
+## Movimento voluto
+
+Di solito l'azionamento muove quello che sta a valle. Qui si fa il contrario: si scrive il movimento di un corsoio o di una leva e Motiontrack ricava l'azionamento. Le misure delle aste non cambiano.
+
+1. Scegli un corsoio su guida fissa, o un'asta con una sola cerniera a telaio, e premi **Imponi movimento**.
+2. Scrivi i tratti: tempo, posizione, legge. In millimetri per un corsoio, in gradi per una leva. Con **⌖** la posizione si prende con un clic sul foglio.
+3. In **Azionamento da ricavare** scegli motore, cilindro o attuatore. Sul foglio le posizioni volute sono segnate in arancione.
+
+Sotto la tabella compaiono corsa, velocità e accelerazione massime dell'azionamento. La curva completa è nel CSV: posizione, velocità e accelerazione istante per istante.
+Ogni azionamento segue un solo movimento; dal suo pannello, **Comandato da** passa dalla legge propria al movimento voluto. Un movimento senza azionamento è sospeso: resta scritto, ma non comanda niente.
+
+| Azionamento | Che cosa si ottiene |
+|---|---|
+| Motore, attuatore lineare | La curva esatta. Serve un asse controllato: un motore a giri costanti non può seguirla |
+| Cilindro pneumatico | Solo corsa e tempi, con lo scarto massimo dal movimento voluto. Se le posizioni sono più di due serve un attuatore |
+
+**Fissa** trasforma il risultato in una legge propria e toglie il movimento voluto. Tiene le posizioni a fine tratto e i tempi; lo scarto indicato dice quanto cambia nel mezzo.
+
+Un movimento non sempre ha un azionamento che lo produce:
+
+- **posizione fuori portata**: il meccanismo si ferma e l'avviso dice dove. Riduci la corsa o cambia le misure;
+- **punto morto dell'azionamento**: si muove bene se guidato dall'uscita, ma l'azionamento da solo non decide da che parte prosegue. Riduci la corsa o ricavane un altro;
+- **punto morto dell'uscita**: vicino a un fine corsa del meccanismo velocità e accelerazione richieste crescono senza limite. Fermati poco prima;
+- **camma in sosta**: mentre il cedente è fermo, dal suo movimento non si risale all'albero.
+
+Il profilo di una camma non si ricava ancora da un movimento voluto.
 
 ## Carichi e forze
 
 Nel pannello di un punto si scrivono la forza (X e Y), una resistenza che si oppone al moto e una massa. Nel pannello di un'asta, la sua massa.
-In Simula compaiono coppia e potenza dei motori, spinta e tiro dei cilindri, reazioni nelle cerniere e nelle guide.
+In Simula compaiono coppia e potenza dei motori, spinta e tiro di cilindri e attuatori, reazioni nelle cerniere e nelle guide.
 Il peso agisce verso il basso del foglio; si può togliere dal pannello Meccanismo.
 
 ## Ricerca da traiettoria
@@ -268,7 +311,7 @@ Per una manovella si può scrivere anche l'angolo. Per un punto si scrivono le c
 
 ## Controllo del meccanismo
 
-Il pulsante in alto a destra dice se il meccanismo si muove e con quanti gradi di libertà (GDL). Serve un motore o un cilindro per ogni grado di libertà.
+Il pulsante in alto a destra dice se il meccanismo si muove e con quanti gradi di libertà (GDL). Serve un azionamento (motore, cilindro o attuatore) per ogni grado di libertà.
 Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori manca un vincolo o un motore.
 
 ## Simulare
@@ -278,7 +321,7 @@ Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori man
 - Le traiettorie sono sempre in primo piano, sopra elementi, nomi e quote. Si nascondono da **Mostra**.
 - Le frecce sui punti con traiettoria sono le velocità.
 - Il pannello Risultati riporta corsa e punti morti dei corsoi, massimi di velocità e accelerazione, oscillazione delle aste.
-- Il grafico mostra una grandezza alla volta: moto dei punti con traiettoria e delle aste, corsa dei cilindri, alzata, angolo di pressione e spinta delle camme, angolo di trasmissione, coppie, spinte, potenze, reazioni.
+- Il grafico mostra una grandezza alla volta: moto dei punti con traiettoria e delle aste, corsa e velocità di cilindri e attuatori, alzata, angolo di pressione e spinta delle camme, angolo di trasmissione, coppie, spinte, potenze, reazioni.
 - L'angolo di trasmissione si calcola per quadrilateri e biella-manovella con un solo motore. Sotto 40° compare un avviso.
 - Se la manovella non può fare un giro completo, il motore inverte ai due fine corsa e un avviso ne riporta gli angoli.
 - Se un cilindro o un motore alternato non può finire la corsa, il meccanismo si ferma dove si blocca e torna indietro. L'avviso dice dopo quanti secondi.

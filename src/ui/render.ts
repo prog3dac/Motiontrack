@@ -1,5 +1,5 @@
 /** Disegno del meccanismo in SVG. Coordinate in mm con Y verso il basso (−y del modello); i simboli hanno misura costante sullo schermo. */
-import { camMarks, corePoints, isCamBody, type MCam, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf } from "../model/doc";
+import { camMarks, corePoints, linkOf, isCamBody, type MCam, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf } from "../model/doc";
 import { camAngle, type CamMotion, camMotion, camShape, turnOf } from "../sim/cam";
 import { features, onArc } from "../model/skeleton";
 import { isDefined } from "../sim/sketch";
@@ -24,6 +24,8 @@ export interface RenderOptions {
   loads?: boolean;
   /** lucchetto sugli elementi vincolati del tutto */
   locks?: boolean;
+  /** posizioni dei movimenti voluti */
+  motions?: boolean;
   colors?: ReadonlyMap<string, string>;
 }
 
@@ -130,7 +132,9 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
       `<path class="m-edge" stroke-width="${f(4 * k)}" d="M0 0H${f(ear)}"/>` +
       `<rect class="m-barrel" stroke-width="${w}" x="${f(ear)}" y="${f(-h)}" width="${f(end - ear)}" height="${f(2 * h)}"/>` +
       `<path class="m-edge" stroke-width="${f(5.6 * k)}" d="M${f(x)} 0H${f(L)}"/><path class="m-rod" stroke-width="${f(2.8 * k)}" d="M${f(x)} 0H${f(L)}"/>` +
-      `<path class="m-edge" stroke-width="${f(4 * k)}" stroke-linecap="butt" d="M${f(x)} ${f(-h)}V${f(h)}"/></g>`);
+      `<path class="m-edge" stroke-width="${f(4 * k)}" stroke-linecap="butt" d="M${f(x)} ${f(-h)}V${f(h)}"/>` +
+      // un asse elettrico ha il motore di fianco alla camicia
+      `${c.axis ? `<rect class="m-drive" stroke-width="${w}" x="${f(ear)}" y="${f(-h - 11 * k)}" width="${f(Math.min(18 * k, end - ear))}" height="${f(11 * k)}"/>` : ""}</g>`);
     if (o.names !== false) {
       const m = (ear + end) / 2 / (L || 1), ux = -(b.y - a.y) / (L || 1), uy = (b.x - a.x) / (L || 1), up = uy < 0 ? -1 : 1;
       out.push(`<text class="m-len" x="${f(a.x + (b.x - a.x) * m + ux * up * 21 * k)}" y="${f(-(a.y + (b.y - a.y) * m + uy * up * 21 * k) + 4 * k)}" font-size="${f(12 * k)}" stroke-width="${f(3 * k)}">${esc(c.name)}</text>`);
@@ -163,8 +167,30 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
       out.push(`<g transform="translate(${f(q.x)} ${f(-q.y)})"><path class="m-block" stroke-linejoin="round" stroke-width="${f(1.4 * k)}" d="M0 0L${f(-9 * k)} ${f(15 * k)}H${f(9 * k)}Z"/>${hatched(-14 * k, 14 * k, 15 * k, k)}</g>`);
     }
   }
+  // attuatore su guida: il motore a un capo, la vite lungo la corsa e il carrello
+  for (const s of shown(doc.slides)) {
+    const on = guideOf(doc, s.point)!.on, a = on.type === "ground" ? on.angle : 0, p0 = pointOf(doc, s.point)!, th = (a * Math.PI) / 180, q = pos(s.point), [t0, t1] = o.travel?.get(s.point) ?? [0, 0];
+    const at = (q.x - p0.x) * Math.cos(th) + (q.y - p0.y) * Math.sin(th), lo = Math.min(t0, at) - 34 * k, hi = Math.max(t1, at) + 26 * k;
+    let screw = "";
+    for (let x = lo + 3 * k; x < hi - 3 * k; x += 5 * k) screw += `M${f(x)} ${f(-14.5 * k)}l${f(3 * k)} ${f(-5 * k)}`;
+    out.push(`<g class="m-axis${sel.has(s.point) ? " sel" : ""}" transform="translate(${f(p0.x)} ${f(-p0.y)}) rotate(${f(-a)})"><path stroke-width="${f(k)}" d="M${f(lo)} ${f(-14.5 * k)}H${f(hi)}M${f(lo)} ${f(-19.5 * k)}H${f(hi)}${screw}"/>` +
+      `<rect class="m-drive" stroke-width="${f(1.4 * k)}" x="${f(lo - 16 * k)}" y="${f(-24 * k)}" width="${f(16 * k)}" height="${f(14 * k)}"/><rect class="m-drive" stroke-width="${f(1.4 * k)}" x="${f(at - 8 * k)}" y="${f(-22 * k)}" width="${f(16 * k)}" height="${f(13 * k)}"/></g>`);
+    if (o.names !== false) out.push(`<text class="m-len" x="${f(p0.x + (lo - 8 * k) * Math.cos(th) - 34 * k * -Math.sin(th))}" y="${f(-(p0.y + (lo - 8 * k) * Math.sin(th) + 34 * k * Math.cos(th)) + 4 * k)}" font-size="${f(12 * k)}" text-anchor="middle" stroke-width="${f(3 * k)}">${esc(s.name)}</text>`);
+  }
+  // movimenti voluti: le posizioni da raggiungere, unite dalla corsa
+  if (o.motions) for (const m of shown(doc.motions)) {
+    const stops = [0, ...m.law.map((s) => s.to)], lo = Math.min(...stops), hi = Math.max(...stops), cls = `m-want${m.driver ? "" : " off"}`;
+    if (m.on.type === "slide") {
+      const p = pointOf(doc, m.on.point)!, on = guideOf(doc, m.on.point)!.on, a = on.type === "ground" ? on.angle : 0;
+      out.push(`<g class="${cls}" transform="translate(${f(p.x)} ${f(-p.y)}) rotate(${f(-a)})"><path stroke-width="${f(1.8 * k)}" d="M${f(lo)} ${f(26 * k)}H${f(hi)}${stops.map((x) => `M${f(x)} ${f(21 * k)}V${f(31 * k)}`).join("")}"/></g>`);
+    } else {
+      const O = pointOf(doc, m.on.pivot)!, far = corePoints(doc, linkOf(doc, m.on.link)!).map((id) => pointOf(doc, id)!).reduce((a, b) => (Math.hypot(b.x - O.x, b.y - O.y) > Math.hypot(a.x - O.x, a.y - O.y) + 1e-9 ? b : a), O);
+      const R = Math.hypot(far.x - O.x, far.y - O.y) + 14 * k, a0 = Math.atan2(far.y - O.y, far.x - O.x), span = Math.min(hi - lo, 360), on = (deg: number, r = R): Pt => ({ x: O.x + r * Math.cos(a0 + (deg * Math.PI) / 180), y: O.y + r * Math.sin(a0 + (deg * Math.PI) / 180) }), n = Math.max(2, Math.ceil(span / 4));
+      out.push(`<g class="${cls}"><path stroke-width="${f(1.8 * k)}" d="${pathOf(Array.from({ length: n + 1 }, (_, i) => on(lo + (span * i) / n)), false)}${stops.map((x) => pathOf([on(x, R - 5 * k), on(x, R + 5 * k)], false)).join("")}"/></g>`);
+    }
+  }
   for (const m of shown(doc.motors)) {
-    const q = pos(m.pivot), r = 17 * k, c = Math.cos(0.6) * r, s = Math.sin(0.6) * r, ccw = m.rpm >= 0 ? 1 : -1;
+    const q = pos(m.pivot), r = 17 * k, c = Math.cos(0.6) * r, s = Math.sin(0.6) * r, ccw = (m.law ? m.law.find((s) => s.to)?.to ?? 1 : m.swing ? m.swing.angle : m.rpm) >= 0 ? 1 : -1;
     // arco da −34° a 214° con la freccia dalla parte del verso di rotazione
     out.push(`<g transform="translate(${f(q.x)} ${f(-q.y)}) scale(${ccw} 1)"><path class="m-motor" stroke-width="${f(2.2 * k)}" d="M${f(c)} ${f(s)}A${f(r)} ${f(r)} 0 1 0 ${f(-c)} ${f(s)}"/>` +
       `<path class="m-motor-tip" d="M${f(-c + 5 * k)} ${f(s + 6.5 * k)}L${f(-c - 6 * k)} ${f(s + 1 * k)}L${f(-c + 3.5 * k)} ${f(s - 4 * k)}Z"/></g>`);

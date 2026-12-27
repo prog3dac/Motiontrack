@@ -2,9 +2,9 @@
  * Calcolo del ciclo completo: posizioni, velocità e accelerazioni a passo costante di manovella.
  * Se il meccanismo arriva a fine corsa il motore inverte, e il ciclo va avanti e indietro.
  */
-import { cylinderOf, linkOf, type MechDoc, type MPoint, pointOf } from "../model/doc";
+import { cylinderOf, linkOf, type MechDoc, type MotionStep, motionOf, type MPoint, pointOf } from "../model/doc";
 import { camDir, camPath } from "./cam";
-import { mainMotor, programTime } from "./drive";
+import { isSteady, lawTime, mainMotor, programTime } from "./drive";
 import { basePair, buildSystem, localOf, type Override, solveMotion, solvePosition, type System, tangent } from "./system";
 
 export interface Sample {
@@ -107,16 +107,23 @@ export function commonPeriod(periods: number[]): number {
 
 /** null se il meccanismo non parte nemmeno dalla posizione disegnata */
 export function computeCycle(doc: MechDoc, degStep = 1): Cycle | null {
-  if (!doc.motors.length && !doc.cylinders.length) return null;
-  if (doc.motors.some((m) => !m.swing && !m.rpm)) return null;
+  if (!doc.motors.length && !doc.cylinders.length && !doc.slides.length) return null;
+  const steady = doc.motors.filter((m) => isSteady(doc, m));
+  if (steady.some((m) => !m.rpm)) return null;
   const s = buildSystem(doc);
-  const rpms = doc.motors.filter((m) => !m.swing).map((m) => Math.abs(m.rpm));
-  const programs = [...doc.motors.flatMap((m) => (m.swing ? [m.swing.program] : [])), ...doc.cylinders.map((c) => c.program)];
-  const periods = [...rpms.map((r) => 60 / r), ...programs.map(programTime)];
+  const rpms = steady.map((m) => Math.abs(m.rpm));
+  // un azionamento ricavato segue i tempi del suo movimento, non quelli della sua legge
+  const own = <T extends { id: string }>(list: T[]) => list.filter((x) => !motionOf(doc, x.id));
+  const motors = own(doc.motors), cylinders = own(doc.cylinders), timed = motors.filter((m) => m.swing && !m.law).map((m) => m.swing!.program).concat(cylinders.filter((c) => !c.axis).map((c) => c.program));
+  const laws: MotionStep[][] = [...motors.flatMap((m) => (m.law ? [m.law] : [])), ...cylinders.flatMap((c) => (c.axis ? [c.axis.law] : [])), ...own(doc.slides).map((s) => s.axis.law), ...doc.motions.filter((m) => m.driver).map((m) => m.law)];
+  /** durata di ogni ciclo a programma e del suo movimento più rapido */
+  const programs = [...timed.map((p) => ({ time: programTime(p), move: Math.min(p.out, p.back) })),
+    ...laws.map((l) => ({ time: lawTime(l), move: Math.min(...l.filter((s, i) => s.to !== (i ? l[i - 1]!.to : 0)).map((s) => s.time)) }))];
+  const periods = [...rpms.map((r) => 60 / r), ...programs.map((p) => p.time)];
   if (periods.some((p) => !(p > 0))) return null;
   const T = commonPeriod(periods);
   // un grado del motore più veloce, e almeno 60 passi per ogni corsa a programma
-  const fine = Math.min(...rpms.map((r) => degStep / (6 * r)), ...programs.map((p) => Math.min(p.out, p.back) / 60));
+  const fine = Math.min(...rpms.map((r) => degStep / (6 * r)), ...programs.map((p) => p.move / 60));
   const perT = Math.min(6000, Math.max(24, Math.round(T / fine)));
   const dt = T / perT;
   const main = mainMotor(doc), deg = main ? Math.abs(main.rpm) * 6 : 0;
@@ -212,6 +219,8 @@ function morph(q0: Float64Array, at: (f: number) => { s: System; t: number }): F
 
 /** cambia una misura di un corpo lasciando uguali le altre; null se il meccanismo non si chiude più */
 export function withMeasure(doc: MechDoc, change: Override): Float64Array | null {
+  // le misure si cambiano con gli azionamenti fermi, anche quelli ricavati da un movimento
+  if (doc.motions.length) doc = { ...doc, motions: [] };
   const cyl = cylinderOf(doc, change.link);
   const [a, b] = cyl ? [pointOf(doc, cyl.a)!, pointOf(doc, cyl.b)!] : basePair(doc, change.link).map((id) => doc.points.find((p) => p.id === id)!) as MPoint[] as [MPoint, MPoint];
   const L0 = Math.hypot(a.x - b.x, a.y - b.y);
@@ -233,7 +242,7 @@ export function withMeasure(doc: MechDoc, change: Override): Float64Array | null
 }
 
 /** senza azionamenti, ma con le camme che conservano il verso dato dal loro motore */
-const undriven = (doc: MechDoc): MechDoc => ({ ...doc, motors: [], cylinders: [], cams: doc.cams.map((c) => ({ ...c, cw: camDir(doc, c) < 0 })) });
+const undriven = (doc: MechDoc): MechDoc => ({ ...doc, motors: [], cylinders: [], slides: [], motions: [], cams: doc.cams.map((c) => ({ ...c, cw: camDir(doc, c) < 0 })) });
 
 /** porta la camma `cam` al raggio base `base` spostando il cedente, con motori e altre camme fermi */
 export function withBase(doc: MechDoc, cam: string, base: number): Float64Array | null {
@@ -241,7 +250,7 @@ export function withBase(doc: MechDoc, cam: string, base: number): Float64Array 
   if (!path) return null;
   // restano i cilindri che tengono ferma una camma lineare
   const plates = new Set(doc.cams.filter((x) => x.linear).flatMap((x) => doc.links.find((l) => l.id === x.link)!.points));
-  const s = buildSystem({ ...doc, cylinders: doc.cylinders.filter((y) => plates.has(y.a) || plates.has(y.b)), cams: doc.cams.filter((x) => x.id !== cam) }), p = s.index.get(c.point)! * 2;
+  const s = buildSystem({ ...doc, cylinders: doc.cylinders.filter((y) => plates.has(y.a) || plates.has(y.b)), slides: doc.slides.filter((y) => plates.has(y.point)), motions: [], cams: doc.cams.filter((x) => x.id !== cam) }), p = s.index.get(c.point)! * 2;
   return morph(s.q0, (f) => {
     const [x, y, tx, ty] = path(f);
     return { t: 0, s: { ...s, rows: [...s.rows, { owner: null, phi: (q) => (q[p]! - x) * tx + (q[p + 1]! - y) * ty, jac: (_q, _t, add) => { add(p, tx); add(p + 1, ty); } }] } };
@@ -301,7 +310,7 @@ export function linkAngle(doc: MechDoc, a: string, b: string): number {
 
 /** sposta la cerniera a telaio `point` in `to` lasciando rigidi tutti i corpi; null se il meccanismo non si chiude */
 export function withGround(doc: MechDoc, point: string, to: { x: number; y: number }): Float64Array | null {
-  const s = buildSystem(doc), i = s.index.get(point)! * 2, x0 = s.q0[i]!, y0 = s.q0[i + 1]!;
+  const s = buildSystem({ ...doc, motions: [] }), i = s.index.get(point)! * 2, x0 = s.q0[i]!, y0 = s.q0[i + 1]!;
   let q: Float64Array | null = s.q0;
   for (let k = 1; k <= 40 && q; k++) {
     const g: Float64Array = Float64Array.from(q);
