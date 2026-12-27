@@ -1,5 +1,12 @@
 # Novità
 
+## 0.13.0 (27 dicembre 2026)
+
+- **Frecce della tastiera** in Disegno: spostano gli elementi selezionati di 1 mm, con Maiusc di 10 mm, con Alt di 0,1 mm. Quote, vincoli e cerniere con il vincolo Fisso valgono come nel trascinamento.
+- Più passi di seguito si annullano con un solo Ctrl+Z.
+- Con più elementi selezionati il trascinamento li sposta tutti insieme anche afferrandoli da una cerniera. Prima la selezione si perdeva e si muoveva solo la cerniera.
+- **Duplica** mette le copie nel livello attivo, non più in quelli degli originali.
+
 ## 0.12.0 (27 dicembre 2026)
 
 - Alzata delle camme con leva oscillante in gradi della leva o in millimetri al rullo, a scelta. Cambiando unità i valori si convertono e il profilo resta uguale.
