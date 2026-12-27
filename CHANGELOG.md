@@ -1,5 +1,12 @@
 # Novità
 
+## 0.5.1 (27 dicembre 2026)
+
+- Corretto: unendo una cerniera a telaio a un altro punto sparivano le guide di tutti i corsoi del foglio.
+- Un corsoio non si unisce più a una cerniera a telaio o a un altro corsoio: perdeva la guida senza avviso.
+- La guida resta disegnata per tutta la corsa anche quando il meccanismo non è calcolabile, per esempio con un'asta sciolta sul foglio.
+- Il corsoio lungo un'asta resta sulla sua guida quando si spostano gli elementi, e la guida copre tutta la corsa anche oltre l'asta.
+
 ## 0.5.0 (27 dicembre 2026)
 
 - Scheletro di riferimento: punti, linee, polilinee, assi, circonferenze, archi, rettangoli e poligoni regolari, con quote e vincoli.

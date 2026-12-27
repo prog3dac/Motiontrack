@@ -10,7 +10,7 @@ const text = (s: string) => s.replace(/[\u0000-\u001f]/g, " ").replace(/[^\u0020
 
 const LAYERS: [string, number][] = [["ASTE", 7], ["ASOLE", 6], ["CILINDRI", 4], ["CERNIERE", 1], ["GUIDE", 8], ["TRAIETTORIE", 5], ["QUOTE", 3], ["NOMI", 2], ["SCHELETRO", 9]];
 
-export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], travel: ReadonlyMap<string, [number, number]>): string {
+export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], travel: ReadonlyMap<string, readonly [number, number]>): string {
   const e: string[] = [];
   const pts = [...doc.points.map((p) => pos(p.id)), ...traces.flat()];
   const span = pts.length ? Math.max(...pts.map((p) => p.x)) - Math.min(...pts.map((p) => p.x)) + Math.max(...pts.map((p) => p.y)) - Math.min(...pts.map((p) => p.y)) : 100;
