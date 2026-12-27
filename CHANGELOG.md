@@ -3,6 +3,12 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.16.1 · 2026-12-27
+
+- Spostando più elementi con una camma, anche solo dai suoi punti, si sposta tutta la camma. Prima il suo riferimento nascosto restava indietro.
+- Se nella selezione c'è una cerniera con il vincolo **Fisso** non si deforma più il resto: un messaggio dice quale cerniera la tiene ferma, e **Togli Fisso** nel pannello le libera tutte insieme.
+- Maiusc e clic seguiti subito da un trascinamento non aprono più l'Editor.
+
 ## 0.16.0 · 2026-12-27
 
 - **Novità dentro l'app**: un clic sul numero di versione accanto al nome, o **File → Novità…**, apre l'elenco delle modifiche di ogni versione, con quella in uso segnata.
