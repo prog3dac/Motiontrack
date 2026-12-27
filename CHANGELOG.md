@@ -1,13 +1,21 @@
-# Novità
+# Registro delle modifiche
 
-## 0.17.0 (27 dicembre 2026)
+Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
+La versione in uso compare accanto al nome dell'app; un clic apre queste note.
+
+## 0.17.0 · 2026-12-27
 
 - **Menu del tasto destro**: sul foglio apre i comandi adatti a punto, asta, cilindro, asola, camma, selezione di più elementi o foglio vuoto. C'è anche in Simula, nell'Editor e nello scheletro.
 - Dal menu si comincia un'asta o un cilindro nel punto scelto, e si prendono le aste coperte da altri elementi.
 - Le voci che portano via anche altro lo dicono prima.
 - Mentre si disegna, il clic destro interrompe come Esc. Prima poteva concludere l'asta in corso.
 
-## 0.15.0 (27 dicembre 2026)
+## 0.16.0 · 2026-12-27
+
+- **Novità dentro l'app**: un clic sul numero di versione accanto al nome, o **File → Novità…**, apre l'elenco delle modifiche di ogni versione, con quella in uso segnata.
+- Dopo un aggiornamento le novità si aprono da sole, una volta.
+
+## 0.15.0 · 2026-12-27
 
 - **Traiettoria voluta**: un punto libero segue un percorso nel piano e si ricavano insieme due azionamenti, motori, cilindri o attuatori, oppure due camme sullo stesso albero.
 - Il percorso è a tratti dritti, ognuno con la sua legge e con eventuali soste, oppure una curva continua che passa per le posizioni senza fermarsi. Le posizioni si scrivono in X e Y o si prendono dal foglio.
@@ -16,19 +24,19 @@
 - Con più azionamenti uno può restare fermo per tutto il ciclo.
 - Due meccanismi pronti: punta su traiettoria con due motori, traiettoria con due camme.
 
-## 0.14.0 (27 dicembre 2026)
+## 0.14.0 · 2026-12-27
 
 - **Frecce della tastiera** in Disegno: spostano gli elementi selezionati di 1 mm, con Maiusc di 10 mm, con Alt di 0,1 mm. Quote, vincoli e cerniere con il vincolo Fisso valgono come nel trascinamento.
 - Più passi di seguito si annullano con un solo Ctrl+Z.
 - Con più elementi selezionati il trascinamento li sposta tutti insieme anche afferrandoli da una cerniera. Prima la selezione si perdeva e si muoveva solo la cerniera.
 - **Duplica** mette le copie nel livello attivo, non più in quelli degli originali.
 
-## 0.12.0 (27 dicembre 2026)
+## 0.12.0 · 2026-12-27
 
 - Alzata delle camme con leva oscillante in gradi della leva o in millimetri al rullo, a scelta. Cambiando unità i valori si convertono e il profilo resta uguale.
 - Il pannello di queste camme riporta l'alzata massima in tutte e due le unità.
 
-## 0.11.0 (27 dicembre 2026)
+## 0.11.0 · 2026-12-27
 
 - **Camma dal movimento voluto**: si impone il movimento di un corsoio o di una leva a valle e il profilo si ricava, anche attraverso altre aste. Vale per tutte le camme a disco mosse da un motore a rotazione continua.
 - I tratti si scrivono in gradi di camma, su 360°. Il profilo si aggiorna quando cambiano movimento o misure, e si rimette in moto per controllare che l'uscita sia quella chiesta.
@@ -36,7 +44,7 @@
 - «Fissa» trasforma la camma ricavata in una legge a tratti modificabile, con lo scarto.
 - Un meccanismo pronto: camma dal movimento voluto.
 
-## 0.10.0 (27 dicembre 2026)
+## 0.10.0 · 2026-12-27
 
 - **Movimento voluto**: si scrive il movimento di un corsoio o di una leva, a tratti di tempo e posizione, e si ricava il motore, il cilindro o l'attuatore che lo produce. Le posizioni si possono prendere dal foglio.
 - «Comandato da» sceglie per ogni azionamento tra legge propria e movimento voluto. «Fissa» trasforma il risultato in una legge propria.
@@ -47,7 +55,7 @@
 - Grafico della velocità di cilindri e attuatori. Posizione, velocità e accelerazione degli azionamenti nel CSV.
 - Tre meccanismi pronti: leva con attuatore, sollevatore a posizioni, corsoio a posizioni.
 
-## 0.9.0 (27 dicembre 2026)
+## 0.9.0 · 2026-12-27
 
 - Camme: strumento Camma (E), dal centro di rotazione al cedente. Muovono una punteria su guida, anche disassata, o una leva oscillante con il rullo in punta; si scambiano dal pannello.
 - Camme a disco di quattro tipi: rullo, rullo in gola, a nervatura tra due rulli (detta anche a verme), coniugate con due rulli.
@@ -60,7 +68,7 @@
 - Legge polinomiale 3-4-5, anche per motori alternati e cilindri.
 - Otto meccanismi pronti con camme, almeno uno per tipo.
 
-## 0.8.0 (27 dicembre 2026)
+## 0.8.0 · 2026-12-27
 
 - Via Blocca e Sblocca: contano solo quote e vincoli. Un elemento senza quote si ridimensiona sul foglio, uno vincolato del tutto non cambia forma, uno vincolato in parte cambia solo dove è libero.
 - L'ambiente per quotare un elemento si chiama **Editor** (Q o doppio clic). Quote e vincoli si mettono, si cambiano e si tolgono solo lì.
@@ -70,11 +78,11 @@
 - Per le cerniere a telaio il vincolo **Fisso** sostituisce Blocca posizione.
 - I progetti di prima si aprono uguali: gli elementi bloccati ricevono le quote che mancano.
 
-## 0.6.1 (27 dicembre 2026)
+## 0.6.1 · 2026-12-27
 
 - Le traiettorie stanno sempre in primo piano: aste, cilindri, guide, nomi e quote non le coprono più, sul foglio e nell'SVG. Sopra restano solo il punto che le percorre e la sua velocità.
 
-## 0.6.0 (27 dicembre 2026)
+## 0.6.0 · 2026-12-27
 
 - Livelli (L): gruppi di elementi da mostrare o nascondere, in Disegno e in Simula. Cambiano solo la vista, il calcolo comprende sempre tutto il foglio.
 - Un elemento può stare in più livelli insieme e si vede se almeno uno è visibile. I punti seguono gli elementi che uniscono.
@@ -82,26 +90,26 @@
 - I livelli nascosti si possono lasciare in trasparenza. Non si selezionano, non si agganciano e non compaiono in misure, risultati e grafici.
 - Se una modifica cambia anche un elemento nascosto, un avviso dice quale. Canc non elimina i punti che servono a elementi nascosti.
 
-## 0.5.3 (27 dicembre 2026)
+## 0.5.3 · 2026-12-27
 
 - Collegamenti: il pannello di aste, cilindri, asole e punti elenca a che cosa sono legati. Passando su una riga il punto e gli elementi si evidenziano sul foglio.
 - Ogni collegamento si toglie dalla sua riga senza eliminare niente e senza cambiare misure, quindi anche tra elementi bloccati.
 - Canc su una cerniera che unisce più aste prima le separa. Premuto di nuovo elimina il punto.
 - Tra due punti sovrapposti si trascina quello dell'elemento scelto, e i nomi non si coprono più.
 
-## 0.5.2 (27 dicembre 2026)
+## 0.5.2 · 2026-12-27
 
 - Canc su un punto con una cerniera a telaio o una guida toglie prima il vincolo, e le aste restano. Premuto di nuovo elimina il punto.
 - Nel pannello del punto ci sono due pulsanti: uno toglie la cerniera o la guida, l'altro elimina il punto e dice quali elementi vanno via con lui.
 
-## 0.5.1 (27 dicembre 2026)
+## 0.5.1 · 2026-12-27
 
 - Corretto: unendo una cerniera a telaio a un altro punto sparivano le guide di tutti i corsoi del foglio.
 - Un corsoio non si unisce più a una cerniera a telaio o a un altro corsoio: perdeva la guida senza avviso.
 - La guida resta disegnata per tutta la corsa anche quando il meccanismo non è calcolabile, per esempio con un'asta sciolta sul foglio.
 - Il corsoio lungo un'asta resta sulla sua guida quando si spostano gli elementi, e la guida copre tutta la corsa anche oltre l'asta.
 
-## 0.5.0 (27 dicembre 2026)
+## 0.5.0 · 2026-12-27
 
 - Scheletro di riferimento: punti, linee, polilinee, assi, circonferenze, archi, rettangoli e poligoni regolari, con quote e vincoli.
 - Si modifica solo nel suo ambiente. Sul foglio resta sotto il meccanismo, senza poter essere scelto o spostato.
@@ -109,13 +117,13 @@
 - Vincoli nuovi, anche per gli elementi: concentriche e simmetrici. Raggi quotabili come diametro. Arco, rettangolo e poligono di costruzione.
 - Lo scheletro è nel DXF, sul layer SCHELETRO, e nell'SVG.
 
-## 0.4.0 (27 dicembre 2026)
+## 0.4.0 · 2026-12-27
 
 - App installabile da Chrome, Edge e Safari: si apre in una finestra sua e funziona anche senza rete.
 - I file .motiontrack si aprono con doppio clic nell'app installata, dove il browser lo consente.
 - Icona propria e avviso quando è pronta una versione nuova.
 
-## 0.3.0 (27 dicembre 2026)
+## 0.3.0 · 2026-12-27
 
 - Asole nelle leve, diritte o ad arco, con il perno che scorre e si ferma agli estremi.
 - Ambiente per quotare un elemento: distanze, angoli, raggi, vincoli, linee e cerchi di costruzione, fori e asole.
@@ -123,7 +131,7 @@
 - Angolo tra due aste e distanza tra due punti, da scrivere nel pannello.
 - Meccanismo pronto «Leva con asola», già quotato e bloccato. Asole nel DXF.
 
-## 0.2.0 (27 dicembre 2026)
+## 0.2.0 · 2026-12-27
 
 - Cilindri con corsa, tempi e legge di moto; più cilindri in sequenza; motori anche avanti e indietro.
 - Carichi, masse e peso: coppia e potenza dei motori, spinta dei cilindri, reazioni nelle cerniere e nelle guide.
@@ -134,6 +142,6 @@
 - Tre meccanismi pronti nuovi: sollevatore, pressa a ginocchiera, cilindri in sequenza.
 - Lo specchio inverte anche il verso dei motori.
 
-## 0.1.0 (26 dicembre 2026)
+## 0.1.0 · 2026-12-26
 
-Prima versione: disegno di manovellismi piani, simulazione cinematica, grafici, nove meccanismi pronti, salvataggio ed esportazione.
+- Prima versione: disegno di manovellismi piani, simulazione cinematica, grafici, nove meccanismi pronti, salvataggio ed esportazione.
