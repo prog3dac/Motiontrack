@@ -75,6 +75,12 @@ export function settle(before: MechDoc, doc: MechDoc, moved: ReadonlySet<string>
         const dx = x[b]! - x[a]!, dy = x[b + 1]! - x[a + 1]!;
         return [(dx * (x[p + 1]! - x[a + 1]!) - dy * (x[p]! - x[a]!)) / (Math.hypot(dx, dy) || 1)];
       });
+    } else if (g.on.type === "link") {
+      // il corsoio resta sulla retta del corpo, alla distanza che aveva
+      if (![g.point, g.on.a, g.on.b].every(known)) continue;
+      const a = at(g.on.a), b = at(g.on.b), off = (px: number, py: number, ax: number, ay: number, bx: number, by: number) => ((bx - ax) * (py - ay) - (by - ay) * (px - ax)) / (Math.hypot(bx - ax, by - ay) || 1);
+      const [P, A, B] = [g.point, g.on.a, g.on.b].map((id) => pointOf(before, id)!) as unknown as [Pt, Pt, Pt], h = off(P.x, P.y, A.x, A.y, B.x, B.y);
+      rows.push((x) => [off(x[p]!, x[p + 1]!, x[a]!, x[a + 1]!, x[b]!, x[b + 1]!) - h]);
     } else if (g.on.type === "ground" && !moved.has(g.point) && known(g.point) && rows.length + whole.length) {
       const o = pointOf(before, g.point)!, th = (g.on.angle * Math.PI) / 180, nx = -Math.sin(th), ny = Math.cos(th);
       rows.push((x) => [nx * (x[p]! - o.x) + ny * (x[p + 1]! - o.y)]);

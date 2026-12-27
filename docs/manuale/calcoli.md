@@ -29,6 +29,8 @@ Con x da 0 a 1 durante la corsa, s(x) vale:
 La velocità va moltiplicata per corsa / tempo, l'accelerazione per corsa / tempo². Il ritorno usa la stessa legge.
 
 La guida passa per la posizione disegnata del punto. I corsoi non hanno fine corsa: la guida è illimitata.
+Il disegno ne mostra il tratto percorso nel ciclo; se il meccanismo non è calcolabile resta il tratto dell'ultimo ciclo riuscito.
+Spostando gli elementi sul foglio, un corsoio lungo A–B mantiene la distanza che aveva dalla retta.
 
 ## Posizioni
 

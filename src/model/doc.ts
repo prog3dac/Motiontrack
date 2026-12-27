@@ -307,6 +307,30 @@ export function removeItems(d: MechDoc, ids: ReadonlySet<string>): void {
   prune(d);
 }
 
+/** due punti sovrapposti diventano uno solo, `into`. Se non si può non cambia nulla e restituisce il motivo */
+export function mergePoints(d: MechDoc, from: string, into: string): string | null {
+  const both = (ids: (string | undefined)[]) => ids.includes(from) && ids.includes(into), ends = slotEnds(d);
+  if (ends.has(from) || ends.has(into)) return "L'estremo di un'asola non si unisce ad altri punti";
+  if (d.links.some((l) => both(l.points)) || d.cylinders.some((c) => both([c.a, c.b]))) return "Due punti della stessa asta non si possono unire";
+  const a = pointOf(d, from)!, b = pointOf(d, into)!, ga = guideOf(d, from), gb = guideOf(d, into);
+  // un punto ha una sola guida, e a telaio nessuna
+  if ((ga && (gb || b.kind === "ground")) || (gb && a.kind === "ground")) return "Un corsoio non si unisce a una cerniera a telaio né a un altro corsoio: perderebbe la guida";
+  if (a.kind === "ground") b.kind = "ground";
+  if (a.locked) b.locked = true;
+  b.trace ||= a.trace;
+  const r = (id: string) => (id === from ? into : id);
+  for (const l of d.links) { l.points = l.points.map(r); if (l.sketch) l.sketch = mapSketch(l.sketch, r); }
+  for (const k of d.slots) if (k.c) k.c = r(k.c);
+  for (const g of d.guides) { g.point = r(g.point); if (g.on.type === "link") { g.on.a = r(g.on.a); g.on.b = r(g.on.b); } }
+  for (const m of d.motors) m.pivot = r(m.pivot);
+  for (const c of d.cylinders) { c.a = r(c.a); c.b = r(c.b); }
+  const la = loadOf(d, from), lb = loadOf(d, into);
+  if (la) setLoad(d, into, { fx: la.fx + (lb?.fx ?? 0), fy: la.fy + (lb?.fy ?? 0), resist: la.resist + (lb?.resist ?? 0), mass: la.mass + (lb?.mass ?? 0) });
+  d.points = d.points.filter((p) => p.id !== from);
+  prune(d);
+  return null;
+}
+
 /** elimina guide e motori che puntano a elementi inesistenti */
 export function prune(d: MechDoc): void {
   const has = new Set(d.points.map((p) => p.id));

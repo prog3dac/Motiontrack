@@ -14,8 +14,8 @@ export interface RenderOptions {
   /** traiettorie: punto, posizioni, colore */
   traces?: { points: Pt[]; color: string; closed: boolean; dashed?: boolean }[];
   vectors?: { at: Pt; v: Pt; color: string }[];
-  /** corsa dei punti sulle guide a telaio, lungo la guida e rispetto alla posizione disegnata */
-  travel?: ReadonlyMap<string, [number, number]>;
+  /** tratto percorso sulle guide: a telaio dalla posizione disegnata, su un corpo dal primo punto della guida */
+  travel?: ReadonlyMap<string, readonly [number, number]>;
   /** frecce dei carichi */
   loads?: boolean;
   /** lucchetto sugli elementi bloccati */
@@ -66,7 +66,9 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
   const out: string[] = [];
 
   for (const g of doc.guides) if (g.on.type === "ground") {
-    const p0 = pointOf(doc, g.point)!, [lo, hi] = o.travel?.get(g.point) ?? [0, 0];
+    const p0 = pointOf(doc, g.point)!, [t0, t1] = o.travel?.get(g.point) ?? [0, 0];
+    // la guida arriva sempre almeno fino al corsoio
+    const q = pos(g.point), th = (g.on.angle * Math.PI) / 180, at = (q.x - p0.x) * Math.cos(th) + (q.y - p0.y) * Math.sin(th), lo = Math.min(t0, at), hi = Math.max(t1, at);
     out.push(`<g transform="translate(${f(p0.x)} ${f(-p0.y)}) rotate(${f(-g.on.angle)})">${hatched(lo - 26 * k, hi + 26 * k, 9 * k, k)}</g>`);
   }
   for (const t of o.traces ?? []) out.push(`<path class="m-trace" stroke="${t.color}" stroke-width="${f(1.8 * k)}"${t.dashed ? ` stroke-dasharray="${f(5 * k)} ${f(4 * k)}"` : ""} d="${pathOf(t.points, t.closed)}"/>`);
@@ -84,7 +86,13 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
       stroke("m-body", 10.6 * k, d) + cuts.map((c) => stroke("m-body", c.x.width + 10.6 * k, c.d)).join("") +
       cuts.map((c) => stroke(`m-edge m-cut${sel.has(c.x.id) ? " sel" : ""}${o.bad?.has(c.x.id) ? " m-bad" : ""}`, c.x.width + 1.2 * k, c.d) + stroke("m-slot", Math.max(0.1 * k, c.x.width - 1.2 * k), c.d)).join("");
     for (const g of doc.guides) if (g.on.type === "link" && g.on.link === l.id) {
-      s += `<path class="m-slot" stroke-width="${f(5 * k)}" d="${pathOf([pos(g.on.a), pos(g.on.b)], false)}"/>`;
+      const [A, B, P] = [g.on.a, g.on.b, g.point].map(pos) as [Pt, Pt, Pt], L = Math.hypot(B.x - A.x, B.y - A.y) || 1, ux = (B.x - A.x) / L, uy = (B.y - A.y) / L;
+      // la guida passa per il corsoio e copre la sua corsa: fuori dal corpo ha un contorno proprio
+      const u = (P.x - A.x) * ux + (P.y - A.y) * uy, h = (P.y - A.y) * ux - (P.x - A.x) * uy, [t0, t1] = o.travel?.get(g.point) ?? [u, u];
+      const lo = Math.min(0, u, t0), hi = Math.max(L, u, t1), on = (t: number): Pt => ({ x: A.x + t * ux - h * uy, y: A.y + t * uy + h * ux });
+      const rail = pathOf([on(lo), on(hi)], false);
+      if (lo < -0.01 * k || hi > L + 0.01 * k || Math.abs(h) > 0.01 * k) s += stroke(`m-edge${bad}`, 7.4 * k, rail);
+      s += stroke("m-slot", 5 * k, rail);
     }
     out.push(`<g class="m-link${drivers.has(l.id) ? " driver" : ""}${sel.has(l.id) ? " sel" : ""}">${s}</g>`);
   }

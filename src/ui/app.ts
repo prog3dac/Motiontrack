@@ -3,7 +3,7 @@ import readmeText from "../../docs/manuale/README.md?raw";
 import calcoliText from "../../docs/manuale/calcoli.md?raw";
 import { EXAMPLES } from "../examples";
 import {
-  addCylinder, addGroundGuide, addLink, addPoint, addSlot, corePoints, cylinderOf, defaultProgram, dist, emptyDoc, guideLink, guideOf, isEmptySketch, linkOf, linksAt, loadOf, mapSketch, type MCylinder,
+  addCylinder, addGroundGuide, addLink, addPoint, addSlot, corePoints, cylinderOf, defaultProgram, dist, emptyDoc, guideLink, guideOf, isEmptySketch, linkOf, linksAt, loadOf, mergePoints, type MCylinder,
   type MechDoc, mergeDoc, type MGuide, type MLink, type MPoint, mirrorSketch, type MSlot, newId, parseDoc, pointOf, type Profile, type Program, prune, putInSlot, reframeSketch, removeItems, setLoad, slotEnds, slotOf, slotsOf,
 } from "../model/doc";
 import { toDxf } from "../model/dxf";
@@ -14,6 +14,7 @@ import { type Cycle, computeCycle, linkAngle, withGround, type Sample, sampleAt,
 import { mainMotor, programTime } from "../sim/drive";
 import { computeForces, type Forces, hasLoads } from "../sim/forces";
 import { crankAngle, csv, cylinderLength, extremes, movingLinks, movingPoints, peak, slotUse, swingOf, travelOf } from "../sim/results";
+import { type GuideRail, rails, ranges } from "../sim/rails";
 import { settle, shapeChange } from "../sim/settle";
 import { applyShape, freedom } from "../sim/sketch";
 import { resample, type Solution, solutionCurve, synthesize } from "../sim/synthesis";
@@ -133,7 +134,7 @@ export function start() {
   /** dopo uno spostamento rimette i perni nelle asole e controlla che gli elementi bloccati siano rimasti uguali */
   function respectLocks(before: MechDoc): boolean {
     const moved = new Set(doc.points.filter((p) => { const o = pointOf(before, p.id); return o && dist(o, p) > 1e-9; }).map((p) => p.id));
-    if (moved.size && (doc.slots.length || doc.links.some((l) => l.locked))) settle(before, doc, moved);
+    if (moved.size && (doc.slots.length || doc.guides.some((g) => g.on.type === "link") || doc.links.some((l) => l.locked))) settle(before, doc, moved);
     const hurt = before.links.find((l) => l.locked && shapeChange(before, doc, l.id) > 1e-5);
     if (hurt) { toast(`${linkTitle(hurt, before).replace(/^\S+/, "L'elemento")} è bloccato: sbloccalo dal pannello per modificarlo`); return false; }
     const slot = before.slots.find((k) => linkOf(before, k.link)?.locked && JSON.stringify(slotOf(doc, k.id)) !== JSON.stringify(k));
@@ -171,7 +172,7 @@ export function start() {
     if (sim) setMode(false);
     if (doc.points.length || doc.skeleton) undo.push(JSON.stringify(doc)); else undo = [];
     redo = [];
-    doc = unpack(d); compare = null; goal.pts = []; goal.found = null; goal.run++; goal.busy = false;
+    doc = unpack(d); railCache = { c: null, r: new Map() }; compare = null; goal.pts = []; goal.found = null; goal.run++; goal.busy = false;
     project = { id, dirty }; sel.clear(); pending = null; time = 0;
     setTool("select");
     afterChange();
@@ -273,14 +274,12 @@ export function start() {
     const r = reference();
     return [...(r ? tracesOf(r.doc, r.c, true) : []), ...(cycle ? tracesOf(doc, cycle, false) : [])];
   }
-  let travelCache: { c: Cycle | null; m: Map<string, [number, number]> } = { c: null, m: new Map() };
+  let railCache: { c: Cycle | null; r: Map<string, GuideRail> } = { c: null, r: new Map() };
+  /** tratti di guida da disegnare: senza un ciclo valido restano quelli dell'ultimo riuscito */
   function travels() {
-    if (travelCache.c !== cycle) {
-      const m = new Map<string, [number, number]>();
-      if (cycle) for (const g of doc.guides) { const t = travelOf(doc, cycle, g.point); if (t) m.set(g.point, [t.min, t.max]); }
-      travelCache = { c: cycle, m };
-    }
-    return travelCache.m;
+    if (!cycle) return ranges(rails(doc, null, railCache.r));
+    if (railCache.c !== cycle) railCache = { c: cycle, r: rails(doc, cycle, railCache.r) };
+    return ranges(railCache.r);
   }
   function vectors(s: Sample | null) {
     if (!s || !opts.vectors || !cycle) return [];
@@ -977,27 +976,6 @@ export function start() {
       sel = new Set([addSlot(doc, link, a, b, Math.max(2, Math.round(size * 0.05))).id]);
     });
   }
-  /** due punti sovrapposti diventano uno solo */
-  function mergePoints(from: string, into: string): boolean {
-    if (slotEnds(doc).has(from) || slotEnds(doc).has(into) || doc.links.some((l) => l.points.includes(from) && l.points.includes(into)) || doc.cylinders.some((c) => [c.a, c.b].includes(from) && [c.a, c.b].includes(into))) return false;
-    const a = pointOf(doc, from)!, b = pointOf(doc, into)!;
-    if (a.kind === "ground") b.kind = "ground";
-    if (a.locked) b.locked = true;
-    b.trace ||= a.trace;
-    const r = (id: string) => (id === from ? into : id);
-    for (const l of doc.links) { l.points = l.points.map(r); if (l.sketch) l.sketch = mapSketch(l.sketch, r); }
-    for (const k of doc.slots) if (k.c) k.c = r(k.c);
-    for (const g of doc.guides) { g.point = r(g.point); if (g.on.type === "link") { g.on.a = r(g.on.a); g.on.b = r(g.on.b); } }
-    for (const m of doc.motors) m.pivot = r(m.pivot);
-    for (const c of doc.cylinders) { c.a = r(c.a); c.b = r(c.b); }
-    const la = loadOf(doc, from), lb = loadOf(doc, into);
-    if (la) { setLoad(doc, into, { fx: la.fx + (lb?.fx ?? 0), fy: la.fy + (lb?.fy ?? 0), resist: la.resist + (lb?.resist ?? 0), mass: la.mass + (lb?.mass ?? 0) }); }
-    const seen = new Set<string>();
-    doc.guides = doc.guides.filter((g) => b.kind !== "ground" && !seen.has(g.point) && !!seen.add(g.point));
-    doc.points = doc.points.filter((p) => p.id !== from);
-    prune(doc);
-    return true;
-  }
 
   // --- puntatore ----------------------------------------------------------------------------
   let space = false, lastClick = { t: 0, x: 0, y: 0 };
@@ -1142,7 +1120,7 @@ export function start() {
       if (e.type === "pointercancel") { doc = JSON.parse(d.before) as MechDoc; afterChange(); return; }
       const p = d.ids.length === 1 ? pointOf(doc, d.ids[0]!)! : null;
       const over = p && !e.altKey ? doc.points.find((q) => q.id !== p.id && dist(p, q) < 1e-9) : undefined;
-      if (p && over) { if (mergePoints(p.id, over.id)) sel = new Set([over.id]); else toast(slotEnds(doc).has(p.id) || slotEnds(doc).has(over.id) ? "L'estremo di un'asola non si unisce ad altri punti" : "Due punti della stessa asta non si possono unire"); }
+      if (p && over) { const no = mergePoints(doc, p.id, over.id); if (no) toast(no); else sel = new Set([over.id]); }
       else if (p && !e.altKey && p.kind === "free" && !guideOf(doc, p.id) && !slotEnds(doc).has(p.id)) {
         // lasciato sopra un'asola, il punto diventa il suo perno
         const k = hitSlot(p, p.id);
