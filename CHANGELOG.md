@@ -1,5 +1,12 @@
 # Novità
 
+## 0.5.3 (27 dicembre 2026)
+
+- Collegamenti: il pannello di aste, cilindri, asole e punti elenca a che cosa sono legati. Passando su una riga il punto e gli elementi si evidenziano sul foglio.
+- Ogni collegamento si toglie dalla sua riga senza eliminare niente e senza cambiare misure, quindi anche tra elementi bloccati.
+- Canc su una cerniera che unisce più aste prima le separa. Premuto di nuovo elimina il punto.
+- Tra due punti sovrapposti si trascina quello dell'elemento scelto, e i nomi non si coprono più.
+
 ## 0.5.2 (27 dicembre 2026)
 
 - Canc su un punto con una cerniera a telaio o una guida toglie prima il vincolo, e le aste restano. Premuto di nuovo elimina il punto.
