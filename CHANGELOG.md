@@ -1,5 +1,18 @@
 # Novità
 
+## 0.9.0 (27 dicembre 2026)
+
+- Camme: strumento Camma (E), dal centro di rotazione al cedente. Muovono una punteria su guida, anche disassata, o una leva oscillante con il rullo in punta; si scambiano dal pannello.
+- Camme a disco di quattro tipi: rullo, rullo in gola, a nervatura tra due rulli (detta anche a verme), coniugate con due rulli.
+- Camme lineari di tre tipi, su una piastra che trasla: rullino singolo, rullino in cava, doppio rullino.
+  Il tipo si sceglie con lo strumento e si cambia dal pannello.
+- Legge di alzata a tratti: gradi, alzata e legge di moto di ognuno. Il profilo si ricava da lì e si aggiorna subito.
+- Raggio base, raggio del rullo e punto di partenza; angolo di pressione, raggio minimo del profilo, avvisi di sottotaglio e di impuntamento.
+- Spinta della camma sul cedente, con avviso dove si staccherebbe; per i tipi che guidano nei due versi, la spinta su ognuno dei due lati. Grafici di alzata, angolo di pressione e spinta.
+- Profilo della camma nel DXF, sul layer CAMME, e nell'SVG. Alzata e angolo di pressione nel CSV.
+- Legge polinomiale 3-4-5, anche per motori alternati e cilindri.
+- Otto meccanismi pronti con camme, almeno uno per tipo.
+
 ## 0.8.0 (27 dicembre 2026)
 
 - Via Blocca e Sblocca: contano solo quote e vincoli. Un elemento senza quote si ridimensiona sul foglio, uno vincolato del tutto non cambia forma, uno vincolato in parte cambia solo dove è libero.

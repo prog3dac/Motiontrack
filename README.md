@@ -6,12 +6,13 @@ Disegno e simulazione cinematica di manovellismi piani, nel browser. Impostazion
 Online: <https://prog3dac.github.io/Motiontrack/> (la versione su `main`, aggiornata quando i test sono verdi).
 
 - Aste, corpi rigidi, cerniere a telaio, corsoi su guide fisse o lungo un'asta, motori e cilindri con leggi di moto.
+- Camme con punteria o leva oscillante: a disco (rullo, gola, nervatura, coniugate) e lineari (rullino singolo, in cava, doppio). Profilo dalla legge di alzata, angolo di pressione, sottotaglio.
 - Traiettorie, velocità, accelerazioni, corse, punti morti e gradi di libertà.
 - Forze, coppie e reazioni; angolo di trasmissione; confronto tra varianti.
 - Ricerca del meccanismo da una traiettoria disegnata.
 - Scheletro di riferimento quotato, a cui si agganciano gli elementi.
 - Asole nelle leve; Editor con quote, vincoli e geometrie di costruzione per ogni elemento.
-- Tredici meccanismi pronti, quote modificabili, immagine di sfondo, esportazione SVG, DXF e CSV.
+- Ventuno meccanismi pronti, quote modificabili, immagine di sfondo, esportazione SVG, DXF e CSV.
 - App installabile, anche senza rete.
 
 Manuale: [uso](docs/manuale/README.md) e [calcoli](docs/manuale/calcoli.md).

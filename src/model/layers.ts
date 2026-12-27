@@ -1,9 +1,9 @@
 /**
  * Livelli: gruppi di elementi da mostrare o nascondere. Cambiano solo quello che si vede, mai il calcolo.
  * Un'asta, un cilindro o un punto isolato può stare in più livelli e si vede se almeno uno è visibile.
- * I punti seguono gli elementi che uniscono; asole, guide, motori e carichi seguono l'asta o il punto che li porta.
+ * I punti seguono gli elementi che uniscono; asole, camme, guide, motori e carichi seguono l'asta o il punto che li porta.
  */
-import { cylinderOf, guideLink, linkOf, linksAt, cylindersAt, type MechDoc, type MLayer, newId, pointOf, slotOf, usedPoints } from "./doc";
+import { camOf, cylinderOf, guideLink, linkOf, linksAt, cylindersAt, type MechDoc, type MLayer, newId, pointOf, slotOf, usedPoints } from "./doc";
 
 type Tagged = { id: string; layers?: string[] };
 
@@ -14,12 +14,12 @@ function carriers(d: MechDoc): Tagged[] {
   const used = usedPoints(d);
   return [...d.links, ...d.cylinders, ...d.points.filter((p) => !used.has(p.id))];
 }
-/** quello che porta i livelli di un elemento: l'asta per un'asola, gli elementi collegati per un punto */
+/** quello che porta i livelli di un elemento: l'asta per un'asola o una camma, gli elementi collegati per un punto */
 export function ownersOf(d: MechDoc, id: string): Tagged[] {
-  const slot = slotOf(d, id), one = linkOf(d, slot?.link ?? id) ?? cylinderOf(d, id);
+  const slot = slotOf(d, id), one = linkOf(d, slot?.link ?? camOf(d, id)?.link ?? id) ?? cylinderOf(d, id);
   if (one) return [one];
-  const p = pointOf(d, id), at = [...linksAt(d, id), ...cylindersAt(d, id)];
-  return at.length ? at : p ? [p] : [];
+  const p = pointOf(d, id), at = [...linksAt(d, id), ...cylindersAt(d, id), ...d.cams.filter((c) => c.point === id || c.pivot === id).map((c) => linkOf(d, c.link)!)];
+  return at.length ? [...new Set(at)] : p ? [p] : [];
 }
 /** livelli di un elemento */
 export function layerIds(d: MechDoc, e: Tagged): string[] {
@@ -36,6 +36,7 @@ export function visibleIds(d: MechDoc): Set<string> | null {
   for (const l of d.links) if (out.has(l.id)) for (const p of l.points) out.add(p);
   for (const c of d.cylinders) if (out.has(c.id)) { out.add(c.a); out.add(c.b); }
   for (const s of d.slots) if (out.has(s.link)) out.add(s.id);
+  for (const c of d.cams) if (out.has(c.link)) { out.add(c.id); out.add(c.point); }
   for (const g of d.guides) if (out.has(g.point)) out.add(g.id);
   for (const m of d.motors) if (out.has(m.link)) out.add(m.id);
   return out;
@@ -104,6 +105,7 @@ export function mechanisms(d: MechDoc, among: Tagged[] = carriers(d)): string[][
   for (const l of d.links) for (const p of l.points) if (moving(p)) tie(l.id, p);
   for (const c of d.cylinders) for (const p of [c.a, c.b]) if (moving(p)) tie(c.id, p);
   for (const g of d.guides) { const l = guideLink(d, g); if (l) tie(g.point, l); }
+  for (const c of d.cams) tie(c.point, c.link);
   const groups = new Map<string, string[]>();
   for (const e of among) { const r = root(e.id); groups.set(r, [...(groups.get(r) ?? []), e.id]); }
   return [...groups.values()];

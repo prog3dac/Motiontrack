@@ -1,6 +1,7 @@
 /** Gradi di libertà e controllo del meccanismo. */
 import { corePoints, type MechDoc, dist, guideOf, linkOf, pointOf, slotOf, usedPoints } from "../model/doc";
 import { slotPath } from "../model/slots";
+import { camMotion, camReport, camTypes, followerOf, isPlate, pressLimit, ribRange } from "./cam";
 import type { Cycle, Sample } from "./cycle";
 import { buildSystem, jacobian, rank } from "./system";
 
@@ -56,6 +57,28 @@ export function analyse(doc: MechDoc): Analysis {
     if (!(c.program.out > 0 && c.program.back > 0)) err(`Il cilindro ${c.name} ha un tempo di andata o di ritorno nullo.`, [c.id]);
   }
 
+  for (const c of doc.cams) {
+    const roll = pointOf(doc, c.point)!.name, m = camMotion(doc, c), sum = c.law.reduce((a, s) => a + s.deg, 0), f = followerOf(doc, c);
+    if (!f) { err(`Il rullo ${roll} della camma ${c.name} deve stare su una guida fissa o su un'asta con una cerniera a telaio.`, [c.point]); continue; }
+    if (!camTypes(c).includes(c.type)) { err(`La camma ${c.name} non può essere di questo tipo perché trasla: scegline un altro.`, [c.id]); continue; }
+    if (!m) {
+      err(c.linear && !isPlate(doc, c) ? `La camma lineare ${c.name} può girare: il suo corpo deve avere due punti su guide fisse parallele.`
+        : c.type === "twin" ? `Il secondo rullo della camma ${c.name} non arriva sulla sua camma: cambia il raggio base 2.`
+        : `La camma ${c.name} non può spingere il rullo ${roll}: nella posizione disegnata si muove di lato rispetto alla camma.`, [c.id, c.point]);
+      continue;
+    }
+    if (!c.linear && Math.abs(sum - 360) > 1e-6) err(`I tratti della camma ${c.name} fanno ${Math.round(sum * 100) / 100}° invece di 360°.`, [c.id]);
+    if (!(m.base > 0)) { err(`${c.linear ? "L'altezza" : "Il raggio"} base della camma ${c.name} è null${c.linear ? "a o negativa" : "o o negativo"}: allontana il rullo dalla camma.`, [c.id]); continue; }
+    const r = camReport(c, m), n = (v: number) => v.toFixed(1).replace(".", ","), at = `${n(r.radiusAt)}${c.linear ? " mm" : "°"}`;
+    if (c.type === "rib") {
+      if (!c.linear && !(m.base - c.rib! - 2 * c.roller > 0)) { err(`Il rullo interno della camma a nervatura ${c.name} non sta tra la nervatura e il centro: aumenta il raggio base.`, [c.id]); continue; }
+      const thin = ribRange(c, m)[0];
+      if (r.radius >= 0 && thin < 0.5 * c.rib!) warn(`La nervatura della camma ${c.name} si assottiglia fino a ${n(thin)} mm. Aumenta il raggio base o lo spessore, o allunga il tratto.`, [c.id]);
+    }
+    if (r.radius < 0) warn(`La camma ${c.name} ha un sottotaglio a ${at}: il rullo non può seguire la legge. Aumenta il raggio base, riduci il rullo o allunga il tratto.`, [c.id]);
+    if (r.press > pressLimit(m)) warn(`L'angolo di pressione della camma ${c.name} arriva a ${n(r.press)}° (consigliato fino a ${pressLimit(m)}°): il cedente può impuntarsi. Aumenta il raggio base o allunga il tratto.`, [c.id]);
+  }
+
   const drivers = doc.motors.length + doc.cylinders.length;
   if (!doc.links.length) {
     return { dof: 0, drivers, issues: [...issues, { level: "warning", text: "Il foglio non ha aste: disegnane una o parti da un meccanismo pronto.", ids: [] }], ok: false };
@@ -86,7 +109,7 @@ export interface Family {
 export const describe = (doc: MechDoc) => family(doc)?.name ?? null;
 
 export function family(doc: MechDoc): Family | null {
-  if (doc.motors.length !== 1 || doc.cylinders.length || doc.guides.some((g) => g.on.type === "slot")) return null;
+  if (doc.motors.length !== 1 || doc.cylinders.length || doc.cams.length || doc.guides.some((g) => g.on.type === "slot")) return null;
   const len = (id: string) => { const l = corePoints(doc, linkOf(doc, id)!); return dist(pointOf(doc, l[0]!)!, pointOf(doc, l[1]!)!); };
   const crank = linkOf(doc, doc.motors[0]!.link)!, o = pointOf(doc, doc.motors[0]!.pivot)!;
   // si guarda la catena manovella → biella → bilanciere (o corsoio), qualunque cosa ci sia attaccata dopo

@@ -17,7 +17,7 @@ export function applyShape(doc: MechDoc, link: string, s: Shape): Applied | null
   }
   l.points = s.points.map((p) => p.id);
   const lost = old.filter((id) => !l.points.includes(id));
-  d.points = d.points.filter((p) => !lost.includes(p.id) || p.kind === "ground" || d.links.some((x) => x.points.includes(p.id)) || d.cylinders.some((c) => c.a === p.id || c.b === p.id));
+  d.points = d.points.filter((p) => !lost.includes(p.id) || p.kind === "ground" || d.links.some((x) => x.points.includes(p.id)) || d.cylinders.some((c) => c.a === p.id || c.b === p.id) || d.cams.some((c) => c.pivot === p.id || c.point === p.id));
   d.slots = [...d.slots.filter((x) => x.link !== link), ...structuredClone(s.slots)];
   const kept = new Set(d.slots.map((x) => x.id)), pts = new Set(d.points.map((p) => p.id)), ends = slotEnds(d);
   d.guides = d.guides.filter((g) => pts.has(g.point) && (g.on.type !== "slot" || kept.has(g.on.slot)) && (g.on.type !== "link" || g.on.link !== link || (l.points.includes(g.on.a) && l.points.includes(g.on.b))) && !ends.has(g.point));

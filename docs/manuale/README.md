@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione 0.8.0.
+Aggiornato alla versione 0.9.0.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -24,6 +24,7 @@ La sezione **Disegna** contiene gli elementi:
 | Asta | A | Si trascina da un punto all'altro, oppure due clic. Se parte da un'asta, vi aggiunge un punto |
 | Asola | S | Si trascina dentro un'asta, da un estremo all'altro |
 | Cilindro | C | Si trascina dall'attacco della camicia a quello dello stelo |
+| Camma | E | Si trascina dal centro di rotazione al cedente; il tipo si sceglie nella palette |
 | Cerniera a telaio | T | Fissa o libera un punto |
 | Corsoio su guida | G | Il punto scorre nell'asola o lungo l'asta che ha sotto, altrimenti su una guida fissa |
 | Motore | M | Fa girare un'asta attorno a una cerniera a telaio |
@@ -32,7 +33,7 @@ La sezione **Disegna** contiene gli elementi:
 - Un **corpo** con più di due punti si ottiene selezionando aste e punti e premendo Unisci (U). Se l'asta è semplice, basta aggiungerle un punto e poi spostarlo.
 - Spostare un punto cambia le lunghezze delle aste collegate, se non sono quotate.
 - I punti si agganciano alla griglia. Alt sospende l'aggancio.
-- Canc elimina la selezione. Da un punto toglie un passo alla volta: prima la cerniera a telaio (con il motore) o la guida, poi separa le aste unite in quel punto, infine elimina il punto. Un'asta che rimane con un solo punto sparisce.
+- Canc elimina la selezione. Da un punto toglie un passo alla volta: prima la cerniera a telaio (con il motore) o la guida, poi separa le aste unite in quel punto, infine elimina il punto. Un'asta che rimane con un solo punto sparisce. Togliendo la cerniera al centro di una camma sparisce anche la camma.
 - **Collegamenti**: il pannello dell'elemento scelto elenca a che cosa è legato, punto per punto: altre aste, telaio, guide, asole. Passa su una riga per vederlo sul foglio.
   **Scollega** stacca solo quell'elemento: riceve un punto suo nella stessa posizione, mentre cerniera a telaio, guida, carichi e traiettoria restano al punto di prima se lì ci sono altri elementi.
   Le misure non cambiano, quindi funziona anche con gli elementi vincolati. Per ricollegare, trascina il punto sopra l'altro.
@@ -78,7 +79,7 @@ Cambiano solo la vista. **Il calcolo comprende sempre tutto il foglio**, anche i
 3. L'occhio mostra o nasconde un livello, **Solo questo** nasconde tutti gli altri. Il menu **Livelli** in basso fa lo stesso anche in Simula.
 
 - Un elemento può stare in **più livelli insieme**: si vede se almeno uno è visibile. Sta sempre in almeno un livello.
-- Un punto segue gli elementi che unisce: resta visibile finché ne resta visibile uno. Le asole seguono l'elemento che le porta, i motori l'asta che muovono.
+- Un punto segue gli elementi che unisce: resta visibile finché ne resta visibile uno. Asole e camme seguono l'elemento che le porta, i motori l'asta che muovono.
 - Gli elementi nuovi vanno nel livello evidenziato, che si cambia con **Disegna qui**. Deve essere visibile: se lo nascondi, passa a un altro.
 - Quello che è nascosto non si seleziona, non si aggancia e non compare in misure, risultati, grafici, SVG e DXF. Il CSV contiene tutto.
 - Con **Livelli nascosti in trasparenza** il resto del foglio si vede appena, senza poterlo toccare.
@@ -96,6 +97,86 @@ per il perno. Con Forma l'asola diventa un arco centrato in un altro punto dello
 
 Il perno non può uscire: se arriva in fondo, il meccanismo si ferma lì e il motore inverte. In Simula i Risultati riportano la corsa del perno e il
 margine rimasto ai due estremi. Per togliere il perno dall'asola, cambia il suo Vincolo.
+
+## Camme
+
+Con lo strumento **Camma** (E) trascina dal centro di rotazione al **cedente**, cioè al pezzo mosso dalla camma. Il centro è una cerniera a telaio, o un punto
+vuoto che lo diventa.
+
+- Se finisci **nel vuoto** nasce il cedente scelto nella palette: una **punteria**, con lo stelo e le sue guide, o una **leva oscillante**, con il rullo in punta e la cerniera a telaio.
+- Se finisci su un **corsoio** a guida fissa, o su un'**asta incernierata a telaio**, la camma muove quello. Nel secondo caso il cedente è una leva oscillante.
+- Se nel centro c'è già un'asta, la camma si cala su quella: più camme sullo stesso centro girano insieme.
+
+Punteria e leva si scambiano anche dal pannello della camma, voce **Cedente**: rullo e raggio base restano uguali, l'alzata si converte tra mm e gradi e il carico
+passa al rullo. Se il cedente muove altri elementi o ha quote il cambio non si fa: prima vanno scollegati, o tolte nell'Editor.
+
+### Tipi
+
+Con lo strumento attivo il tipo si sceglie nella palette; dopo si cambia dal pannello della camma.
+
+Le **camme a disco** girano attorno a un asse perpendicolare al foglio:
+
+| Tipo | Come lavora | Trattiene il cedente |
+|---|---|---|
+| Rullo | Rullo sul profilo esterno. Con raggio 0 è una punta | No |
+| Rullo in gola | Il rullo corre in una gola scavata nel disco | Sì |
+| A nervatura | Detta anche a verme. Una nervatura chiusa sul disco, stretta tra due rulli dello stesso cedente, uno interno e uno esterno | Sì |
+| Coniugate | Due camme sullo stesso albero, due rulli sullo stesso cedente. Il secondo profilo si ricava dal primo | Sì |
+
+Dove la camma non trattiene il cedente serve una molla, un peso o un'altra forza che lo tenga a contatto.
+
+Le **camme lineari** sono piastre che traslano su una guida:
+
+| Tipo | Come lavora | Trattiene il cedente |
+|---|---|---|
+| Rullino singolo | Il rullino appoggia sul profilo della piastra | No |
+| Rullino in cava | Il rullino corre in una cava della piastra | Sì |
+| Doppio rullino | Due rullini dello stesso cedente stringono una nervatura della piastra | Sì |
+
+Per disegnarne una parti da un corsoio su guida fissa, oppure dal vuoto: in quel caso nascono la piastra, le sue guide e il cilindro che la tira. La piastra può
+essere mossa anche da una biella. Deve avere due punti su guide parallele, altrimenti potrebbe girare.
+
+Nelle camme **a nervatura**, a disco o lineari, la distanza tra i due rulli è fissa, mentre la spinta si inclina durante la salita e la discesa. Per restare a contatto con entrambi la nervatura
+si assottiglia un po' in quei tratti: il pannello riporta lo **spessore reale** e un avviso compare sotto la metà di quello scritto. Lavorandola a spessore costante,
+nei tratti inclinati i rulli forzerebbero. Per questo nel DXF ci sono i due fianchi veri. Su una leva i rulli stanno uno di fronte all'altro, perpendicolari al braccio.
+
+Le camme a tamburo e frontali, che spingono lungo il proprio asse, non stanno in un piano e non sono previste.
+
+### Misure
+
+Un clic sulla camma apre il suo pannello:
+
+| Misura | Significato |
+|---|---|
+| Raggio base | Distanza del profilo dal centro ad alzata zero. Per una lineare è l'altezza sulla guida della piastra |
+| Spessore | Della nervatura. Con il diametro dei rulli dà la distanza tra i loro centri |
+| Raggio base 2 | Quello della seconda camma coniugata. Da qui si ricava la distanza tra i rulli, o l'angolo tra i bracci |
+| Raggio rullo | 0 per una punta |
+| Parte da | Punto della legge in cui si trova la camma nella posizione disegnata. Cambiarlo gira la camma; in una lineare sposta il profilo sulla piastra |
+| Avanza verso | Per una lineare, il verso di moto della piastra in cui si legge la legge |
+| Disassamento | Distanza della guida dal centro. Si cambia spostando il cedente di lato |
+
+La **legge di alzata** è divisa in tratti che fanno 360° in tutto. Per ognuno si scrivono i gradi, l'alzata a fine tratto (mm per una punteria, gradi per una
+leva) e la legge di moto. Un tratto che lascia uguale l'alzata è una sosta. Allungando un tratto si accorcia il successivo.
+I tratti si leggono nel verso del motore: se lo inverti, il profilo si specchia e la legge resta quella scritta.
+
+In una **lineare** i tratti sono in mm di corsa della piastra e la loro somma è libera. L'alzata parte da zero e, finiti i tratti, resta all'ultimo valore.
+
+Cambiando raggio base, rullo o legge le aste restano uguali e si sposta il cedente. Trascinando il cedente sul foglio cambia invece il raggio base.
+Un cedente quotato nell'Editor si sposta intero e tiene le sue quote. Cambiando tipo il cedente resta dov'è. Trascinando la camma si sposta tutto insieme.
+
+### Avvisi e spinta
+
+Due avvisi non impediscono la simulazione:
+
+- **Sottotaglio**: il rullo è troppo grande per la curva e il profilo vero non darebbe la legge scritta.
+- **Angolo di pressione** oltre 30° per una punteria o 45° per una leva: la spinta è troppo di lato e il cedente può impuntarsi. Sono limiti di massima.
+
+In entrambi i casi aiuta un raggio base più grande o un tratto più lungo.
+
+Nel calcolo il cedente resta sempre a contatto. Con dei carichi, i Risultati riportano la **spinta** della camma: dove è negativa il cedente si staccherebbe, oppure,
+nei tipi che lo trattengono, lavora il lato opposto (l'altro fianco della gola o l'altro rullo). Il gioco tra i due lati è zero. La molla si può
+rappresentare con una forza costante sul cedente. I profili si esportano in scala 1:1 con il DXF; il bordo esterno di dischi e piastre serve solo al disegno e non viene esportato.
 
 ## Editor: quote e vincoli di un elemento
 
@@ -145,6 +226,7 @@ cinque tempi: attesa, andata, sosta, ritorno, sosta finale. La legge di moto dic
 | Legge | Uso |
 |---|---|
 | Cicloidale | Parte e arriva senza strappi |
+| Polinomiale 3-4-5 | Come la cicloidale, con velocità e accelerazione massime un po' più basse |
 | Armonica | Accelerazione più bassa della cicloidale, ma presente già alla partenza |
 | Trapezia | Un terzo del tempo per accelerare, un terzo a velocità costante, un terzo per frenare |
 | Velocità costante | Parte e si ferma di colpo |
@@ -196,7 +278,7 @@ Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori man
 - Le traiettorie sono sempre in primo piano, sopra elementi, nomi e quote. Si nascondono da **Mostra**.
 - Le frecce sui punti con traiettoria sono le velocità.
 - Il pannello Risultati riporta corsa e punti morti dei corsoi, massimi di velocità e accelerazione, oscillazione delle aste.
-- Il grafico mostra una grandezza alla volta: moto dei punti con traiettoria e delle aste, corsa dei cilindri, angolo di trasmissione, coppie, spinte, potenze, reazioni.
+- Il grafico mostra una grandezza alla volta: moto dei punti con traiettoria e delle aste, corsa dei cilindri, alzata, angolo di pressione e spinta delle camme, angolo di trasmissione, coppie, spinte, potenze, reazioni.
 - L'angolo di trasmissione si calcola per quadrilateri e biella-manovella con un solo motore. Sotto 40° compare un avviso.
 - Se la manovella non può fare un giro completo, il motore inverte ai due fine corsa e un avviso ne riporta gli angoli.
 - Se un cilindro o un motore alternato non può finire la corsa, il meccanismo si ferma dove si blocca e torna indietro. L'avviso dice dopo quanti secondi.
@@ -205,7 +287,7 @@ Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori man
 
 - **Salva** conserva il progetto nel browser, solo su quel dispositivo. **Esporta file .motiontrack** serve per copie e altri computer.
 - **Esporta disegno SVG** è in scala: un millimetro del meccanismo è un millimetro sul foglio.
-- **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, cerniere, guide, traiettorie, quote, nomi e scheletro. Contiene gli assi delle aste, non i contorni; le asole hanno il contorno vero.
+- **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, camme, cerniere, guide, traiettorie, quote, nomi e scheletro. Contiene gli assi delle aste, non i contorni; le asole hanno il contorno vero.
 - **Esporta dati CSV** contiene tutto il ciclo, forze comprese se ci sono carichi, con punto e virgola e virgola decimale, da aprire con Excel.
 
 ## Installare l'app

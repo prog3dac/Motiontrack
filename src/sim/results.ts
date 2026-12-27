@@ -1,6 +1,7 @@
 /** Grandezze ricavate dal ciclo: corse, punti morti, massimi, tabella dei dati. */
-import { corePoints, type MechDoc, guideOf, linkOf, pointOf, slotEnds, slotOf } from "../model/doc";
+import { camMarks, corePoints, isCamBody, type MechDoc, guideOf, linkOf, pointOf, slotEnds, slotOf } from "../model/doc";
 import { slotPath } from "../model/slots";
+import { camSeries } from "./cam";
 import { type Cycle, linkValue, pointValue, type Sample, unwrap } from "./cycle";
 import { mainMotor } from "./drive";
 import type { Forces } from "./forces";
@@ -37,8 +38,8 @@ export function travelOf(doc: MechDoc, c: Cycle, point: string): Travel | null {
   let min = Math.min(...s), max = Math.max(...s);
   const dead: Travel["dead"] = [];
   const vmax = Math.max(...v.map(Math.abs));
-  // con un moto a programma le soste sono scelte, non punti morti
-  if (c.byAngle || c.limits) if (vmax > 1e-9) for (let k = 1; k < s.length; k++) {
+  // con un moto a programma o una camma le soste sono scelte, non punti morti
+  if (!doc.cams.length) if (c.byAngle || c.limits) if (vmax > 1e-9) for (let k = 1; k < s.length; k++) {
     const a = v[k - 1]!, b = v[k]!;
     if (a * b > 0 || a === b) continue;
     const f = a / (a - b), A = c.samples[k - 1]!, B = c.samples[k]!;
@@ -89,19 +90,20 @@ export function csv(doc: MechDoc, c: Cycle, forces: Forces | null = null): strin
   const main = mainMotor(doc);
   const n = (x: number) => { const s = x.toFixed(4); return (Number(s) === 0 ? "0,0000" : s.replace(".", ",")); };
   const q = (s: string) => (/[;"\n]/.test(s) || /^[=+\-@]/.test(s) ? `"${(/^[=+\-@]/.test(s) ? "'" : "") + s.replace(/"/g, '""')}"` : s);
-  const ends = slotEnds(doc), pts = movingPoints(doc).filter((p) => !ends.has(p.id)), links = movingLinks(doc);
+  const ends = slotEnds(doc), marks = camMarks(doc), pts = movingPoints(doc).filter((p) => !ends.has(p.id) && !marks.has(p.id)), links = movingLinks(doc).filter((l) => !isCamBody(doc, l)), cams = doc.cams.map((k) => camSeries(doc, c, k));
   const head = ["t [s]", ...(main ? ["manovella [°]"] : []),
     ...pts.flatMap((p) => ["x [mm]", "y [mm]", "vx [m/s]", "vy [m/s]", "v [m/s]", "a [m/s²]"].map((h) => `${p.name} ${h}`)),
     ...links.flatMap((l) => ["angolo [°]", "ω [rad/s]", "α [rad/s²]"].map((h) => `asta ${l.name} ${h}`)),
     ...doc.cylinders.map((y) => `cilindro ${y.name} lunghezza [mm]`),
+    ...doc.cams.flatMap((k) => [`camma ${k.name} alzata [mm]`, `camma ${k.name} angolo di pressione [°]`]),
     ...(forces?.drivers.map((d) => `${d.name} ${d.type === "motor" ? "coppia [N·m]" : "forza [N]"}`) ?? []),
-    ...(forces?.joints.map((j) => `${pointOf(doc, j.point)!.name} reazione [N]`) ?? [])];
+    ...(forces?.joints.map((j) => `${pointOf(doc, j.point)!.name} reazione [N]`) ?? []), ...(forces ? doc.cams.map((k) => `camma ${k.name} spinta sul cedente [N]`) : [])];
   const angles = links.map((l) => unwrap(c.samples.map((s) => linkValue(doc, c, s, l.id, "angle"))));
   const rows = c.samples.map((s, i) => [s.t, ...(main ? [crankAngle(doc, s.angle)] : []),
     ...pts.flatMap((p) => (["x", "y", "vx", "vy", "v", "a"] as const).map((k) => pointValue(s, c.index.get(p.id)!, k))),
     ...links.flatMap((l, j) => [angles[j]![i]!, linkValue(doc, c, s, l.id, "omega"), linkValue(doc, c, s, l.id, "alpha")]),
-    ...doc.cylinders.map((y) => cylinderLength(c, s, y)),
-    ...(forces?.drivers.map((d) => d.effort[i]!) ?? []), ...(forces?.joints.map((j) => j.force[i]!) ?? [])].map(n).join(";"));
+    ...doc.cylinders.map((y) => cylinderLength(c, s, y)), ...cams.flatMap((k) => [k.lift[i] ?? NaN, k.press[i] ?? NaN]),
+    ...(forces?.drivers.map((d) => d.effort[i]!) ?? []), ...(forces?.joints.map((j) => j.force[i]!) ?? []), ...(forces?.cams.map((k) => k.force[i]!) ?? [])].map(n).join(";"));
   return "\ufeff" + [head.map(q).join(";"), ...rows].join("\r\n") + "\r\n";
 }
 

@@ -12,6 +12,7 @@ Le incognite sono le coordinate dei punti mobili. Ogni elemento scrive le sue eq
 | Corsoio lungo A–B | distanza dalla retta A–B uguale a quella disegnata |
 | Asola diritta | distanza del perno dall'asse dell'asola = 0 |
 | Asola ad arco | distanza del perno dal centro dell'arco = raggio |
+| Camma | distanza del punto di contatto del cedente dalla posizione data dalla legge, lungo la normale = 0 |
 | Motore | direzione dell'asta data dall'angolo iniziale più la rotazione al tempo t |
 | Cilindro | distanza tra gli attacchi = lunghezza disegnata ± corsa · s(t) |
 
@@ -24,6 +25,7 @@ Con x da 0 a 1 durante la corsa, s(x) vale:
 | Costante | x | 1 | non definita agli estremi, contata come 0 |
 | Armonica | (1 − cos πx) / 2 | 1,57 | 4,93 |
 | Cicloidale | x − sin(2πx) / 2π | 2 | 6,28 |
+| Polinomiale 3-4-5 | 10x³ − 15x⁴ + 6x⁵ | 1,88 | 5,77 |
 | Trapezia (1/3) | 2,25x² nel primo terzo, poi lineare, poi simmetrica | 1,5 | 4,5 |
 
 La velocità va moltiplicata per corsa / tempo, l'accelerazione per corsa / tempo². Il ritorno usa la stessa legge.
@@ -52,6 +54,35 @@ singolare e si interpolano le posizioni vicine.
 
 La posizione del perno si misura lungo l'asse, da un centro all'altro. Quando uscirebbe dai due estremi il passo non è accettato e il fine corsa si trova per
 bisezione, come per una manovella che non fa il giro. Il gioco tra perno e asola è zero: la larghezza conta solo per il disegno e per il DXF.
+
+## Camme
+
+La legge dà l'alzata s in funzione dell'angolo di camma φ. Da s si ricava la posizione W(φ) del cedente sul foglio:
+
+- punteria: W = W₀ + s·u, con u direzione della guida, dalla parte che allontana dal centro;
+- leva oscillante: W ruota di s gradi attorno alla sua cerniera, sempre allontanandosi.
+
+In una lineare φ è la corsa della piastra in mm e l'alzata allontana dalla sua guida.
+
+**Rullo.** Togliendo a W il moto della camma si ha la **curva primitiva**, cioè il percorso del centro del rullo visto dalla camma. Il **profilo** è la curva
+parallela, più interna del raggio del rullo. Una gola ha tutte e due le curve.
+
+- Angolo di pressione: tra la normale alla curva e la direzione in cui si muove il rullo. Per una punteria tan α = |s′ − e| / h, con s′ derivata dell'alzata
+  in mm/rad, e disassamento (positivo dal lato in cui la rotazione solleva) e h altezza del rullo sul centro, misurata lungo la guida. Per una lineare tan α = |s′| se la guida è perpendicolare alla piastra.
+- Raggio di curvatura del profilo: quello della curva primitiva meno il raggio del rullo, dov'è convessa vista dal materiale. Se è negativo c'è sottotaglio. Di una gola si controllano i due fianchi.
+
+**A nervatura.** I due rulli sono fissati al cedente nella direzione in cui si muove, a distanza spessore + 2·raggio del rullo. Il fianco esterno è la parallela interna
+al percorso del primo rullo, quello interno la parallela esterna al percorso del secondo. Dove l'angolo di pressione è α lo spessore è circa (spessore + 2r)·cos α − 2r.
+
+**Coniugate.** Il secondo rullo è fissato al cedente dalla parte opposta e la sua camma si ricava con le stesse formule. La distanza tra i rulli, o l'angolo tra i bracci,
+è quella che lo porta sul raggio base 2 quando il primo è all'alzata massima.
+
+Massimi e minimi si cercano ogni mezzo grado, o ogni 1/720 della corsa. Lo spigolo che una legge a velocità costante lascia a fine salita conta come sottotaglio.
+
+Il vincolo agisce lungo la normale, quindi la sua forza è la spinta di contatto.
+Non ci sono attriti, né massa del rullo, e il contatto non si interrompe mai: una spinta negativa segnala il distacco, ma il moto resta quello della legge.
+Nelle camme coniugate e a nervatura, dove la spinta sarebbe negativa, le forze si ricalcolano con il contatto opposto, che ha un altro punto e un'altra normale.
+Sugli spigoli delle leggi a velocità costante l'accelerazione è infinita e non viene contata.
 
 ## Quote di un elemento
 
@@ -117,3 +148,6 @@ Per le forze confrontano la coppia del biella-manovella con il lavoro virtuale, 
 accelerata e la spinta di un cilindro con l'equilibrio dei momenti. Per la ricerca controllano che una curva nota si ritrovi entro il 2% della sua larghezza.
 Per le asole confrontano velocità e accelerazione angolare della leva con le formule del glifo oscillante, e gli angoli di arresto con quelli geometrici.
 Per le quote controllano fori, angoli e tangenze con i valori esatti, il rifiuto delle quote ripetute o incompatibili e che un elemento vincolato resti uguale trascinandone i punti.
+Per ogni tipo di camma, nei due versi, controllano che il profilo tocchi il rullo in tutto il ciclo e che la potenza dell'azionamento sia quella di carichi e inerzia.
+Per le camme a rullo confrontano moto, velocità e accelerazione del cedente con la legge, nei due versi di rotazione; la distanza tra rullo e profilo con il raggio del
+rullo; l'angolo di pressione con la formula; la spinta con l'equilibrio della punteria e la potenza con il lavoro virtuale.

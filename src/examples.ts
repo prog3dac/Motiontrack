@@ -1,5 +1,5 @@
 /** Meccanismi pronti: gli stessi della sezione «Meccanismi» e del menu Esempi. */
-import { addCylinder, addSlot, addGroundGuide, addLink, addPoint, emptyDoc, type MCylinder, newId, putInSlot, setLoad, type MechDoc, type MPoint } from "./model/doc";
+import { addCam, addCamBody, addCylinder, defaultLaw, addSlot, addGroundGuide, addLink, addPoint, emptyDoc, type MCam, type MCylinder, newId, putInSlot, setLoad, type MechDoc, type MPoint } from "./model/doc";
 
 type XY = [number, number];
 const rad = (d: number) => (d * Math.PI) / 180;
@@ -163,6 +163,54 @@ function slottedLever(): MechDoc {
   return m.doc;
 }
 
+/** camma con punteria a rullo: stelo in due guide, premuto da una molla rappresentata da una forza costante */
+function camTappet(): MechDoc {
+  const m = new Mech("Camma con punteria");
+  const o = m.ground([0, 0]), body = addCamBody(m.doc, o.id, 25), q = m.point([0, 50]), t = m.point([0, 120], true);
+  const stem = m.link(q, t);
+  m.slide(q, 90); m.slide(t, 90);
+  m.motor(o, body, 60);
+  addCam(m.doc, body.id, o.id, q.id, 10, defaultLaw(20));
+  stem.mass = 0.3;
+  setLoad(m.doc, t.id, { fy: -60 });
+  return m.doc;
+}
+/** camma con leva oscillante: il braccio lungo muove una slitta attraverso una bielletta */
+function camRocker(): MechDoc {
+  const m = new Mech("Camma con leva oscillante");
+  const o = m.ground([0, 0]), body = addCamBody(m.doc, o.id, 25), d = m.ground([90, 45]), q = m.point([10, 50]), e = m.point([180, 45]), s = m.point([180, 115], true);
+  m.link(d, q, e); m.link(e, s);
+  m.slide(s, 90);
+  m.motor(o, body, 60);
+  const c = addCam(m.doc, body.id, o.id, q.id, 10, [[90, 14], [90, 14], [110, 0], [70, 0]].map(([deg, to]) => ({ deg: deg!, to: to!, profile: "poly5" })));
+  c.phase = 0;
+  setLoad(m.doc, s.id, { fy: 40 });
+  return m.doc;
+}
+
+/** leva mossa nei due versi: la massa in fondo al braccio cambia il lato che lavora */
+function camOnRocker(name: string, cam: Partial<MCam>, roller: number): MechDoc {
+  const m = new Mech(name);
+  const o = m.ground([0, 0]), body = addCamBody(m.doc, o.id, 25), d = m.ground([95, 40]), q = m.point([5, 55]), e = m.point([180, 25], true);
+  m.link(d, q, e);
+  m.motor(o, body, 240);
+  Object.assign(addCam(m.doc, body.id, o.id, q.id, roller, [[100, 14], [60, 14], [120, 0], [80, 0]].map(([deg, to]) => ({ deg: deg!, to: to!, profile: "poly5" }))), cam);
+  setLoad(m.doc, e.id, { mass: 1 });
+  return m.doc;
+}
+/** camma lineare: una piastra tirata da un cilindro solleva la punteria e la riabbassa a metà */
+function camPlate(name: string, cam: Partial<MCam>, fy: number): MechDoc {
+  const m = new Mech(name);
+  const p = m.point([0, 0]), b = m.point([-160, 0]), g = m.ground([290, 0]), q = m.point([0, 40]), t = m.point([0, 120], true), plate = m.link(p, b);
+  m.slide(p); m.slide(b);
+  Object.assign(addCylinder(m.doc, g.id, p.id), { stroke: 160, from: "out" } satisfies Partial<MCylinder>);
+  m.link(q, t);
+  m.slide(q, 90); m.slide(t, 90);
+  Object.assign(addCam(m.doc, plate.id, p.id, q.id, 8, [[80, 20], [20, 20], [45, 9], [15, 9]].map(([deg, to]) => ({ deg: deg!, to: to!, profile: "cycloidal" }))), { linear: true, ...cam });
+  setLoad(m.doc, t.id, { fy });
+  return m.doc;
+}
+
 export interface Example { id: string; name: string; note: string; build: () => MechDoc }
 export const EXAMPLES: Example[] = [
   { id: "biella", name: "Biella-manovella", note: "Rotazione in moto alternativo", build: () => sliderCrank() },
@@ -175,6 +223,14 @@ export const EXAMPLES: Example[] = [
   { id: "scozzese", name: "Quadro scozzese", note: "Moto sinusoidale puro", build: scotchYoke },
   { id: "hoecken", name: "Hoecken", note: "Tratto quasi rettilineo", build: hoecken },
   { id: "jansen", name: "Gamba di Jansen", note: "Meccanismo che cammina, 7 corpi mobili", build: jansen },
+  { id: "camma", name: "Camma con punteria", note: "Salita, sosta, discesa, sosta", build: camTappet },
+  { id: "bilanciere-camma", name: "Camma con leva oscillante", note: "Rullo su una leva che muove una slitta", build: camRocker },
+  { id: "camma-gola", name: "Camma a gola", note: "Il rullo è guidato nei due versi", build: () => camOnRocker("Camma a gola", { type: "groove" }, 8) },
+  { id: "camma-nervatura", name: "Camma a nervatura", note: "Detta a verme: due rulli stringono la nervatura", build: () => camOnRocker("Camma a nervatura", { type: "rib", rib: 10 }, 7) },
+  { id: "camme-coniugate", name: "Camme coniugate", note: "Due camme e due rulli, senza molla", build: () => camOnRocker("Camme coniugate", { type: "twin", base2: 45 }, 8) },
+  { id: "camma-lineare", name: "Camma lineare", note: "Piastra tirata da un cilindro, rullino singolo", build: () => camPlate("Camma lineare", {}, -80) },
+  { id: "camma-lineare-cava", name: "Camma lineare con cava", note: "Il rullino corre in una cava della piastra", build: () => camPlate("Camma lineare con cava", { type: "groove" }, 40) },
+  { id: "camma-lineare-doppia", name: "Camma lineare a doppio rullino", note: "Due rullini stringono una nervatura", build: () => camPlate("Camma lineare a doppio rullino", { type: "rib", rib: 8 }, 40) },
   { id: "sollevatore", name: "Sollevatore", note: "Leva mossa da un cilindro, con carico", build: lift },
   { id: "ginocchiera", name: "Pressa a ginocchiera", note: "La spinta cresce a fine corsa", build: togglePress },
   { id: "sequenza", name: "Cilindri in sequenza", note: "Ciclo A+ B+ B− A−", build: sequence },

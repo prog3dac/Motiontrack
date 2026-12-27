@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EXAMPLES } from "../src/examples";
 import { addCylinder, addLink, addPoint, emptyDoc, type MechDoc, mergeDoc, parseDoc, pointOf, removeItems } from "../src/model/doc";
-import { addLayer, layerIds, layersOf, mechanisms, putInLayer, removeLayer, settleLayers, splitLayer, visibleIds } from "../src/model/layers";
+import { addLayer, layerIds, layersOf, mechanisms, putInLayer, removeLayer, settleLayers, splitLayer, taggedOf, visibleIds } from "../src/model/layers";
 import { computeCycle } from "../src/sim/cycle";
 
 const example = (id: string) => EXAMPLES.find((x) => x.id === id)!.build();
@@ -67,6 +67,15 @@ describe("livelli", () => {
       const d = x.build(), driven = d.motors.length + d.cylinders.length;
       expect(mechanisms(d, [...d.links, ...d.cylinders]).length, x.id).toBeLessThanOrEqual(Math.max(1, driven));
     }
+  });
+
+  it("camme e cedenti seguono il corpo della camma", () => {
+    const d = EXAMPLES.map((x) => x.build()).find((x) => x.cams.length)!, k = d.cams[0]!, y = addLayer(d);
+    expect(taggedOf(d, [k.id]).map((e) => e.id)).toEqual([k.link]);
+    putInLayer(d, [k.id], y.id, true); putInLayer(d, [k.id], d.layers![0]!.id, false);
+    d.layers![0]!.hidden = true;
+    const v = visibleIds(d)!;
+    for (const id of [k.id, k.link, k.point, k.pivot]) expect(v.has(id)).toBe(true);
   });
 
   it("eliminare un livello non elimina elementi e vale anche per le varianti", () => {

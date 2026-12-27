@@ -1,5 +1,5 @@
 /** Collegamenti tra gli elementi: quali sono e come si tolgono senza eliminare niente e senza cambiare misure. */
-import { addPoint, cylinderOf, freePoints, guideOf, linkOf, mapSketch, type MechDoc, pointOf, prune, slotEnds, slotOf, usedPoints } from "./doc";
+import { addPoint, corePoints, cylinderOf, freePoints, guideOf, isCamBody, linkOf, mapSketch, type MechDoc, pointOf, prune, slotEnds, slotOf, usedPoints } from "./doc";
 
 export type Joint =
   /** l'elemento è legato nel punto `at` agli altri elementi `others`, oppure al telaio o a una guida */
@@ -9,9 +9,9 @@ export type Joint =
   /** motore sulla cerniera `at` che muove l'asta `link` */
   | { type: "motor"; motor: string; link: string; at: string };
 
-/** aste e cilindri che hanno quel punto */
+/** aste e cilindri che hanno quel punto. Il corpo che serve solo a una camma non conta: senza il suo centro non esiste */
 export const elementsAt = (d: MechDoc, point: string): string[] =>
-  [...d.links.filter((l) => l.points.includes(point)), ...d.cylinders.filter((c) => c.a === point || c.b === point)].map((e) => e.id);
+  [...d.links.filter((l) => l.points.includes(point) && !isCamBody(d, l)), ...d.cylinders.filter((c) => c.a === point || c.b === point)].map((e) => e.id);
 const held = (d: MechDoc, point: string) => pointOf(d, point)?.kind === "ground" || !!guideOf(d, point);
 
 /** collegamenti di un'asta, di un cilindro, di un'asola o di un punto */
@@ -41,6 +41,9 @@ export function splitPoint(d: MechDoc, at: string, element: string): string {
   const p = pointOf(d, at)!, q = addPoint(d, p.x, p.y).id, r = (id: string) => (id === at ? q : id);
   const l = linkOf(d, element), c = cylinderOf(d, element);
   if (l) {
+    // la camma continua a muovere la sua leva
+    const arm = (x: typeof l) => corePoints(d, x).some((k) => k !== at && pointOf(d, k)!.kind === "ground");
+    for (const k of d.cams) if (k.point === at && !guideOf(d, at) && d.links.find((x) => x.id !== k.link && x.points.includes(at) && arm(x)) === l) k.point = q;
     l.points = l.points.map(r);
     if (l.sketch) l.sketch = mapSketch(l.sketch, r);
     for (const s of d.slots) if (s.link === element && s.c) s.c = r(s.c);

@@ -5,7 +5,7 @@ import { crankAngle } from "../sim/results";
 import { type Cycle, type LinkQuantity, linkValue, type PointQuantity, pointValue, unwrap } from "../sim/cycle";
 import { fmt } from "./render";
 
-export type Quantity = PointQuantity | LinkQuantity | "stroke" | "mu" | "torque" | "thrust" | "power" | "reaction";
+export type Quantity = PointQuantity | LinkQuantity | "stroke" | "lift" | "press" | "contact" | "mu" | "torque" | "thrust" | "power" | "reaction";
 export const QUANTITIES: { id: Quantity; of: "point" | "link" | "other"; name: string; unit: string; dec: number }[] = [
   { id: "x", of: "point", name: "Posizione X", unit: "mm", dec: 1 },
   { id: "y", of: "point", name: "Posizione Y", unit: "mm", dec: 1 },
@@ -17,9 +17,12 @@ export const QUANTITIES: { id: Quantity; of: "point" | "link" | "other"; name: s
   { id: "omega", of: "link", name: "Velocità angolare", unit: "rad/s", dec: 2 },
   { id: "alpha", of: "link", name: "Accelerazione angolare", unit: "rad/s²", dec: 1 },
   { id: "stroke", of: "other", name: "Corsa cilindri", unit: "mm", dec: 1 },
+  { id: "lift", of: "other", name: "Alzata camme", unit: "mm", dec: 2 },
+  { id: "press", of: "other", name: "Angolo di pressione camme", unit: "°", dec: 1 },
   { id: "mu", of: "other", name: "Angolo di trasmissione", unit: "°", dec: 1 },
   { id: "torque", of: "other", name: "Coppia motori", unit: "N·m", dec: 3 },
   { id: "thrust", of: "other", name: "Spinta cilindri", unit: "N", dec: 1 },
+  { id: "contact", of: "other", name: "Spinta delle camme sul cedente", unit: "N", dec: 1 },
   { id: "power", of: "other", name: "Potenza", unit: "W", dec: 2 },
   { id: "reaction", of: "other", name: "Reazioni nelle cerniere", unit: "N", dec: 1 },
 ];
@@ -78,7 +81,7 @@ export class Graph {
       return;
     }
     const W = svg.clientWidth || 800, H = svg.clientHeight || 190, x0 = 56, x1 = W - 16, y0 = 12, y1 = H - 24;
-    const [lo, hi] = range(this.series.flatMap((s) => [...s.values, ...(s.ref ?? [])]), (!!c.limits || c.stop !== null) && !["x", "y", "angle", "stroke", "mu"].includes(q));
+    const [lo, hi] = range(this.series.flatMap((s) => [...s.values, ...(s.ref ?? [])]), (!!c.limits || c.stop !== null) && !["x", "y", "angle", "stroke", "lift", "press", "mu"].includes(q));
     const pad = (hi - lo) * 0.05, a = lo - pad, b = hi + pad;
     const X = (f: number) => x0 + f * (x1 - x0), Y = (v: number) => y1 - ((v - a) / (b - a)) * (y1 - y0);
     let s = "";

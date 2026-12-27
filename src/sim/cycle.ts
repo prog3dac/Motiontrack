@@ -3,6 +3,7 @@
  * Se il meccanismo arriva a fine corsa il motore inverte, e il ciclo va avanti e indietro.
  */
 import { cylinderOf, linkOf, type MechDoc, type MPoint, pointOf } from "../model/doc";
+import { camDir, camPath } from "./cam";
 import { mainMotor, programTime } from "./drive";
 import { basePair, buildSystem, localOf, type Override, solveMotion, solvePosition, type System, tangent } from "./system";
 
@@ -41,10 +42,11 @@ const pose = (s: System, q: Float64Array, t: number): Pose => ({ t, q, ...solveM
 
 /** passo da `from` a t: previsione, correzione con Newton e controllo che la configurazione non sia cambiata */
 function step(s: System, from: Pose, t: number, history: Pose[], depth = 0): Pose | null {
-  const accept = (guess: Float64Array): Pose | null => {
+  const accept = (guess: Float64Array, loose = false): Pose | null => {
     const q = solvePosition(s, guess, t);
     // un perno non può uscire dalla sua asola: per il meccanismo è un fine corsa
     if (q && s.stops.some((x) => x.margin(q) < -1e-6 * s.size)) return null;
+    if (q && loose && maxDiff(q, from.q) < 1e-3 * s.size) return pose(s, q, t);
     return q && maxDiff(q, guess) <= 0.25 * maxDiff(guess, from.q) + 1e-6 * s.size ? pose(s, q, t) : null;
   };
   if (history.length >= 3) {
@@ -56,7 +58,8 @@ function step(s: System, from: Pose, t: number, history: Pose[], depth = 0): Pos
   // la tangente segue anche le partenze e gli arresti degli azionamenti
   const p = accept(tangent(s, from.q, t));
   if (p) return p;
-  if (depth >= 8) return null;
+  // sullo spigolo di una camma la previsione sbaglia sempre: basta che il passo sia minuscolo
+  if (depth >= 8) return s.kinks ? accept(from.q, true) : null;
   const mid = step(s, from, (from.t + t) / 2, [], depth + 1);
   return mid && step(s, mid, t, [], depth + 1);
 }
@@ -229,11 +232,37 @@ export function withMeasure(doc: MechDoc, change: Override): Float64Array | null
   }));
 }
 
+/** senza azionamenti, ma con le camme che conservano il verso dato dal loro motore */
+const undriven = (doc: MechDoc): MechDoc => ({ ...doc, motors: [], cylinders: [], cams: doc.cams.map((c) => ({ ...c, cw: camDir(doc, c) < 0 })) });
+
+/** porta la camma `cam` al raggio base `base` spostando il cedente, con motori e altre camme fermi */
+export function withBase(doc: MechDoc, cam: string, base: number): Float64Array | null {
+  const c = doc.cams.find((x) => x.id === cam)!, path = camPath(doc, c, base);
+  if (!path) return null;
+  // restano i cilindri che tengono ferma una camma lineare
+  const plates = new Set(doc.cams.filter((x) => x.linear).flatMap((x) => doc.links.find((l) => l.id === x.link)!.points));
+  const s = buildSystem({ ...doc, cylinders: doc.cylinders.filter((y) => plates.has(y.a) || plates.has(y.b)), cams: doc.cams.filter((x) => x.id !== cam) }), p = s.index.get(c.point)! * 2;
+  return morph(s.q0, (f) => {
+    const [x, y, tx, ty] = path(f);
+    return { t: 0, s: { ...s, rows: [...s.rows, { owner: null, phi: (q) => (q[p]! - x) * tx + (q[p + 1]! - y) * ty, jac: (_q, _t, add) => { add(p, tx); add(p + 1, ty); } }] } };
+  });
+}
+function withDistance(s: System, from: string, to: string, value: number): Float64Array | null {
+  const a = s.index.get(from)! * 2, b = s.index.get(to)! * 2, L0 = Math.hypot(s.q0[b]! - s.q0[a]!, s.q0[b + 1]! - s.q0[a + 1]!);
+  return morph(s.q0, (f) => {
+    const L = L0 + (value - L0) * f;
+    return { t: 0, s: { ...s, rows: [...s.rows, { owner: null, phi: (q) => Math.hypot(q[b]! - q[a]!, q[b + 1]! - q[a + 1]!) - L,
+      jac: (q, _t, add) => { const dx = q[b]! - q[a]!, dy = q[b + 1]! - q[a + 1]!, d = Math.hypot(dx, dy) || 1; add(b, dx / d); add(b + 1, dy / d); add(a, -dx / d); add(a + 1, -dy / d); } }] } };
+  });
+}
+
 /** gira di `deg` gradi il corpo `link` attorno alla cerniera a telaio `pivot`, trascinando il resto */
 export function withRotation(doc: MechDoc, link: string, pivot: string, deg: number): Float64Array | null {
   // un motore provvisorio che in un secondo fa la rotazione chiesta
-  const s = buildSystem({ ...doc, cylinders: [], motors: [{ id: "tmp", pivot, link, rpm: deg / 6 }] });
-  return morph(s.q0, (f) => ({ s, t: f }));
+  // il motore gira nel verso in cui le camme di quel corpo leggono la legge; per andare al contrario torna indietro il tempo
+  const cam = doc.cams.find((c) => c.link === link), dir = cam ? camDir(doc, cam) : 1;
+  const s = buildSystem({ ...undriven(doc), motors: [{ id: "tmp", pivot, link, rpm: (dir * Math.abs(deg)) / 6 }] });
+  return morph(s.q0, (f) => ({ s, t: f * dir * Math.sign(deg) }));
 }
 
 /**
@@ -241,15 +270,8 @@ export function withRotation(doc: MechDoc, link: string, pivot: string, deg: num
  * corpo (gradi), oppure la distanza tra due punti (mm). Null se il meccanismo non ci arriva.
  */
 export function withPose(doc: MechDoc, m: { type: "angle"; a: string; b: string } | { type: "distance"; a: string; b: string }, value: number): Float64Array | null {
-  const s = buildSystem({ ...doc, motors: [], cylinders: [] }), at = (id: string) => s.index.get(id)! * 2;
-  if (m.type === "distance") {
-    const a = at(m.a), b = at(m.b), L0 = Math.hypot(s.q0[b]! - s.q0[a]!, s.q0[b + 1]! - s.q0[a + 1]!);
-    return morph(s.q0, (f) => {
-      const L = L0 + (value - L0) * f;
-      return { t: 0, s: { ...s, rows: [...s.rows, { owner: null, phi: (q) => Math.hypot(q[b]! - q[a]!, q[b + 1]! - q[a + 1]!) - L,
-        jac: (q, _t, add) => { const dx = q[b]! - q[a]!, dy = q[b + 1]! - q[a + 1]!, d = Math.hypot(dx, dy) || 1; add(b, dx / d); add(b + 1, dy / d); add(a, -dx / d); add(a + 1, -dy / d); } }] } };
-    });
-  }
+  const s = buildSystem(undriven(doc)), at = (id: string) => s.index.get(id)! * 2;
+  if (m.type === "distance") return withDistance(s, m.a, m.b, value);
   const [a, b] = basePair(doc, m.a).map(at) as [number, number], [c, d] = basePair(doc, m.b).map(at) as [number, number];
   const now = between(s.q0, a, b, c, d);
   let turn = (value - now) % 360;

@@ -7,6 +7,7 @@
  */
 import { corePoints, type MechDoc, linkOf, slotOf, usedPoints } from "../model/doc";
 import { slotPath } from "../model/slots";
+import { type CamContact, camMotion } from "./cam";
 import { cylinderDrive, motorDrive } from "./drive";
 
 type Vec = Float64Array;
@@ -15,6 +16,13 @@ type Vec = Float64Array;
 export interface Row {
   /** corpo o cilindro che esercita la forza del vincolo; null per le guide a telaio */
   owner: string | null;
+  /** riga del contatto di una camma */
+  cam?: string;
+  /** contatto opposto, per le camme che ne hanno due: prende il posto di `jac` quando la spinta cambia lato */
+  mate?: Row["jac"];
+  /** corpo del cedente a cui va la spinta del contatto opposto; `side` riconosce le coordinate della camma */
+  body?: string;
+  side?(coord: number): boolean;
   phi(q: Vec, t: number): number;
   jac(q: Vec, t: number, add: (coord: number, v: number) => void): void;
   /** −∂Φ/∂t: termine noto delle velocità (0 se il vincolo non dipende dal tempo) */
@@ -40,6 +48,8 @@ export interface System {
   drivers: { id: string; type: "motor" | "cylinder"; arm(q: Vec): number }[];
   /** perni nelle asole: quanto manca all'estremo più vicino, mm (negativo se è uscito) */
   stops: { point: string; slot: string; margin(q: Vec): number }[];
+  /** una camma ha tratti a velocità costante: agli estremi la velocità del cedente cambia di colpo */
+  kinks: boolean;
 }
 
 /** base del riferimento di un corpo: i suoi primi due punti, oppure i due più lontani se i primi sono troppo vicini */
@@ -175,6 +185,51 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
     }
   }
 
+  // --- camme: il punto di contatto del cedente segue la legge, misurato lungo la normale ---
+  let kinks = false;
+  for (const c of doc.cams) {
+    const m = camMotion(doc, c);
+    if (!m) continue; // la segnala la validazione
+    const o = at(c.pivot), p = at(c.point), w = at(m.mark), b = m.body ? at(m.body.point) : p, { dir, phase, along } = m;
+    const ox = q0[o]!, oy = q0[o + 1]!, ux = q0[w]! - ox, uy = q0[w + 1]! - oy, U2 = ux * ux + uy * uy;
+    size = Math.max(size, m.pitch);
+    kinks ||= c.law.some((s) => s.profile === "const");
+    /** quanto è avanzata la camma, e il contatto corrispondente */
+    const place = (q: Vec, k: CamContact) => {
+      const dx = q[w]! - q[o]!, dy = q[w + 1]! - q[o + 1]!, turn = m.linear ? (q[o]! - ox) * along.x + (q[o + 1]! - oy) * along.y : dir * Math.atan2(ux * dy - uy * dx, ux * dx + uy * dy);
+      return { dx, dy, L2: dx * dx + dy * dy, turn, k: k.at(phase + turn) };
+    };
+    // il punto di contatto K è fissato al corpo del cedente (al, be); passando dalla normale la forza del vincolo è quella di contatto
+    const push = (k: CamContact): Row["jac"] => (q, _t, add) => {
+      const { dx, dy, L2, turn, k: c1 } = place(q, k), { nx, ny, al, be } = c1, gx = al * nx + be * ny, gy = al * ny - be * nx;
+      add(p, nx - gx); add(p + 1, ny - gy); add(b, gx); add(b + 1, gy);
+      if (m.linear) {
+        // la reazione sulla camma agisce nello stesso punto, riportata ai suoi due punti guidati
+        const kx = c1.x - turn * along.x, ky = c1.y - turn * along.y, a2 = (kx * ux + ky * uy) / U2, b2 = (ky * ux - kx * uy) / U2, hx = a2 * nx + b2 * ny, hy = a2 * ny - b2 * nx;
+        add(o, hx - nx); add(o + 1, hy - ny); add(w, -hx); add(w + 1, -hy);
+      } else {
+        const g = (-dir * (nx * c1.dx + ny * c1.dy)) / L2;
+        add(o, -nx + g * dy); add(o + 1, -ny - g * dx); add(w, -g * dy); add(w + 1, g * dx);
+      }
+    };
+    const cam = new Set([o, o + 1, w, w + 1]);
+    rows.push({
+      owner: c.link, cam: c.id,
+      ...(m.mate ? { mate: push(m.mate) } : {}), ...(m.body && m.mate ? { body: m.body.link, side: (i: number) => cam.has(i) } : {}),
+      phi: (q) => {
+        const { k, turn } = place(q, m), rx = q[b]! - q[p]!, ry = q[b + 1]! - q[p + 1]!;
+        // origine del profilo: il centro della camma, o il punto da cui una lineare è partita
+        const cx = q[o]! - (m.linear ? turn * along.x : 0), cy = q[o + 1]! - (m.linear ? turn * along.y : 0);
+        return (q[p]! + k.al * rx - k.be * ry - cx - k.x) * k.nx + (q[p + 1]! + k.al * ry + k.be * rx - cy - k.y) * k.ny;
+      },
+      jac: push(m),
+      gamma: (q, v) => {
+        const { dx, dy, L2, k } = place(q, m), om = m.linear ? v[o]! * along.x + v[o + 1]! * along.y : (dx * (v[w + 1]! - v[o + 1]!) - dy * (v[w]! - v[o]!)) / L2;
+        return om * om * (k.nx * k.ddx + k.ny * k.ddy);
+      },
+    });
+  }
+
   // --- azionamenti: gli unici vincoli che dipendono dal tempo ---
   const drivers: System["drivers"] = [];
   for (const m of doc.motors) {
@@ -224,7 +279,7 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
       },
     });
   }
-  return { q0, col, n, rows, motorRows: drivers.length, size, index, drivers, stops };
+  return { q0, col, n, rows, motorRows: drivers.length, size, index, drivers, stops, kinks };
 }
 
 /** jacobiano denso, una riga per vincolo */
