@@ -23,6 +23,8 @@ export interface Row {
   /** corpo del cedente a cui va la spinta che non passa dal centro di un rullo; `side` riconosce le coordinate della camma */
   body?: string;
   side?(coord: number): boolean;
+  /** il primo contatto è il perno di un rullo */
+  pin?: boolean;
   phi(q: Vec, t: number): number;
   jac(q: Vec, t: number, add: (coord: number, v: number) => void): void;
   /** −∂Φ/∂t: termine noto delle velocità (0 se il vincolo non dipende dal tempo) */
@@ -215,7 +217,7 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
     const cam = new Set([o, o + 1, w, w + 1]);
     rows.push({
       owner: c.link, cam: c.id,
-      ...(m.mate ? { mate: push(m.mate) } : {}), ...(m.body && (m.mate || isFlat(c)) ? { body: m.body.link, side: (i: number) => cam.has(i) } : {}),
+      ...(m.mate ? { mate: push(m.mate) } : {}), ...(m.body && (m.mate || isFlat(c)) ? { body: m.body.link, side: (i: number) => cam.has(i), pin: !isFlat(c) } : {}),
       phi: (q) => {
         const { k, turn } = place(q, m), rx = q[b]! - q[p]!, ry = q[b + 1]! - q[p + 1]!;
         // origine del profilo: il centro della camma, o il punto da cui una lineare è partita

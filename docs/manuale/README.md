@@ -24,7 +24,7 @@ La sezione **Disegna** contiene gli elementi:
 | Asta | A | Si trascina da un punto all'altro, oppure due clic. Se parte da un'asta, vi aggiunge un punto |
 | Asola | S | Si trascina dentro un'asta, da un estremo all'altro |
 | Cilindro | C | Si trascina dall'attacco della camicia a quello dello stelo |
-| Camma | E | Si trascina dal centro di rotazione al centro del rullo |
+| Camma | E | Si trascina dal centro di rotazione al cedente; il tipo si sceglie nella palette |
 | Cerniera a telaio | T | Fissa o libera un punto |
 | Corsoio su guida | G | Il punto scorre nell'asola o lungo l'asta che ha sotto, altrimenti su una guida fissa |
 | Motore | M | Fa girare un'asta attorno a una cerniera a telaio |
@@ -33,7 +33,10 @@ La sezione **Disegna** contiene gli elementi:
 - Un **corpo** con più di due punti si ottiene selezionando aste e punti e premendo Unisci (U). Se l'asta è semplice, basta aggiungerle un punto e poi spostarlo.
 - Spostare un punto cambia le lunghezze delle aste collegate.
 - I punti si agganciano alla griglia. Alt sospende l'aggancio.
-- Canc elimina la selezione. Da un punto con una cerniera a telaio o una guida toglie prima il vincolo (con la cerniera anche il motore) e le aste restano; premuto di nuovo elimina il punto. Un'asta che rimane con un solo punto sparisce. Togliendo la cerniera al centro di una camma sparisce anche la camma.
+- Canc elimina la selezione. Da un punto toglie un passo alla volta: prima la cerniera a telaio (con il motore) o la guida, poi separa le aste unite in quel punto, infine elimina il punto. Un'asta che rimane con un solo punto sparisce. Togliendo la cerniera al centro di una camma sparisce anche la camma.
+- **Collegamenti**: il pannello dell'elemento scelto elenca a che cosa è legato, punto per punto: altre aste, telaio, guide, asole. Passa su una riga per vederlo sul foglio.
+  **Scollega** stacca solo quell'elemento: riceve un punto suo nella stessa posizione, mentre cerniera a telaio, guida, carichi e traiettoria restano al punto di prima se lì ci sono altri elementi.
+  Le misure non cambiano, quindi funziona anche con gli elementi bloccati. Per ricollegare, trascina il punto sopra l'altro.
 - Rotella: zoom. Spazio e trascinamento, o tasto centrale: sposta la vista. Due dita su tablet.
 
 ## Scheletro di riferimento
@@ -78,37 +81,70 @@ margine rimasto ai due estremi. Per togliere il perno dall'asola, cambia il suo 
 
 ## Camme
 
-Con lo strumento **Camma** (E) trascina dal centro di rotazione al centro del rullo. Il centro è una cerniera a telaio, o un punto vuoto che lo diventa.
+Con lo strumento **Camma** (E) trascina dal centro di rotazione al **cedente**, cioè al pezzo mosso dalla camma. Il centro è una cerniera a telaio, o un punto
+vuoto che lo diventa.
 
-- Se finisci **nel vuoto** nasce una punteria: il rullo, lo stelo e le sue guide.
-- Se finisci su un **corsoio** a guida fissa, o su un'**asta incernierata a telaio**, il rullo si mette lì. Nel secondo caso il cedente è un bilanciere.
+- Se finisci **nel vuoto** nasce una punteria con lo stelo e le sue guide.
+- Se finisci su un **corsoio** a guida fissa, o su un'**asta incernierata a telaio**, la camma muove quello. Nel secondo caso il cedente è un bilanciere.
 - Se nel centro c'è già un'asta, la camma si cala su quella: più camme sullo stesso centro girano insieme.
+
+### Tipi
+
+Con lo strumento attivo il tipo si sceglie nella palette; dopo si cambia dal pannello della camma.
+
+| Tipo | Come lavora | Trattiene il cedente |
+|---|---|---|
+| Rullo | Rullo sul profilo esterno. Con raggio 0 è una punta | No |
+| Piattello | Faccia piana, perpendicolare alla guida. Con un bilanciere la faccia è l'asta stessa | No |
+| Rullo in gola | Il rullo corre in una gola scavata nel disco | Sì |
+| Interna | Il rullo sta dentro un anello e l'alzata lo spinge verso il centro | No |
+| Coniugate | Due camme sullo stesso albero, due rulli sullo stesso cedente. Il secondo profilo si ricava dal primo | Sì |
+| A quadro | La camma sta tra due facce parallele. Solo su guida | Sì |
+| Lineare | Una piastra che trasla su una guida, con rullo sul profilo o in gola | Con la gola |
+
+Dove la camma non trattiene il cedente serve una molla, un peso o un'altra forza che lo tenga a contatto.
+
+Per una **lineare** parti da un corsoio su guida fissa, oppure dal vuoto: in quel caso nascono la piastra, le sue guide e il cilindro che la tira. La piastra può
+essere mossa anche da una biella. Deve avere due punti su guide parallele, altrimenti potrebbe girare.
+
+Le camme cilindriche e frontali non stanno in un piano e non si possono disegnare. Una cilindrica si può studiare sviluppata, come lineare con rullo in gola.
+
+### Misure
 
 Un clic sulla camma apre il suo pannello:
 
 | Misura | Significato |
 |---|---|
-| Raggio base | Raggio più piccolo del profilo, con il rullo ad alzata zero |
+| Raggio base | Distanza del profilo dal centro ad alzata zero. In una camma interna è il raggio più grande. Per una lineare è l'altezza sulla guida della piastra |
+| Raggio base 2 | Quello della seconda camma coniugata. Da qui si ricava la distanza tra i rulli, o l'angolo tra i bracci |
 | Raggio rullo | 0 per una punta |
-| Parte da | Punto della legge in cui si trova la camma nella posizione disegnata. Cambiarlo gira la camma |
-| Disassamento | Distanza della guida dal centro. Si cambia spostando il rullo di lato |
+| Parte da | Punto della legge in cui si trova la camma nella posizione disegnata. Cambiarlo gira la camma; in una lineare sposta il profilo sulla piastra |
+| Avanza verso | Per una lineare, il verso di moto della piastra in cui si legge la legge |
+| Disassamento | Distanza della guida dal centro. Si cambia spostando il cedente di lato |
+| Contatto | Per una faccia piana, il tratto che la camma tocca in un giro: il piattello deve coprirlo tutto |
 
 La **legge di alzata** è divisa in tratti che fanno 360° in tutto. Per ognuno si scrivono i gradi, l'alzata a fine tratto (mm per una punteria, gradi per un
 bilanciere) e la legge di moto. Un tratto che lascia uguale l'alzata è una sosta. Allungando un tratto si accorcia il successivo.
 I tratti si leggono nel verso del motore: se lo inverti, il profilo si specchia e la legge resta quella scritta.
 
-Cambiando raggio base, rullo o legge le aste restano uguali e si sposta il rullo. Trascinando il rullo sul foglio cambia invece il raggio base.
-Trascinando la camma si sposta tutto insieme.
+- In una camma **a quadro** si scrivono solo i primi 180°, da zero all'alzata: gli altri ripetono gli stessi tratti al contrario. Solo così le due facce restano sempre a contatto.
+- In una **lineare** i tratti sono in mm di corsa della piastra e la loro somma è libera. L'alzata parte da zero e, finiti i tratti, resta all'ultimo valore.
+
+Cambiando raggio base, rullo o legge le aste restano uguali e si sposta il cedente. Trascinando il cedente sul foglio cambia invece il raggio base.
+Cambiando tipo il cedente resta dov'è. Trascinando la camma si sposta tutto insieme.
+
+### Avvisi e spinta
 
 Due avvisi non impediscono la simulazione:
 
-- **Sottotaglio**: il rullo è troppo grande per la curva e il profilo vero non darebbe la legge scritta.
-- **Angolo di pressione** oltre 30° per una punteria o 45° per un bilanciere: la spinta è troppo di lato e il cedente può impuntarsi. Sono limiti di massima.
+- **Sottotaglio**: il rullo è troppo grande per la curva, o la salita troppo rapida per il piattello, e il profilo vero non darebbe la legge scritta.
+- **Angolo di pressione** oltre 30° per una punteria o 45° per un bilanciere: la spinta è troppo di lato e il cedente può impuntarsi. Sono limiti di massima. Con una faccia piana l'angolo è sempre zero.
 
 In entrambi i casi aiuta un raggio base più grande o un tratto più lungo.
 
-Il rullo resta sempre a contatto, come se la camma lo guidasse nei due versi. Con dei carichi, i Risultati riportano la **spinta** sul rullo: dove è negativa il
-rullo si staccherebbe. La molla si può rappresentare con una forza costante sul cedente. Il profilo si esporta in scala 1:1 con il DXF.
+Nel calcolo il cedente resta sempre a contatto. Con dei carichi, i Risultati riportano la **spinta** della camma: dove è negativa il cedente si staccherebbe, oppure,
+nei tipi che lo trattengono, lavora il lato opposto (l'altro fianco della gola, l'altro rullo o l'altra faccia). Il gioco tra i due lati è zero. La molla si può
+rappresentare con una forza costante sul cedente. I profili si esportano in scala 1:1 con il DXF; il bordo esterno di anelli, gole e piastre serve solo al disegno e non viene esportato.
 
 ## Quotare e bloccare un elemento
 

@@ -22,7 +22,7 @@ export const QUANTITIES: { id: Quantity; of: "point" | "link" | "other"; name: s
   { id: "mu", of: "other", name: "Angolo di trasmissione", unit: "°", dec: 1 },
   { id: "torque", of: "other", name: "Coppia motori", unit: "N·m", dec: 3 },
   { id: "thrust", of: "other", name: "Spinta cilindri", unit: "N", dec: 1 },
-  { id: "contact", of: "other", name: "Spinta delle camme sul rullo", unit: "N", dec: 1 },
+  { id: "contact", of: "other", name: "Spinta delle camme sul cedente", unit: "N", dec: 1 },
   { id: "power", of: "other", name: "Potenza", unit: "W", dec: 2 },
   { id: "reaction", of: "other", name: "Reazioni nelle cerniere", unit: "N", dec: 1 },
 ];

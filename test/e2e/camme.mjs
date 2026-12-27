@@ -67,7 +67,7 @@ assert.match(await status(), /1 GDL/);
 
 // --- simulazione ---
 await page.click("#btn-sim");
-assert.match(await props(), /Camma K1Corsa del rullo15,00 mm/);
+assert.match(await props(), /Camma K1Corsa del cedente15,00 mm/);
 for (const q of ["lift", "press"]) { await page.selectOption("#graph-q", q); assert.equal(await page.locator(".g-line").count(), 1, q); }
 await page.selectOption("#graph-q", "contact");
 assert.match(await page.textContent("#graph-legend"), /Aggiungi in Disegno un carico/);
@@ -111,6 +111,53 @@ await shot("camma-sottotaglio");
 await page.click("text=Elimina camma");
 d = await draft();
 assert.deepEqual([d.cams.length, d.motors.length, d.links.length], [0, 0, 1]);
+
+// --- gli altri tipi, dallo strumento e dal pannello ---
+const TYPES = ["roller", "flat", "groove", "ring", "twin", "yoke"];
+const kind = async (v) => { await page.keyboard.press("e"); await page.getByLabel("Tipo di camma nuova").selectOption(v); };
+const base = (label = "Raggio base") => page.getByLabel(label, { exact: true }).inputValue();
+for (const type of [...TYPES, "linear"]) {
+  await menu("new");
+  await kind(type);
+  await drag(await at(400, 500), await at(400, 380));
+  assert.match(await status(), /1 GDL/, type);
+  d = await draft();
+  assert.equal(d.cams[0].type, type === "linear" ? "roller" : type);
+  assert.equal(!!d.cams[0].linear, type === "linear");
+  assert.equal(await page.locator("#issues .error").count(), 0, type);
+  await shot(`tipo-${type}`);
+  await page.click("#btn-sim"); assert.match(await props(), /Corsa del cedente/); await page.click("#btn-draw");
+  assert.ok((await saved(() => menu("export-dxf"))).includes("\nCAMME\n"));
+  // specchiare e ruotare non cambia il profilo né il moto
+  await page.keyboard.press("Escape");
+  for (const key of ["h", "r"]) { await page.keyboard.press(key); assert.match(await status(), /1 GDL/, `${type} ${key}`); assert.equal(await page.locator("#issues .error").count(), 0); }
+}
+// la lineare: corsa dei tratti libera, altezza base, punto di partenza e verso
+await menu("new"); await kind("linear"); await drag(await at(400, 500), await at(400, 380));
+assert.match(await props(), /Altezza base.*Avanza verso/);
+await set("Altezza base", 50); assert.equal(await base("Altezza base"), "50");
+await set("Corsa del tratto 1", 70); assert.equal((await draft()).cams[0].law[0].deg, 70);
+await set("Punto di partenza della camma", 75); assert.equal(await base("Altezza base"), "50");
+await page.getByLabel("Avanza verso").selectOption({ label: "Sinistra" }); assert.equal((await draft()).cams[0].cw, true);
+// il tipo si cambia anche dopo; a quadro si scrive mezza legge
+await menu("new"); await kind("roller"); await drag(await at(400, 500), await at(400, 380));
+for (const type of [...TYPES.slice(1), "roller"]) { await page.getByLabel("Tipo", { exact: true }).selectOption(type); assert.equal((await draft()).cams[0].type, type); await set("Raggio base", 60); assert.equal(await base(), "60", type); }
+await set("Gradi del tratto 1", 90);
+await page.getByLabel("Tipo", { exact: true }).selectOption("yoke");
+assert.equal(await page.getByLabel(/^Gradi del tratto/).count(), 2);
+await set("Gradi del tratto 1", 100); await set("Alzata a fine tratto 1", 25);
+assert.deepEqual((await draft()).cams[0].law.map((s) => [s.deg, s.to]), [[100, 25], [80, 25], [100, 0], [80, 0]]);
+await page.click("text=Aggiungi tratto"); assert.equal((await draft()).cams[0].law.length, 6);
+assert.equal(await page.locator("#issues .error").count(), 0);
+// il punto centrale elenca la camma tra i collegamenti
+await page.selectOption("#examples", "camma-gola");
+const pin = await page.locator(".m-pin").first().boundingBox(); await page.mouse.click(pin.x + pin.width / 2, pin.y + pin.height / 2);
+assert.match(await props(), /Camma K1/);
+await page.getByLabel("Apri: camma K1").click(); assert.match(await props(), /La gola guida il rullo/);
+for (const id of ["camma-piattello", "camma-gola", "camma-interna", "camme-coniugate", "camma-quadro", "camma-lineare"]) {
+  await page.selectOption("#examples", id); assert.match(await status(), /1 GDL/);
+  await page.click("#btn-sim"); await page.selectOption("#graph-q", "contact"); await page.waitForTimeout(200); await shot(id); await page.click("#btn-draw");
+}
 assert.deepEqual(errors, []);
 await browser.close();
 console.log("camme: ok");

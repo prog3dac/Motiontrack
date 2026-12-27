@@ -160,6 +160,7 @@ describe("contatti che trattengono", () => {
     cy.samples.forEach((s, n) => {
       const c = f[n]! < 0 ? m.mate! : m, p = c.at(camAngle(d, d.cams[0]!, m, posOf(cy, s))), i = cy.index.get(d.loads[0]!.point)! * 2;
       // lungo la guida: spinta · normale = peso, carico e inerzia
+      expect(F.joints.find((j) => j.point === d.cams[0]!.point)!.force[n]!).toBeGreaterThan(f[n]! - 1e-6);
       expect(Math.abs(f[n]!) * p.ny).toBeCloseTo(50 + 2 * 9.80665 + (2 * s.a[i + 1]!) / 1000, 4);
     });
   });

@@ -2,13 +2,22 @@
 
 ## 0.6.0 (27 dicembre 2026)
 
-- Camme a disco con rullo: strumento Camma (E), dal centro di rotazione al rullo. Muovono una punteria su guida, anche disassata, o un bilanciere.
+- Camme: strumento Camma (E), dal centro di rotazione al cedente. Muovono una punteria su guida, anche disassata, o un bilanciere.
+- Sette tipi: rullo, piattello, rullo in gola, interna ad anello, coniugate con due rulli, a quadro (larghezza costante) e lineare su una piastra che trasla.
+  Il tipo si sceglie con lo strumento e si cambia dal pannello.
 - Legge di alzata a tratti: gradi, alzata e legge di moto di ognuno. Il profilo si ricava da lì e si aggiorna subito.
-- Raggio base, raggio del rullo e angolo di partenza; angolo di pressione, raggio minimo del profilo, avvisi di sottotaglio e di impuntamento.
-- Spinta della camma sul rullo, con avviso dove il rullo si staccherebbe. Grafici di alzata, angolo di pressione e spinta.
+- Raggio base, raggio del rullo e punto di partenza; angolo di pressione, raggio minimo del profilo, tratto toccato del piattello, avvisi di sottotaglio e di impuntamento.
+- Spinta della camma sul cedente, con avviso dove si staccherebbe; per i tipi che guidano nei due versi, la spinta su ognuno dei due lati. Grafici di alzata, angolo di pressione e spinta.
 - Profilo della camma nel DXF, sul layer CAMME, e nell'SVG. Alzata e angolo di pressione nel CSV.
 - Legge polinomiale 3-4-5, anche per motori alternati e cilindri.
-- Due meccanismi pronti: «Camma con punteria» e «Camma con bilanciere».
+- Otto meccanismi pronti con camme, almeno uno per tipo.
+
+## 0.5.3 (27 dicembre 2026)
+
+- Collegamenti: il pannello di aste, cilindri, asole e punti elenca a che cosa sono legati. Passando su una riga il punto e gli elementi si evidenziano sul foglio.
+- Ogni collegamento si toglie dalla sua riga senza eliminare niente e senza cambiare misure, quindi anche tra elementi bloccati.
+- Canc su una cerniera che unisce più aste prima le separa. Premuto di nuovo elimina il punto.
+- Tra due punti sovrapposti si trascina quello dell'elemento scelto, e i nomi non si coprono più.
 
 ## 0.5.2 (27 dicembre 2026)
 

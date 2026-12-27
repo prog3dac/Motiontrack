@@ -97,7 +97,7 @@ export function csv(doc: MechDoc, c: Cycle, forces: Forces | null = null): strin
     ...doc.cylinders.map((y) => `cilindro ${y.name} lunghezza [mm]`),
     ...doc.cams.flatMap((k) => [`camma ${k.name} alzata [mm]`, `camma ${k.name} angolo di pressione [°]`]),
     ...(forces?.drivers.map((d) => `${d.name} ${d.type === "motor" ? "coppia [N·m]" : "forza [N]"}`) ?? []),
-    ...(forces?.joints.map((j) => `${pointOf(doc, j.point)!.name} reazione [N]`) ?? []), ...(forces ? doc.cams.map((k) => `camma ${k.name} spinta sul rullo [N]`) : [])];
+    ...(forces?.joints.map((j) => `${pointOf(doc, j.point)!.name} reazione [N]`) ?? []), ...(forces ? doc.cams.map((k) => `camma ${k.name} spinta sul cedente [N]`) : [])];
   const angles = links.map((l) => unwrap(c.samples.map((s) => linkValue(doc, c, s, l.id, "angle"))));
   const rows = c.samples.map((s, i) => [s.t, ...(main ? [crankAngle(doc, s.angle)] : []),
     ...pts.flatMap((p) => (["x", "y", "vx", "vy", "v", "a"] as const).map((k) => pointValue(s, c.index.get(p.id)!, k))),

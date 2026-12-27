@@ -94,8 +94,9 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
     s.rows.forEach((r, i) => {
       if (r.owner === null) return;
       const F = f[ownerIndex.get(r.owner)!]!;
-      const B = r.body ? f[ownerIndex.get(r.body)!]! : F;
-      jac(i)(q, k.drive, (co, val) => { (r.body && !r.side!(co) ? B : F)[co]! += val * lam[i]!; });
+      // sul perno di un rullo la spinta arriva dalla camma; altrove passa dal corpo del cedente
+      const apart = !!r.body && (!r.mate || !r.pin || swap.includes(i)), B = apart ? f[ownerIndex.get(r.body!)!]! : F;
+      jac(i)(q, k.drive, (co, val) => { (apart && !r.side!(co) ? B : F)[co]! += val * lam[i]!; });
     });
     doc.cams.forEach((x, j) => { const i = camRow.get(x.id)!, l = lam[i] ?? 0; out.cams[j]!.force.push(swap.includes(i) ? -l : l); });
     s.drivers.forEach((d, i) => {

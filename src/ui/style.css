@@ -183,6 +183,12 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
 .m-skel { fill: none; stroke: var(--s7); opacity: .75; }
 .m-skel.aux { opacity: .6; }
 .m-skel-dot { fill: var(--s7); }
+.m-spot { fill: none; stroke: var(--sel); }
+.joints { list-style: none; margin: 0; padding: 0; }
+.joints li { display: flex; align-items: center; gap: 8px; padding: 3px 0; border-radius: 6px; }
+.joints li:hover { background: var(--accent-soft); }
+.joints span { flex: 1; min-width: 0; font-size: 12.5px; overflow-wrap: anywhere; }
+.joints button { flex: none; padding: 3px 8px; }
 .m-snap { fill: none; stroke: var(--sel); }
 .e-line.solid.done { stroke: var(--ink); }
 .e-line.solid.sel, .e-line.solid.over { stroke: var(--sel); }
@@ -190,7 +196,9 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
 .e-back { opacity: .3; pointer-events: none; }
 
 /* camme */
+#palette .cam-kind { margin: 10px 0 12px; }
 .m-disc { fill: var(--accent-soft); stroke: var(--ink); stroke-linejoin: round; }
+.m-disc.back { fill: var(--body); }
 .m-cam.sel .m-disc { stroke: var(--accent); }
 .m-cam.bad .m-disc { stroke: var(--error); }
 .m-base { fill: none; stroke: var(--accent); }
