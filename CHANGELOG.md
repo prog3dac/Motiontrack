@@ -1,6 +1,6 @@
 # Novità
 
-## 0.13.0 (27 dicembre 2026)
+## 0.15.0 (27 dicembre 2026)
 
 - **Traiettoria voluta**: un punto libero segue un percorso nel piano e si ricavano insieme due azionamenti, motori, cilindri o attuatori, oppure due camme sullo stesso albero.
 - Il percorso è a tratti dritti, ognuno con la sua legge e con eventuali soste, oppure una curva continua che passa per le posizioni senza fermarsi. Le posizioni si scrivono in X e Y o si prendono dal foglio.
@@ -8,6 +8,13 @@
 - Più camme sullo stesso albero si vedono tutte: di quelle coperte resta il contorno tratteggiato.
 - Con più azionamenti uno può restare fermo per tutto il ciclo.
 - Due meccanismi pronti: punta su traiettoria con due motori, traiettoria con due camme.
+
+## 0.14.0 (27 dicembre 2026)
+
+- **Frecce della tastiera** in Disegno: spostano gli elementi selezionati di 1 mm, con Maiusc di 10 mm, con Alt di 0,1 mm. Quote, vincoli e cerniere con il vincolo Fisso valgono come nel trascinamento.
+- Più passi di seguito si annullano con un solo Ctrl+Z.
+- Con più elementi selezionati il trascinamento li sposta tutti insieme anche afferrandoli da una cerniera. Prima la selezione si perdeva e si muoveva solo la cerniera.
+- **Duplica** mette le copie nel livello attivo, non più in quelli degli originali.
 
 ## 0.12.0 (27 dicembre 2026)
 
