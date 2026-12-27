@@ -14,6 +14,12 @@
 #canvas.panning { cursor: grabbing; }
 #app.simulating #canvas.over { cursor: grab; }
 #stage.hide-grid #grid { display: none; }
+/* righe della griglia: più chiare del disegno, perché non si confondano con aste e quote */
+:root { --grid-line: #edf0f4; --grid-main: #d5dae2; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --grid-line: #22262e; --grid-main: #323843; } }
+:root[data-theme="dark"] { --grid-line: #22262e; --grid-main: #323843; }
+.grid-line { fill: none; stroke: var(--grid-line); stroke-width: 1; }
+.grid-line.main { stroke: var(--grid-main); }
 
 .palette-item.on { border-color: var(--accent); background: var(--accent-soft); }
 .palette-item svg { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
