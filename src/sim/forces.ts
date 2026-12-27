@@ -12,6 +12,8 @@ export interface Forces {
   drivers: { id: string; name: string; type: "motor" | "cylinder"; /** N·m per i motori, N per i cilindri (positivi quando spingono) */ effort: number[]; /** W */ power: number[] }[];
   /** forza nella cerniera, N: a telaio è la risultante sul telaio, altrove la più grande tra quelle delle aste sul perno */
   joints: { point: string; force: number[] }[];
+  /** spinta della camma sul rullo lungo la normale, N; negativa dove il rullo si staccherebbe */
+  cams: { id: string; force: number[] }[];
   /** reazione della guida fissa, N */
   guides: { point: string; force: number[] }[];
 }
@@ -32,10 +34,11 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
   const guideRows: { point: string; row: number }[] = [];
   let gr = 0;
   s.rows.forEach((r, i) => { if (r.owner === null) { guideRows.push({ point: doc.guides.filter((x) => x.on.type === "ground")[gr++]!.point, row: i }); } });
+  const camRow = new Map(s.rows.flatMap((r, i) => (r.cam ? [[r.cam, i] as const] : [])));
   // le cerniere: punti a telaio, o con almeno due elementi collegati
   const pins = doc.points.filter((p) => {
     const k = doc.links.filter((l) => l.points.includes(p.id)).length + doc.cylinders.filter((y) => y.a === p.id || y.b === p.id).length;
-    return p.kind === "ground" ? k > 0 : k > 1 || (k > 0 && doc.guides.some((g) => g.point === p.id && g.on.type === "slot"));
+    return p.kind === "ground" ? k > 0 : k > 1 || (k > 0 && doc.guides.some((g) => g.point === p.id && g.on.type === "slot")) || (k > 0 && doc.cams.some((c) => c.point === p.id));
   });
   const out: Forces = {
     drivers: s.drivers.map((d) => ({
@@ -43,6 +46,7 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
       name: d.type === "motor" ? `Motore in ${pointOf(doc, doc.motors.find((m) => m.id === d.id)!.pivot)!.name}` : `Cilindro ${doc.cylinders.find((y) => y.id === d.id)!.name}`,
     })),
     joints: pins.map((p) => ({ point: p.id, force: [] })),
+    cams: doc.cams.map((x) => ({ id: x.id, force: [] })),
     guides: guideRows.map((x) => ({ point: x.point, force: [] })),
   };
 
@@ -85,6 +89,7 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
       const F = f[ownerIndex.get(r.owner)!]!;
       r.jac(q, k.drive, (co, val) => { F[co]! += val * lam[i]!; });
     });
+    doc.cams.forEach((x, j) => out.cams[j]!.force.push(lam[camRow.get(x.id)!] ?? 0));
     s.drivers.forEach((d, i) => {
       const l = lam[first + i]!, row = s.rows[first + i]!;
       out.drivers[i]!.effort.push(d.type === "motor" ? (l * d.arm(q)) / 1000 : l * d.arm(q));

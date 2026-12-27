@@ -9,6 +9,7 @@ export function profile(kind: Profile, x: number): [number, number, number] {
     case "const": return [x, 1, 0];
     case "harmonic": return [(1 - Math.cos(Math.PI * x)) / 2, (Math.PI / 2) * Math.sin(Math.PI * x), (Math.PI ** 2 / 2) * Math.cos(Math.PI * x)];
     case "cycloidal": return [x - Math.sin(2 * Math.PI * x) / (2 * Math.PI), 1 - Math.cos(2 * Math.PI * x), 2 * Math.PI * Math.sin(2 * Math.PI * x)];
+    case "poly5": return [x ** 3 * (10 - 15 * x + 6 * x * x), 30 * x * x * (1 - x) ** 2, 60 * x * (1 - x) * (1 - 2 * x)];
     case "trapezoid": {
       // un terzo del tempo per accelerare, un terzo a velocità costante (1,5), un terzo per frenare
       if (x < 1 / 3) return [2.25 * x * x, 4.5 * x, 4.5];

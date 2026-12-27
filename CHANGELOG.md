@@ -1,5 +1,15 @@
 # Novità
 
+## 0.6.0 (27 dicembre 2026)
+
+- Camme a disco con rullo: strumento Camma (E), dal centro di rotazione al rullo. Muovono una punteria su guida, anche disassata, o un bilanciere.
+- Legge di alzata a tratti: gradi, alzata e legge di moto di ognuno. Il profilo si ricava da lì e si aggiorna subito.
+- Raggio base, raggio del rullo e angolo di partenza; angolo di pressione, raggio minimo del profilo, avvisi di sottotaglio e di impuntamento.
+- Spinta della camma sul rullo, con avviso dove il rullo si staccherebbe. Grafici di alzata, angolo di pressione e spinta.
+- Profilo della camma nel DXF, sul layer CAMME, e nell'SVG. Alzata e angolo di pressione nel CSV.
+- Legge polinomiale 3-4-5, anche per motori alternati e cilindri.
+- Due meccanismi pronti: «Camma con punteria» e «Camma con bilanciere».
+
 ## 0.5.1 (27 dicembre 2026)
 
 - Corretto: unendo una cerniera a telaio a un altro punto sparivano le guide di tutti i corsoi del foglio.

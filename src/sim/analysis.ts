@@ -1,6 +1,7 @@
 /** Gradi di libertà e controllo del meccanismo. */
 import { corePoints, type MechDoc, dist, guideOf, linkOf, pointOf, slotOf, usedPoints } from "../model/doc";
 import { slotPath } from "../model/slots";
+import { camMotion, camReport, followerOf, pressLimit } from "./cam";
 import type { Cycle, Sample } from "./cycle";
 import { buildSystem, jacobian, rank } from "./system";
 
@@ -56,6 +57,17 @@ export function analyse(doc: MechDoc): Analysis {
     if (!(c.program.out > 0 && c.program.back > 0)) err(`Il cilindro ${c.name} ha un tempo di andata o di ritorno nullo.`, [c.id]);
   }
 
+  for (const c of doc.cams) {
+    const roll = pointOf(doc, c.point)!.name, m = camMotion(doc, c), sum = c.law.reduce((a, s) => a + s.deg, 0);
+    if (!followerOf(doc, c)) { err(`Il rullo ${roll} della camma ${c.name} deve stare su una guida fissa o su un'asta con una cerniera a telaio.`, [c.point]); continue; }
+    if (!m) { err(`La camma ${c.name} non può spingere il rullo ${roll}: nella posizione disegnata il rullo si muove di lato rispetto al centro.`, [c.id, c.point]); continue; }
+    if (Math.abs(sum - 360) > 1e-6) err(`I tratti della camma ${c.name} fanno ${Math.round(sum * 100) / 100}° invece di 360°.`, [c.id]);
+    if (!(m.base > 0)) { err(`Il raggio base della camma ${c.name} è nullo o negativo: allontana il rullo dal centro.`, [c.id]); continue; }
+    const r = camReport(c, m), n = (v: number) => v.toFixed(1).replace(".", ",");
+    if (r.radius < 0) warn(`La camma ${c.name} ha un sottotaglio a ${n(r.radiusAt)}°: il rullo non può seguire la legge. Aumenta il raggio base, riduci il rullo o allunga il tratto.`, [c.id]);
+    if (r.press > pressLimit(m)) warn(`L'angolo di pressione della camma ${c.name} arriva a ${n(r.press)}° (consigliato fino a ${pressLimit(m)}°): il cedente può impuntarsi. Aumenta il raggio base o allunga il tratto.`, [c.id]);
+  }
+
   const drivers = doc.motors.length + doc.cylinders.length;
   if (!doc.links.length) {
     return { dof: 0, drivers, issues: [...issues, { level: "warning", text: "Il foglio non ha aste: disegnane una o parti da un meccanismo pronto.", ids: [] }], ok: false };
@@ -86,7 +98,7 @@ export interface Family {
 export const describe = (doc: MechDoc) => family(doc)?.name ?? null;
 
 export function family(doc: MechDoc): Family | null {
-  if (doc.motors.length !== 1 || doc.cylinders.length || doc.guides.some((g) => g.on.type === "slot")) return null;
+  if (doc.motors.length !== 1 || doc.cylinders.length || doc.cams.length || doc.guides.some((g) => g.on.type === "slot")) return null;
   const len = (id: string) => { const l = corePoints(doc, linkOf(doc, id)!); return dist(pointOf(doc, l[0]!)!, pointOf(doc, l[1]!)!); };
   const crank = linkOf(doc, doc.motors[0]!.link)!, o = pointOf(doc, doc.motors[0]!.pivot)!;
   // si guarda la catena manovella → biella → bilanciere (o corsoio), qualunque cosa ci sia attaccata dopo

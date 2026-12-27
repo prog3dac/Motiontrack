@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione 0.5.1.
+Aggiornato alla versione 0.6.0
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -24,6 +24,7 @@ La sezione **Disegna** contiene gli elementi:
 | Asta | A | Si trascina da un punto all'altro, oppure due clic. Se parte da un'asta, vi aggiunge un punto |
 | Asola | S | Si trascina dentro un'asta, da un estremo all'altro |
 | Cilindro | C | Si trascina dall'attacco della camicia a quello dello stelo |
+| Camma | E | Si trascina dal centro di rotazione al centro del rullo |
 | Cerniera a telaio | T | Fissa o libera un punto |
 | Corsoio su guida | G | Il punto scorre nell'asola o lungo l'asta che ha sotto, altrimenti su una guida fissa |
 | Motore | M | Fa girare un'asta attorno a una cerniera a telaio |
@@ -74,6 +75,40 @@ per il perno. Con Forma l'asola diventa un arco centrato in un altro punto dello
 Il perno non può uscire: se arriva in fondo, il meccanismo si ferma lì e il motore inverte. In Simula i Risultati riportano la corsa del perno e il
 margine rimasto ai due estremi. Per togliere il perno dall'asola, cambia il suo Vincolo.
 
+## Camme
+
+Con lo strumento **Camma** (E) trascina dal centro di rotazione al centro del rullo. Il centro è una cerniera a telaio, o un punto vuoto che lo diventa.
+
+- Se finisci **nel vuoto** nasce una punteria: il rullo, lo stelo e le sue guide.
+- Se finisci su un **corsoio** a guida fissa, o su un'**asta incernierata a telaio**, il rullo si mette lì. Nel secondo caso il cedente è un bilanciere.
+- Se nel centro c'è già un'asta, la camma si cala su quella: più camme sullo stesso centro girano insieme.
+
+Un clic sulla camma apre il suo pannello:
+
+| Misura | Significato |
+|---|---|
+| Raggio base | Raggio più piccolo del profilo, con il rullo ad alzata zero |
+| Raggio rullo | 0 per una punta |
+| Parte da | Punto della legge in cui si trova la camma nella posizione disegnata. Cambiarlo gira la camma |
+| Disassamento | Distanza della guida dal centro. Si cambia spostando il rullo di lato |
+
+La **legge di alzata** è divisa in tratti che fanno 360° in tutto. Per ognuno si scrivono i gradi, l'alzata a fine tratto (mm per una punteria, gradi per un
+bilanciere) e la legge di moto. Un tratto che lascia uguale l'alzata è una sosta. Allungando un tratto si accorcia il successivo.
+I tratti si leggono nel verso del motore: se lo inverti, il profilo si specchia e la legge resta quella scritta.
+
+Cambiando raggio base, rullo o legge le aste restano uguali e si sposta il rullo. Trascinando il rullo sul foglio cambia invece il raggio base.
+Trascinando la camma si sposta tutto insieme.
+
+Due avvisi non impediscono la simulazione:
+
+- **Sottotaglio**: il rullo è troppo grande per la curva e il profilo vero non darebbe la legge scritta.
+- **Angolo di pressione** oltre 30° per una punteria o 45° per un bilanciere: la spinta è troppo di lato e il cedente può impuntarsi. Sono limiti di massima.
+
+In entrambi i casi aiuta un raggio base più grande o un tratto più lungo.
+
+Il rullo resta sempre a contatto, come se la camma lo guidasse nei due versi. Con dei carichi, i Risultati riportano la **spinta** sul rullo: dove è negativa il
+rullo si staccherebbe. La molla si può rappresentare con una forza costante sul cedente. Il profilo si esporta in scala 1:1 con il DXF.
+
 ## Quotare e bloccare un elemento
 
 Doppio clic su un'asta, oppure **Quota** (Q): l'elemento si apre da solo in un ambiente a parte.
@@ -112,6 +147,7 @@ cinque tempi: attesa, andata, sosta, ritorno, sosta finale. La legge di moto dic
 | Legge | Uso |
 |---|---|
 | Cicloidale | Parte e arriva senza strappi |
+| Polinomiale 3-4-5 | Come la cicloidale, con velocità e accelerazione massime un po' più basse |
 | Armonica | Accelerazione più bassa della cicloidale, ma presente già alla partenza |
 | Trapezia | Un terzo del tempo per accelerare, un terzo a velocità costante, un terzo per frenare |
 | Velocità costante | Parte e si ferma di colpo |
@@ -162,7 +198,7 @@ Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori man
 - Trascina un punto del disegno, il cursore in basso o il grafico per scegliere la posizione.
 - Le frecce sui punti con traiettoria sono le velocità.
 - Il pannello Risultati riporta corsa e punti morti dei corsoi, massimi di velocità e accelerazione, oscillazione delle aste.
-- Il grafico mostra una grandezza alla volta: moto dei punti con traiettoria e delle aste, corsa dei cilindri, angolo di trasmissione, coppie, spinte, potenze, reazioni.
+- Il grafico mostra una grandezza alla volta: moto dei punti con traiettoria e delle aste, corsa dei cilindri, alzata, angolo di pressione e spinta delle camme, angolo di trasmissione, coppie, spinte, potenze, reazioni.
 - L'angolo di trasmissione si calcola per quadrilateri e biella-manovella con un solo motore. Sotto 40° compare un avviso.
 - Se la manovella non può fare un giro completo, il motore inverte ai due fine corsa e un avviso ne riporta gli angoli.
 - Se un cilindro o un motore alternato non può finire la corsa, il meccanismo si ferma dove si blocca e torna indietro. L'avviso dice dopo quanti secondi.
@@ -171,7 +207,7 @@ Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori man
 
 - **Salva** conserva il progetto nel browser, solo su quel dispositivo. **Esporta file .motiontrack** serve per copie e altri computer.
 - **Esporta disegno SVG** è in scala: un millimetro del meccanismo è un millimetro sul foglio.
-- **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, cerniere, guide, traiettorie, quote, nomi e scheletro. Contiene gli assi delle aste, non i contorni; le asole hanno il contorno vero.
+- **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, camme, cerniere, guide, traiettorie, quote, nomi e scheletro. Contiene gli assi delle aste, non i contorni; le asole hanno il contorno vero.
 - **Esporta dati CSV** contiene tutto il ciclo, forze comprese se ci sono carichi, con punto e virgola e virgola decimale, da aprire con Excel.
 
 ## Installare l'app

@@ -7,6 +7,7 @@
  */
 import { corePoints, type MechDoc, linkOf, slotOf, usedPoints } from "../model/doc";
 import { slotPath } from "../model/slots";
+import { camMotion } from "./cam";
 import { cylinderDrive, motorDrive } from "./drive";
 
 type Vec = Float64Array;
@@ -15,6 +16,8 @@ type Vec = Float64Array;
 export interface Row {
   /** corpo o cilindro che esercita la forza del vincolo; null per le guide a telaio */
   owner: string | null;
+  /** riga del contatto di una camma */
+  cam?: string;
   phi(q: Vec, t: number): number;
   jac(q: Vec, t: number, add: (coord: number, v: number) => void): void;
   /** −∂Φ/∂t: termine noto delle velocità (0 se il vincolo non dipende dal tempo) */
@@ -40,6 +43,8 @@ export interface System {
   drivers: { id: string; type: "motor" | "cylinder"; arm(q: Vec): number }[];
   /** perni nelle asole: quanto manca all'estremo più vicino, mm (negativo se è uscito) */
   stops: { point: string; slot: string; margin(q: Vec): number }[];
+  /** una camma ha tratti a velocità costante: agli estremi la velocità del cedente cambia di colpo */
+  kinks: boolean;
 }
 
 /** base del riferimento di un corpo: i suoi primi due punti, oppure i due più lontani se i primi sono troppo vicini */
@@ -175,6 +180,30 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
     }
   }
 
+  // --- camme: il centro del rullo sta sulla curva primitiva, che ruota con la camma ---
+  let kinks = false;
+  for (const c of doc.cams) {
+    const m = camMotion(doc, c);
+    if (!m) continue; // la segnala la validazione
+    const o = at(c.pivot), p = at(c.point), w = at(m.mark), { dir, phase } = m, ux = q0[w]! - q0[o]!, uy = q0[w + 1]! - q0[o + 1]!;
+    size = Math.max(size, m.pitch);
+    kinks ||= c.law.some((s) => s.profile === "const");
+    const place = (q: Vec) => { const dx = q[w]! - q[o]!, dy = q[w + 1]! - q[o + 1]!; return { dx, dy, L2: dx * dx + dy * dy, k: m.at(phase + dir * Math.atan2(ux * dy - uy * dx, ux * dx + uy * dy)) }; };
+    rows.push({
+      owner: c.link, cam: c.id,
+      // distanza del rullo dalla curva, misurata lungo la normale: così la forza del vincolo è quella di contatto
+      phi: (q) => { const { k } = place(q); return (q[p]! - q[o]! - k.x) * k.nx + (q[p + 1]! - q[o + 1]! - k.y) * k.ny; },
+      jac: (q, _t, add) => {
+        const { dx, dy, L2, k } = place(q), g = (-dir * (k.nx * k.dx + k.ny * k.dy)) / L2;
+        add(p, k.nx); add(p + 1, k.ny); add(o, -k.nx + g * dy); add(o + 1, -k.ny - g * dx); add(w, -g * dy); add(w + 1, g * dx);
+      },
+      gamma: (q, v) => {
+        const { dx, dy, L2, k } = place(q), om = (dx * (v[w + 1]! - v[o + 1]!) - dy * (v[w]! - v[o]!)) / L2;
+        return om * om * (k.nx * k.ddx + k.ny * k.ddy);
+      },
+    });
+  }
+
   // --- azionamenti: gli unici vincoli che dipendono dal tempo ---
   const drivers: System["drivers"] = [];
   for (const m of doc.motors) {
@@ -224,7 +253,7 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
       },
     });
   }
-  return { q0, col, n, rows, motorRows: drivers.length, size, index, drivers, stops };
+  return { q0, col, n, rows, motorRows: drivers.length, size, index, drivers, stops, kinks };
 }
 
 /** jacobiano denso, una riga per vincolo */

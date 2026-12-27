@@ -92,7 +92,8 @@ export interface MGuide {
 }
 
 /** legge di moto di una corsa: come cambia la velocità tra partenza e arrivo */
-export type Profile = "const" | "harmonic" | "cycloidal" | "trapezoid";
+export type Profile = "const" | "harmonic" | "cycloidal" | "trapezoid" | "poly5";
+export const PROFILE_IDS: readonly Profile[] = ["cycloidal", "poly5", "harmonic", "trapezoid", "const"];
 
 /** corsa di andata e ritorno che si ripete: attesa, andata, sosta, ritorno, sosta. Tempi in secondi */
 export interface Program {
@@ -129,6 +130,30 @@ export interface MCylinder {
   program: Program;
 }
 
+/** tratto della legge di una camma: in `deg` gradi l'alzata arriva a `to`. Se era già a quel valore è una sosta */
+export interface MCamStep { deg: number; to: number; profile: Profile }
+
+/**
+ * Camma a disco calettata sul corpo `link`, che ruota attorno alla cerniera a telaio `pivot`. Muove il centro del rullo `point`,
+ * che sta su una guida fissa (alzata in mm) o su un'asta incernierata a telaio (alzata in gradi). Il profilo non si salva:
+ * si ricava dalla legge e dalla posizione disegnata, che è quella con la camma a `phase` gradi.
+ */
+export interface MCam {
+  id: string;
+  name: string;
+  link: string;
+  pivot: string;
+  point: string;
+  /** raggio del rullo, mm; 0 per una punta */
+  roller: number;
+  /** punto della legge nella posizione disegnata, gradi */
+  phase: number;
+  /** tratti nell'ordine in cui passano sotto il rullo; insieme fanno 360° e l'alzata riparte da dove finisce l'ultimo */
+  law: MCamStep[];
+  /** senza un motore sul corpo: la legge si legge ruotando in senso orario */
+  cw?: boolean;
+}
+
 /** carico su un punto: forza costante (N), resistenza opposta al moto (N), massa concentrata (kg) */
 export interface MLoad {
   point: string;
@@ -162,6 +187,7 @@ export interface MechDoc {
   slots: MSlot[];
   motors: MMotor[];
   cylinders: MCylinder[];
+  cams: MCam[];
   loads: MLoad[];
   /** il peso agisce verso il basso del foglio */
   gravity: boolean;
@@ -176,7 +202,7 @@ export const isEmptySketch = (k: MSketch) => !(k.nodes.length || k.lines.length 
 export const defaultProgram = (): Program => ({ delay: 0, out: 1, hold: 0.5, back: 1, rest: 0.5, profile: "cycloidal" });
 
 export const emptyDoc = (name = "Meccanismo senza nome"): MechDoc =>
-  ({ format: "motiontrack", version: 1, name, points: [], links: [], guides: [], slots: [], motors: [], cylinders: [], loads: [], gravity: true, variants: [] });
+  ({ format: "motiontrack", version: 1, name, points: [], links: [], guides: [], slots: [], motors: [], cylinders: [], cams: [], loads: [], gravity: true, variants: [] });
 
 export const pointOf = (d: MechDoc, id: string) => d.points.find((p) => p.id === id);
 export const linkOf = (d: MechDoc, id: string) => d.links.find((l) => l.id === id);
@@ -194,15 +220,25 @@ export function corePoints(d: MechDoc, l: MLink): string[] {
 }
 export const linksAt = (d: MechDoc, pointId: string) => d.links.filter((l) => l.points.includes(pointId));
 export const cylinderOf = (d: MechDoc, id: string) => d.cylinders.find((c) => c.id === id);
+export const camOf = (d: MechDoc, id: string) => d.cams.find((c) => c.id === id);
+/** corpo fatto solo dal centro di una camma e dal suo segno di riferimento: si disegna come camma, non come asta */
+export function isCamBody(d: MechDoc, l: MLink): boolean {
+  const c = d.cams.find((x) => x.link === l.id);
+  if (!c || l.points.length !== 2) return false;
+  const mark = l.points.find((p) => p !== c.pivot)!;
+  return pointOf(d, mark)?.kind === "free" && linksAt(d, mark).length === 1 && !cylindersAt(d, mark).length && !guideOf(d, mark) && !loadOf(d, mark) && !pointOf(d, mark)!.trace;
+}
+/** punti che servono solo a segnare l'angolo di una camma */
+export const camMarks = (d: MechDoc) => new Set(d.links.filter((l) => isCamBody(d, l)).flatMap((l) => l.points.filter((p) => pointOf(d, p)!.kind !== "ground")));
 export const loadOf = (d: MechDoc, pointId: string) => d.loads.find((l) => l.point === pointId);
 export const cylindersAt = (d: MechDoc, pointId: string) => d.cylinders.filter((c) => c.a === pointId || c.b === pointId);
-/** punti collegati a un'asta o a un cilindro */
-export const usedPoints = (d: MechDoc) => new Set([...d.links.flatMap((l) => l.points), ...d.cylinders.flatMap((c) => [c.a, c.b])]);
+/** punti collegati a un'asta, a un cilindro o a una camma */
+export const usedPoints = (d: MechDoc) => new Set([...d.links.flatMap((l) => l.points), ...d.cylinders.flatMap((c) => [c.a, c.b]), ...d.cams.flatMap((c) => [c.pivot, c.point])]);
 export const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
 /** primo id libero con il prefisso dato: p1, p2… */
 export function newId(d: MechDoc, prefix: string): string {
-  const used = new Set([...d.points, ...d.links, ...d.guides, ...d.slots, ...d.motors, ...d.cylinders, ...d.variants].map((e) => e.id));
+  const used = new Set([...d.points, ...d.links, ...d.guides, ...d.slots, ...d.motors, ...d.cylinders, ...d.cams, ...d.variants].map((e) => e.id));
   let n = 1;
   while (used.has(prefix + n)) n++;
   return prefix + n;
@@ -277,6 +313,21 @@ export function addCylinder(d: MechDoc, a: string, b: string): MCylinder {
   return c;
 }
 
+/** salita, sosta, discesa, sosta */
+export const defaultLaw = (lift: number): MCamStep[] => [[120, lift], [60, lift], [120, 0], [60, 0]].map(([deg, to]) => ({ deg: deg!, to: to!, profile: "cycloidal" }));
+export function addCam(d: MechDoc, link: string, pivot: string, point: string, roller: number, law: MCamStep[]): MCam {
+  let n = 1;
+  while (d.cams.some((c) => c.name === `K${n}`)) n++;
+  const c: MCam = { id: newId(d, "e"), name: `K${n}`, link, pivot, point, roller, phase: 0, law };
+  d.cams.push(c);
+  return c;
+}
+/** corpo di una camma nuova: il centro e un segno a destra, così l'angolo letto è quello di rotazione */
+export function addCamBody(d: MechDoc, pivot: string, radius: number): MLink {
+  const o = pointOf(d, pivot)!, mark = addPoint(d, o.x + radius, o.y);
+  return addLink(d, [pivot, mark.id]);
+}
+
 /** aggiorna il carico di un punto; un carico tutto a zero sparisce */
 export function setLoad(d: MechDoc, point: string, patch: Partial<MLoad>): void {
   const l = { ...(loadOf(d, point) ?? { point, fx: 0, fy: 0, resist: 0, mass: 0 }), ...patch };
@@ -287,11 +338,14 @@ export function setLoad(d: MechDoc, point: string, patch: Partial<MLoad>): void 
 /** toglie gli elementi e quello che senza di loro non ha più senso */
 export function removeItems(d: MechDoc, ids: ReadonlySet<string>): void {
   const linked = usedPoints(d);
+  // tolta la camma, il corpo che serviva solo a lei non ha più senso
+  const bodies = d.cams.filter((c) => (ids.has(c.id) || ids.has(c.point)) && isCamBody(d, linkOf(d, c.link)!) && d.cams.every((o) => o.link !== c.link || ids.has(o.id) || ids.has(o.point)));
+  if (bodies.length) ids = new Set([...ids, ...bodies.map((c) => c.link)]);
   // un'asola sparisce con i suoi due estremi, e con uno solo di essi non esiste più
   const gone = d.slots.filter((s) => ids.has(s.id) || ids.has(s.a) || ids.has(s.b));
   if (gone.length) ids = new Set([...ids, ...gone.flatMap((s) => [s.id, s.a, s.b])]);
   const wasLink = new Set([...d.links.filter((l) => ids.has(l.id)).flatMap((l) => l.points),
-    ...d.cylinders.filter((c) => ids.has(c.id)).flatMap((c) => [c.a, c.b])]);
+    ...d.cylinders.filter((c) => ids.has(c.id)).flatMap((c) => [c.a, c.b]), ...d.cams.filter((c) => ids.has(c.id)).map((c) => c.point)]);
   const frames = new Map(d.links.filter((l) => l.sketch).map((l) => [l.id, l.points.slice(0, 2).map((p) => ({ ...pointOf(d, p)! })) as [MPoint, MPoint]]));
   d.points = d.points.filter((p) => !ids.has(p.id));
   const has = new Set(d.points.map((p) => p.id));
@@ -301,6 +355,7 @@ export function removeItems(d: MechDoc, ids: ReadonlySet<string>): void {
     .filter((l) => l.points.length >= 2);
   for (const l of d.links) { const f = frames.get(l.id); if (f && (f[0].id !== l.points[0] || f[1].id !== l.points[1])) reframeSketch(l, f, [pointOf(d, l.points[0]!)!, pointOf(d, l.points[1]!)!]); }
   d.cylinders = d.cylinders.filter((c) => !ids.has(c.id) && has.has(c.a) && has.has(c.b));
+  d.cams = d.cams.filter((c) => !ids.has(c.id) && has.has(c.pivot) && has.has(c.point) && d.links.some((l) => l.id === c.link));
   // i punti mobili rimasti senza aste spariscono con l'asta (non quelli che erano già soli)
   const still = usedPoints(d);
   d.points = d.points.filter((p) => still.has(p.id) || p.kind === "ground" || !linked.has(p.id) || !wasLink.has(p.id));
@@ -324,6 +379,7 @@ export function mergePoints(d: MechDoc, from: string, into: string): string | nu
   for (const g of d.guides) { g.point = r(g.point); if (g.on.type === "link") { g.on.a = r(g.on.a); g.on.b = r(g.on.b); } }
   for (const m of d.motors) m.pivot = r(m.pivot);
   for (const c of d.cylinders) { c.a = r(c.a); c.b = r(c.b); }
+  for (const c of d.cams) { c.pivot = r(c.pivot); c.point = r(c.point); }
   const la = loadOf(d, from), lb = loadOf(d, into);
   if (la) setLoad(d, into, { fx: la.fx + (lb?.fx ?? 0), fy: la.fy + (lb?.fy ?? 0), resist: la.resist + (lb?.resist ?? 0), mass: la.mass + (lb?.mass ?? 0) });
   d.points = d.points.filter((p) => p.id !== from);
@@ -350,6 +406,11 @@ export function prune(d: MechDoc): void {
   });
   d.cylinders = d.cylinders.filter((c) => c.a !== c.b && has.has(c.a) && has.has(c.b));
   d.loads = d.loads.filter((l) => has.has(l.point));
+  const rollers = new Set<string>();
+  d.cams = d.cams.filter((c) => {
+    const l = linkOf(d, c.link);
+    return pointOf(d, c.pivot)?.kind === "ground" && !!l?.points.includes(c.pivot) && !l.points.includes(c.point) && pointOf(d, c.point)?.kind === "free" && !rollers.has(c.point) && !!rollers.add(c.point);
+  });
   d.motors = d.motors.filter((m) => pointOf(d, m.pivot)?.kind === "ground" && !!linkOf(d, m.link)?.points.includes(m.pivot));
 }
 
@@ -426,6 +487,7 @@ export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number): stri
   }
   for (const o of src.motors) d.motors.push({ id: newId(d, "m"), pivot: m(o.pivot), link: lm.get(o.link)!, rpm: o.rpm, ...(o.swing ? { swing: structuredClone(o.swing) } : {}) });
   for (const c of src.cylinders) Object.assign(addCylinder(d, m(c.a), m(c.b)), { stroke: c.stroke, from: c.from, program: { ...c.program } });
+  for (const c of src.cams) Object.assign(addCam(d, lm.get(c.link)!, m(c.pivot), m(c.point), c.roller, structuredClone(c.law)), { phase: c.phase, ...(c.cw ? { cw: true } : {}) });
   for (const l of src.loads) setLoad(d, m(l.point), { ...l, point: m(l.point) });
   return [...map.values()];
 }
@@ -458,7 +520,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
   const program = (v: unknown): Program => {
     const q = (v ?? {}) as Partial<Program>, t = (x: unknown, def: number) => (num(x) && x >= 0 ? x : def), z = defaultProgram();
     return { delay: t(q.delay, 0), out: t(q.out, z.out), hold: t(q.hold, 0), back: t(q.back, z.back), rest: t(q.rest, 0),
-      profile: (["const", "harmonic", "cycloidal", "trapezoid"] as const).find((x) => x === q.profile) ?? z.profile };
+      profile: PROFILE_IDS.find((x) => x === q.profile) ?? z.profile };
   };
   d.guides = arr<MGuide>(r.guides).filter((g) => g.on && fresh(g.id) &&
       ((g.on.type === "ground" && num(g.on.angle)) || g.on.type === "link" || g.on.type === "slot"))
@@ -469,6 +531,12 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
       ...(m.swing && num(m.swing.angle) ? { swing: { angle: m.swing.angle, program: program(m.swing.program) } } : {}) }));
   d.cylinders = arr<MCylinder>(r.cylinders).filter((c) => num(c.stroke) && fresh(c.id))
     .map((c) => ({ id: c.id, name: String(c.name ?? c.id), a: c.a, b: c.b, stroke: c.stroke, from: c.from === "out" ? "out" : "in", program: program(c.program) }));
+  d.cams = arr<MCam>(r.cams).filter((c) => typeof c.link === "string" && fresh(c.id)).map((c) => {
+    const steps = arr<MCamStep>(c.law).filter((s) => num(s.deg) && s.deg > 0 && num(s.to) && s.to >= 0).slice(0, 36), sum = steps.reduce((a, s) => a + s.deg, 0);
+    const law = steps.map((s): MCamStep => ({ deg: Math.abs(sum - 360) < 1e-6 ? s.deg : (s.deg * 360) / sum, to: s.to, profile: PROFILE_IDS.find((x) => x === s.profile) ?? "cycloidal" }));
+    return { id: c.id, name: String(c.name ?? c.id), link: c.link, pivot: c.pivot, point: c.point, roller: num(c.roller) && c.roller >= 0 ? c.roller : 0, phase: num(c.phase) ? ((c.phase % 360) + 360) % 360 : 0,
+      law: law.length ? law : defaultLaw(10), ...(c.cw === true ? { cw: true } : {}) };
+  });
   const n0 = (v: unknown) => (num(v) ? v : 0);
   for (const l of arr<MLoad>(r.loads)) if (has.has(l.point)) setLoad(d, l.point, { fx: n0(l.fx), fy: n0(l.fy), resist: Math.max(0, n0(l.resist)), mass: Math.max(0, n0(l.mass)) });
   d.gravity = r.gravity !== false;

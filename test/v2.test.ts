@@ -20,7 +20,7 @@ function lever(profileName: Profile = "cycloidal"): MechDoc {
 }
 
 describe("leggi di moto", () => {
-  for (const k of ["const", "harmonic", "cycloidal", "trapezoid"] as const) it(k, () => {
+  for (const k of ["const", "harmonic", "cycloidal", "trapezoid", "poly5"] as const) it(k, () => {
     expect(profile(k, 0)[0]).toBeCloseTo(0); expect(profile(k, 1)[0]).toBeCloseTo(1); expect(profile(k, 0.5)[0]).toBeCloseTo(0.5);
     for (const x of [0.1, 0.25, 0.45, 0.6, 0.9]) {
       const h = 1e-5;

@@ -1,5 +1,6 @@
 /** Disegno del meccanismo in SVG. Coordinate in mm con Y verso il basso (−y del modello); i simboli hanno misura costante sullo schermo. */
-import { corePoints, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf } from "../model/doc";
+import { camMarks, corePoints, isCamBody, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf } from "../model/doc";
+import { camMotion, camProfile, camReport, followerOf } from "../sim/cam";
 import { features, onArc } from "../model/skeleton";
 import { type SlotPath, slotPath } from "../model/slots";
 
@@ -65,7 +66,20 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
   const { k } = o, sel = o.sel ?? new Set<string>();
   const out: string[] = [];
 
-  for (const g of doc.guides) if (g.on.type === "ground") {
+  // le camme stanno sotto a tutto: il profilo è un corpo rigido che gira con il suo segno
+  const rollers = new Set(doc.cams.map((c) => c.point)), marks = camMarks(doc);
+  for (const c of doc.cams) {
+    const m = camMotion(doc, c), O = pos(c.pivot), hurt = o.bad?.has(c.id) ? " bad" : "", on = sel.has(c.id);
+    if (!m || !(m.base > 0)) continue;
+    const M = pos(m.mark), M0 = pointOf(doc, m.mark)!, O0 = pointOf(doc, c.pivot)!, turn = Math.atan2(M.y - O.y, M.x - O.x) - Math.atan2(M0.y - O0.y, M0.x - O0.x);
+    out.push(`<g class="m-cam${on ? " sel" : ""}${hurt}" transform="translate(${f(O.x)} ${f(-O.y)}) rotate(${f((-turn * 180) / Math.PI)})"><path class="m-disc" stroke-width="${f(1.8 * k)}" d="${pathOf(camProfile(c, m, 1), true)}"/>` +
+      `${on ? `<circle class="m-base" stroke-width="${f(1.2 * k)}" stroke-dasharray="${f(6 * k)} ${f(4 * k)}" r="${f(m.base)}"/>` : ""}</g>`);
+  }
+  for (const g of doc.guides) if (g.on.type === "ground" && rollers.has(g.point)) {
+    // la guida del rullo cade sulla camma: se ne segna solo l'asse
+    const p = pointOf(doc, g.point)!, [lo, hi] = o.travel?.get(g.point) ?? [0, 0], th = (g.on.angle * Math.PI) / 180, on = (t: number): Pt => ({ x: p.x + t * Math.cos(th), y: p.y + t * Math.sin(th) });
+    out.push(`<path class="m-hatch" stroke-width="${f(k)}" stroke-dasharray="${f(10 * k)} ${f(3 * k)} ${f(2 * k)} ${f(3 * k)}" d="${pathOf([on(lo - 30 * k), on(hi + 30 * k)], false)}"/>`);
+  } else if (g.on.type === "ground") {
     const p0 = pointOf(doc, g.point)!, [t0, t1] = o.travel?.get(g.point) ?? [0, 0];
     // la guida arriva sempre almeno fino al corsoio
     const q = pos(g.point), th = (g.on.angle * Math.PI) / 180, at = (q.x - p0.x) * Math.cos(th) + (q.y - p0.y) * Math.sin(th), lo = Math.min(t0, at), hi = Math.max(t1, at);
@@ -77,6 +91,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
   const pathIn = (s: MechDoc["slots"][number]) => slotPath(pos(s.a), pos(s.b), s.c ? pos(s.c) : undefined);
   // i corpi grandi sotto, le aste sopra
   for (const l of [...doc.links].sort((a, b) => b.points.length - a.points.length)) {
+    if (isCamBody(doc, l)) continue;
     const d = pathOf(hull(l.points.map(pos)), l.points.length > 2);
     const bad = o.bad?.has(l.id) ? " m-bad" : "";
     // attorno a un'asola il corpo si allarga: prima tutti i contorni, poi i pieni, poi i vuoti
@@ -114,7 +129,12 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
       out.push(`<text class="m-len" x="${f(a.x + (b.x - a.x) * m + ux * up * 21 * k)}" y="${f(-(a.y + (b.y - a.y) * m + uy * up * 21 * k) + 4 * k)}" font-size="${f(12 * k)}" stroke-width="${f(3 * k)}">${esc(c.name)}</text>`);
     }
   }
+  for (const c of doc.cams) if (c.roller > 0) {
+    const p = pos(c.point);
+    out.push(`<circle class="m-roller${sel.has(c.id) ? " sel" : ""}" stroke-width="${f(1.6 * k)}" cx="${f(p.x)}" cy="${f(-p.y)}" r="${f(c.roller)}"/>`);
+  }
   for (const g of doc.guides) {
+    if (rollers.has(g.point)) continue;
     const p = pos(g.point);
     if (g.on.type === "slot") {
       out.push(`<circle class="m-block" stroke-width="${f(1.4 * k)}" cx="${f(p.x)}" cy="${f(-p.y)}" r="${f(Math.max(4.2 * k, slotOf(doc, g.on.slot)!.width / 2 - 1.4 * k))}"/>`);
@@ -140,7 +160,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
   }
   for (const p of doc.points) {
     const q = pos(p.id), color = o.colors?.get(p.id);
-    if (ends.has(p.id) && !color && linksAt(doc, p.id).length < 2) {
+    if (marks.has(p.id) || (ends.has(p.id) && !color && linksAt(doc, p.id).length < 2)) {
       out.push(`<path class="m-mark${sel.has(p.id) ? " sel" : ""}" stroke-width="${f(1.4 * k)}" d="M${f(q.x - 4 * k)} ${f(-q.y)}h${f(8 * k)}M${f(q.x)} ${f(-q.y - 4 * k)}v${f(8 * k)}"/>`);
       continue;
     }
@@ -163,7 +183,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const ux = v.v.x / len, uy = -v.v.y / len, x = v.at.x + v.v.x, y = -v.at.y - v.v.y, s = 7 * k;
     out.push(`<path class="m-vec" stroke="${v.color}" stroke-width="${f(2 * k)}" d="M${f(v.at.x)} ${f(-v.at.y)}L${f(x)} ${f(y)}"/><path fill="${v.color}" d="M${f(x + ux * s)} ${f(y + uy * s)}L${f(x - uy * s * 0.5)} ${f(y + ux * s * 0.5)}L${f(x + uy * s * 0.5)} ${f(y - ux * s * 0.5)}Z"/>`);
   }
-  if (o.lengths) for (const l of doc.links) if (corePoints(doc, l).length === 2) {
+  if (o.lengths) for (const l of doc.links) if (!isCamBody(doc, l) && corePoints(doc, l).length === 2) {
     const [a, b] = corePoints(doc, l).map(pos) as [Pt, Pt], L = Math.hypot(a.x - b.x, a.y - b.y) || 1;
     // accanto all'asta, dal lato che sta in alto
     let nx = -(b.y - a.y) / L, ny = (b.x - a.x) / L;
@@ -181,6 +201,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     out.push(`<g class="m-lock" transform="translate(${f((a.x + b.x) / 2 - nx * d)} ${f(-((a.y + b.y) / 2 - ny * d))}) scale(${f(k)})"><rect x="-4.5" y="-1.5" width="9" height="7" rx="1"/><path d="M-2.8 -1.5V-4A2.8 2.8 0 0 1 2.8 -4V-1.5"/></g>`);
   }
   if (o.names !== false) for (const p of doc.points) {
+    if (marks.has(p.id) && !sel.has(p.id)) continue;
     if (ends.has(p.id) && !sel.has(p.id) && !doc.slots.some((s) => sel.has(s.id) && (s.a === p.id || s.b === p.id))) continue;
     const q = pos(p.id);
     out.push(`<text class="m-name" x="${f(q.x + 9 * k)}" y="${f(-q.y - 9 * k)}" font-size="${f(12.5 * k)}" stroke-width="${f(3.5 * k)}">${esc(p.name)}</text>`);
@@ -201,6 +222,16 @@ export function drawSkeleton(s: MSketch, k: number): string {
       : `<circle class="m-skel-dot" cx="${f(n.x)}" cy="${f(-n.y)}" r="${f(1.8 * k)}"/>`)).join("");
 }
 
+/** ingombro delle camme, in qualunque posizione */
+export function camExtent(doc: MechDoc): Pt[] {
+  return doc.cams.flatMap((c) => {
+    const m = camMotion(doc, c), O = pointOf(doc, c.pivot)!;
+    if (!m || !followerOf(doc, c)) return [];
+    const r = camReport(c, m).outer;
+    return [{ x: O.x - r, y: O.y - r }, { x: O.x + r, y: O.y + r }];
+  });
+}
+
 /** rettangolo che contiene i punti dati */
 export function bounds(pts: Pt[]): { x0: number; y0: number; x1: number; y1: number } | null {
   if (!pts.length) return null;
@@ -211,7 +242,7 @@ export function bounds(pts: Pt[]): { x0: number; y0: number; x1: number; y1: num
 
 /** miniatura per la palette, con lo stesso disegno del foglio */
 export function thumbnail(doc: MechDoc, w = 88, h = 62, trace: Pt[] = []): string {
-  const b = bounds([...doc.points, ...trace])!, k = Math.max((b.x1 - b.x0) / (w - 14), (b.y1 - b.y0) / (h - 18), 0.1);
+  const b = bounds([...doc.points, ...camExtent(doc), ...trace])!, k = Math.max((b.x1 - b.x0) / (w - 14), (b.y1 - b.y0) / (h - 18), 0.1);
   const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
   return `<svg class="mech-thumb" viewBox="${f(cx - (w * k) / 2)} ${f(-cy - (h * k) / 2)} ${f(w * k)} ${f(h * k)}" aria-hidden="true">${
     drawMechanism({ ...doc, motors: [], loads: [] }, (id) => pointOf(doc, id)!, { k: k * 0.45, names: false, traces: trace.length ? [{ points: trace, color: "var(--sel)", closed: true }] : [] })}</svg>`;

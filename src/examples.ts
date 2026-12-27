@@ -1,5 +1,5 @@
 /** Meccanismi pronti: gli stessi della sezione «Meccanismi» e del menu Esempi. */
-import { addCylinder, addSlot, addGroundGuide, addLink, addPoint, emptyDoc, type MCylinder, newId, putInSlot, setLoad, type MechDoc, type MPoint } from "./model/doc";
+import { addCam, addCamBody, addCylinder, defaultLaw, addSlot, addGroundGuide, addLink, addPoint, emptyDoc, type MCylinder, newId, putInSlot, setLoad, type MechDoc, type MPoint } from "./model/doc";
 
 type XY = [number, number];
 const rad = (d: number) => (d * Math.PI) / 180;
@@ -164,6 +164,31 @@ function slottedLever(): MechDoc {
   return m.doc;
 }
 
+/** camma con punteria a rullo: stelo in due guide, premuto da una molla rappresentata da una forza costante */
+function camTappet(): MechDoc {
+  const m = new Mech("Camma con punteria");
+  const o = m.ground([0, 0]), body = addCamBody(m.doc, o.id, 25), q = m.point([0, 50]), t = m.point([0, 120], true);
+  const stem = m.link(q, t);
+  m.slide(q, 90); m.slide(t, 90);
+  m.motor(o, body, 60);
+  addCam(m.doc, body.id, o.id, q.id, 10, defaultLaw(20));
+  stem.mass = 0.3;
+  setLoad(m.doc, t.id, { fy: -60 });
+  return m.doc;
+}
+/** camma con bilanciere: il braccio lungo muove una slitta attraverso una bielletta */
+function camRocker(): MechDoc {
+  const m = new Mech("Camma con bilanciere");
+  const o = m.ground([0, 0]), body = addCamBody(m.doc, o.id, 25), d = m.ground([90, 45]), q = m.point([10, 50]), e = m.point([180, 45]), s = m.point([180, 115], true);
+  m.link(d, q, e); m.link(e, s);
+  m.slide(s, 90);
+  m.motor(o, body, 60);
+  const c = addCam(m.doc, body.id, o.id, q.id, 10, [[90, 14], [90, 14], [110, 0], [70, 0]].map(([deg, to]) => ({ deg: deg!, to: to!, profile: "poly5" })));
+  c.phase = 0;
+  setLoad(m.doc, s.id, { fy: 40 });
+  return m.doc;
+}
+
 export interface Example { id: string; name: string; note: string; build: () => MechDoc }
 export const EXAMPLES: Example[] = [
   { id: "biella", name: "Biella-manovella", note: "Rotazione in moto alternativo", build: () => sliderCrank() },
@@ -176,6 +201,8 @@ export const EXAMPLES: Example[] = [
   { id: "scozzese", name: "Quadro scozzese", note: "Moto sinusoidale puro", build: scotchYoke },
   { id: "hoecken", name: "Hoecken", note: "Tratto quasi rettilineo", build: hoecken },
   { id: "jansen", name: "Gamba di Jansen", note: "Meccanismo che cammina, 7 corpi mobili", build: jansen },
+  { id: "camma", name: "Camma con punteria", note: "Salita, sosta, discesa, sosta", build: camTappet },
+  { id: "bilanciere-camma", name: "Camma con bilanciere", note: "Il bilanciere muove una slitta", build: camRocker },
   { id: "sollevatore", name: "Sollevatore", note: "Leva mossa da un cilindro, con carico", build: lift },
   { id: "ginocchiera", name: "Pressa a ginocchiera", note: "La spinta cresce a fine corsa", build: togglePress },
   { id: "sequenza", name: "Cilindri in sequenza", note: "Ciclo A+ B+ B− A−", build: sequence },
