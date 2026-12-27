@@ -3,6 +3,11 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.18.0 · 2026-12-27
+
+- **Palette a scomparsa**, come in Pneutrack: un clic sulla sezione già aperta della barra a sinistra la nasconde, un clic su una sezione qualsiasi la riapre. La scelta resta salvata nel browser.
+- Nascondendo o riaprendo la palette il disegno resta fermo sullo schermo, con lo stesso ingrandimento.
+
 ## 0.17.0 · 2026-12-27
 
 - **Menu del tasto destro**: sul foglio apre i comandi adatti a punto, asta, cilindro, asola, camma, selezione di più elementi o foglio vuoto. C'è anche in Simula, nell'Editor e nello scheletro.

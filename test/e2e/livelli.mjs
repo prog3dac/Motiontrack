@@ -98,7 +98,6 @@ assert.deepEqual(copied.links.slice(0, total).map((l) => l.layers), d.links.slic
 await page.keyboard.press("Control+z"); await eye.click();
 
 // l'ultimo livello visibile non si spegne; in Simula il menu resta
-await page.click('[data-rail="layers"]');
 await card(1).locator(".eye").click();
 assert.match(await toast(), /Almeno un livello/);
 await card(1).getByRole("button", { name: "Elimina" }).click();
