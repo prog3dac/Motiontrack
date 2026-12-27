@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione 0.2.0.
+Aggiornato alla versione 0.3.0.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -22,9 +22,10 @@ La sezione **Disegna** contiene gli elementi:
 |---|---|---|
 | Seleziona e sposta | V | Sposta punti e aste. Un punto lasciato sopra un altro si unisce a quello |
 | Asta | A | Si trascina da un punto all'altro, oppure due clic. Se parte da un'asta, vi aggiunge un punto |
+| Asola | S | Si trascina dentro un'asta, da un estremo all'altro |
 | Cilindro | C | Si trascina dall'attacco della camicia a quello dello stelo |
 | Cerniera a telaio | T | Fissa o libera un punto |
-| Corsoio su guida | G | Il punto scorre su una guida fissa, oppure lungo l'asta che ha sotto |
+| Corsoio su guida | G | Il punto scorre nell'asola o lungo l'asta che ha sotto, altrimenti su una guida fissa |
 | Motore | M | Fa girare un'asta attorno a una cerniera a telaio |
 | Punto e traiettoria | P | Aggiunge un punto a un'asta e ne mostra la traiettoria |
 
@@ -32,6 +33,47 @@ La sezione **Disegna** contiene gli elementi:
 - Spostare un punto cambia le lunghezze delle aste collegate.
 - I punti si agganciano alla griglia. Alt sospende l'aggancio.
 - Rotella: zoom. Spazio e trascinamento, o tasto centrale: sposta la vista. Due dita su tablet.
+
+## Asole nelle leve
+
+1. Con lo strumento **Asola** (S) trascina dentro un'asta. In un'asta semplice l'asola sta sull'asse; Alt la lascia libera.
+2. Trascina sull'asola il punto di un'altra asta: diventa il suo perno. Anche un'asta nuova che finisce sull'asola ci si collega.
+
+Fai clic sull'asola per scriverne larghezza, interasse e posizione. L'**interasse** è la distanza tra i centri dei due estremi, cioè la corsa disponibile
+per il perno. Con Forma l'asola diventa un arco centrato in un altro punto dello stesso elemento, fino a mezzo giro.
+
+Il perno non può uscire: se arriva in fondo, il meccanismo si ferma lì e il motore inverte. In Simula i Risultati riportano la corsa del perno e il
+margine rimasto ai due estremi. Per togliere il perno dall'asola, cambia il suo Vincolo.
+
+## Quotare e bloccare un elemento
+
+Doppio clic su un'asta, oppure **Quota** (Q): l'elemento si apre da solo in un ambiente a parte.
+
+| Strumento | Tasto | Cosa fa |
+|---|---|---|
+| Quota | D | Distanza tra due elementi, lunghezza di una linea, raggio di un cerchio, angolo tra due linee |
+| Angolo | A | Angolo tra due linee, o tra tre punti con il vertice per secondo |
+| Foro | F | Nuova cerniera dell'elemento. Su una linea, un cerchio o un loro incrocio ci resta sopra |
+| Asola | S | Clic sul centro dei due estremi |
+| Linea e Cerchio di costruzione | L, C | Geometrie di aiuto: servono a quotare e nel foglio non compaiono |
+
+- Fatta la quota, scrivi il valore e premi Invio. Doppio clic sul numero per cambiarlo, trascinamento per spostarlo. Tra due punti la quota può essere allineata, orizzontale o verticale.
+- Per la lunghezza di una linea o un raggio: clic sull'elemento, poi clic nel vuoto.
+- I **vincoli** si applicano agli elementi scelti con Maiusc + clic: orizzontale, verticale, parallele, perpendicolari, coincidenti, tangenti, uguali, punto medio.
+- L'origine è nel primo punto dell'elemento e l'asse X passa per il secondo. Orizzontale e verticale si intendono rispetto a quell'asse, non al foglio.
+- In alto si legge quante quote mancano. I punti cerchiati in blu si possono ancora muovere. Una quota già determinata dalle altre viene rifiutata, con il suo valore.
+
+**Blocca e chiudi** riporta l'elemento nel foglio con la forma fissata: compare un lucchetto e nessuna operazione sul foglio la cambia, nemmeno il trascinamento o
+l'eliminazione. L'elemento può ancora ruotare e spostarsi. Per modificarlo, riaprilo e premi Sblocca, oppure togli la spunta Blocca forma e misure.
+Anche una cerniera a telaio si può bloccare, dal suo pannello.
+
+Le altre aste restano uguali. Se con la nuova forma il meccanismo non si chiude, si adattano quelle non bloccate e un avviso dice quali.
+Se un elemento quotato ma non bloccato cambia sul foglio, alla riapertura le sue quote prendono i valori nuovi.
+
+## Angoli e distanze tra elementi
+
+Con Maiusc + clic scegli due aste: il pannello mostra l'**angolo** tra loro. Scegli due punti: mostra la **distanza**. Scrivendo il valore il meccanismo si porta in quella
+posizione e le aste restano uguali. Tra due cerniere a telaio si sposta la seconda.
 
 ## Motori e cilindri
 
@@ -100,5 +142,5 @@ Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori man
 
 - **Salva** conserva il progetto nel browser, solo su quel dispositivo. **Esporta file .motiontrack** serve per copie e altri computer.
 - **Esporta disegno SVG** è in scala: un millimetro del meccanismo è un millimetro sul foglio.
-- **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, cilindri, cerniere, guide, traiettorie, quote e nomi. Contiene gli assi, non i contorni delle aste.
+- **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, cerniere, guide, traiettorie, quote e nomi. Contiene gli assi delle aste, non i contorni; le asole hanno il contorno vero.
 - **Esporta dati CSV** contiene tutto il ciclo, forze comprese se ci sono carichi, con punto e virgola e virgola decimale, da aprire con Excel.

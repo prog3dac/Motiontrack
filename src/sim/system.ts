@@ -5,7 +5,8 @@
  *
  * Le stesse formule sono spiegate in docs/manuale/calcoli.md.
  */
-import { type MechDoc, linkOf, usedPoints } from "../model/doc";
+import { corePoints, type MechDoc, linkOf, slotOf, usedPoints } from "../model/doc";
+import { slotPath } from "../model/slots";
 import { cylinderDrive, motorDrive } from "./drive";
 
 type Vec = Float64Array;
@@ -37,6 +38,8 @@ export interface System {
   index: Map<string, number>;
   /** elemento di ogni riga di azionamento e braccio che trasforma la forza del vincolo in coppia (mm) o in spinta (1) */
   drivers: { id: string; type: "motor" | "cylinder"; arm(q: Vec): number }[];
+  /** perni nelle asole: quanto manca all'estremo più vicino, mm (negativo se è uscito) */
+  stops: { point: string; slot: string; margin(q: Vec): number }[];
 }
 
 /** base del riferimento di un corpo: i suoi primi due punti, oppure i due più lontani se i primi sono troppo vicini */
@@ -53,15 +56,17 @@ export function basePair(doc: MechDoc, linkId: string): [string, string] {
 }
 
 /** coordinate di un punto nel riferimento del corpo, in mm: lungo la base e perpendicolare (a sinistra) */
-export function localOf(doc: MechDoc, linkId: string, pointId: string): [number, number] {
-  const [a, b, p] = [...basePair(doc, linkId), pointId].map((id) => doc.points.find((q) => q.id === id)! as XY) as [XY, XY, XY];
+export function localOf(doc: MechDoc, linkId: string, pointId: string, shape?: ReadonlyMap<string, XY>): [number, number] {
+  const [a, b, p] = [...basePair(doc, linkId), pointId].map((id) => shape?.get(id) ?? doc.points.find((q) => q.id === id)! as XY) as [XY, XY, XY];
   const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1, rx = p.x - a.x, ry = p.y - a.y;
   return [(rx * dx + ry * dy) / L, (dx * ry - dy * rx) / L];
 }
-interface XY { x: number; y: number }
+export interface XY { x: number; y: number }
 
 /** misure diverse da quelle disegnate: distanza tra i punti base di un corpo, o posizione di un altro suo punto */
-export interface Override { link: string; length?: number; local?: { point: string; u: number; v: number } }
+export interface Override { link: string; length?: number; local?: { point: string; u: number; v: number };
+  /** tutta la forma: posizioni dei punti del corpo in un riferimento qualsiasi */
+  shape?: ReadonlyMap<string, XY> }
 
 export function buildSystem(doc: MechDoc, change?: Override): System {
   const N = doc.points.length;
@@ -88,7 +93,7 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
     const dx = q0[b]! - q0[a]!, dy = q0[b + 1]! - q0[a + 1]!;
     const drawn = Math.hypot(dx, dy);
     const ov = change?.link === l.id ? change : undefined;
-    const L = ov?.length ?? drawn;
+    const sh = ov?.shape, L = ov?.length ?? (sh ? Math.hypot(sh.get(idb)!.x - sh.get(ida)!.x, sh.get(idb)!.y - sh.get(ida)!.y) : drawn);
     if (!(L > 1e-9) || !(drawn > 1e-9)) continue; // asta di lunghezza nulla: la segnala la validazione
     size = Math.max(size, L);
     // distanza costante: (|d|² − L²) / 2L = 0
@@ -105,7 +110,7 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
     for (const id of l.points) {
       if (id === ida || id === idb) continue;
       const p = at(id);
-      const [u, v] = ov?.local?.point === id ? [ov.local.u, ov.local.v] : localOf(doc, l.id, id);
+      const [u, v] = ov?.local?.point === id ? [ov.local.u, ov.local.v] : localOf(doc, l.id, id, sh);
       const al = u / L, be = v / L;
       rows.push({
         owner: l.id,
@@ -119,8 +124,27 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
     }
   }
 
+  const stops: System["stops"] = [];
   for (const g of doc.guides) {
     const p = at(g.point);
+    if (g.on.type === "slot") {
+      const sl = slotOf(doc, g.on.slot)!, sh = change?.link === sl.link ? change.shape : undefined;
+      const a = at(sl.a), b = at(sl.b), c = sl.c ? at(sl.c) : -1, xy = (q: Vec, i: number) => ({ x: q[i]!, y: q[i + 1]! });
+      const pt = (id: string) => sh?.get(id) ?? xy(q0, at(id));
+      stops.push({ point: g.point, slot: sl.id, margin: (q) => { const w = slotPath(xy(q, a), xy(q, b), c < 0 ? undefined : xy(q, c)), t = w.along(xy(q, p)); return Math.min(t, w.length - t); } });
+      if (c >= 0) {
+        // asola ad arco: distanza costante dal centro
+        const R = Math.hypot(pt(sl.a).x - pt(sl.c!).x, pt(sl.a).y - pt(sl.c!).y);
+        if (!(R > 1e-9)) continue;
+        rows.push({
+          owner: sl.link,
+          phi: (q) => ((q[p]! - q[c]!) ** 2 + (q[p + 1]! - q[c + 1]!) ** 2 - R * R) / (2 * R),
+          jac: (q, _t, add) => { const ex = (q[p]! - q[c]!) / R, ey = (q[p + 1]! - q[c + 1]!) / R; add(p, ex); add(p + 1, ey); add(c, -ex); add(c + 1, -ey); },
+          gamma: (_q, v) => -((v[p]! - v[c]!) ** 2 + (v[p + 1]! - v[c + 1]!) ** 2) / R,
+        });
+        continue;
+      }
+    }
     if (g.on.type === "ground") {
       const th = (g.on.angle * Math.PI) / 180, nx = -Math.sin(th), ny = Math.cos(th);
       const x0 = q0[p]!, y0 = q0[p + 1]!;
@@ -130,14 +154,16 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
         jac: (_q, _t, add) => { add(p, nx); add(p + 1, ny); },
       });
     } else {
-      const a = at(g.on.a), b = at(g.on.b);
+      // retta di un corpo, o asse di un'asola diritta: il perno di un'asola sta sempre sull'asse
+      const sl = g.on.type === "slot" ? slotOf(doc, g.on.slot)! : null, on = g.on.type === "link" ? g.on : { link: sl!.link, a: sl!.a, b: sl!.b };
+      const a = at(on.a), b = at(on.b);
       const dx0 = q0[b]! - q0[a]!, dy0 = q0[b + 1]! - q0[a + 1]!;
       const L = Math.hypot(dx0, dy0);
       if (!(L > 1e-9)) continue;
       // distanza dalla retta a–b uguale a quella disegnata (0 se il punto è sulla retta)
-      const h = (dx0 * (q0[p + 1]! - q0[a + 1]!) - dy0 * (q0[p]! - q0[a]!)) / L;
+      const h = sl ? 0 : (dx0 * (q0[p + 1]! - q0[a + 1]!) - dy0 * (q0[p]! - q0[a]!)) / L;
       rows.push({
-        owner: g.on.link,
+        owner: on.link,
         phi: (q) => ((q[b]! - q[a]!) * (q[p + 1]! - q[a + 1]!) - (q[b + 1]! - q[a + 1]!) * (q[p]! - q[a]!)) / L - h,
         jac: (q, _t, add) => {
           const dx = q[b]! - q[a]!, dy = q[b + 1]! - q[a + 1]!, rx = q[p]! - q[a]!, ry = q[p + 1]! - q[a + 1]!;
@@ -156,7 +182,7 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
     const l = linkOf(doc, m.link)!;
     // il punto del corpo più lontano dalla cerniera segue la direzione u(t) del motore
     let far = -1, d = 0;
-    for (const id of l.points) {
+    for (const id of corePoints(doc, l)) {
       const e = Math.hypot(q0[at(id)]! - q0[p]!, q0[at(id) + 1]! - q0[p + 1]!);
       if (e > d) { d = e; far = at(id); }
     }
@@ -198,7 +224,7 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
       },
     });
   }
-  return { q0, col, n, rows, motorRows: drivers.length, size, index, drivers };
+  return { q0, col, n, rows, motorRows: drivers.length, size, index, drivers, stops };
 }
 
 /** jacobiano denso, una riga per vincolo */

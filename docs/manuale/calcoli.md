@@ -10,6 +10,8 @@ Le incognite sono le coordinate dei punti mobili. Ogni elemento scrive le sue eq
 | Altro punto P di un corpo | coordinate costanti rispetto ad A–B: P = A + α·AB + β·AB⊥ (due equazioni) |
 | Corsoio su guida fissa | distanza dalla retta della guida = 0 |
 | Corsoio lungo A–B | distanza dalla retta A–B uguale a quella disegnata |
+| Asola diritta | distanza del perno dall'asse dell'asola = 0 |
+| Asola ad arco | distanza del perno dal centro dell'arco = raggio |
 | Motore | direzione dell'asta data dall'angolo iniziale più la rotazione al tempo t |
 | Cilindro | distanza tra gli attacchi = lunghezza disegnata ± corsa · s(t) |
 
@@ -44,6 +46,19 @@ Vengono dalle equazioni derivate rispetto al tempo, non da differenze tra posizi
 dei vincoli e γ raccoglie i termini centripeti e di Coriolis. Nei punti di cambio, per esempio un parallelogramma con le aste allineate, il sistema è
 singolare e si interpolano le posizioni vicine.
 
+## Asole
+
+La posizione del perno si misura lungo l'asse, da un centro all'altro. Quando uscirebbe dai due estremi il passo non è accettato e il fine corsa si trova per
+bisezione, come per una manovella che non fa il giro. Il gioco tra perno e asola è zero: la larghezza conta solo per il disegno e per il DXF.
+
+## Quote di un elemento
+
+Ogni quota e ogni vincolo è un'equazione nelle coordinate di punti, nodi e raggi; gli angoli sono moltiplicati per la dimensione dell'elemento, così hanno la
+stessa scala delle distanze. Le equazioni si risolvono con il metodo di Newton, scegliendo a ogni passo lo spostamento più piccolo. Le quote che mancano sono le incognite meno il
+rango delle equazioni. Un valore nuovo si raggiunge in 12 passi, per restare nella stessa configurazione.
+
+Sul foglio lo stesso metodo tiene rigidi gli elementi bloccati e quelli con asole mentre si trascina un punto. L'errore ammesso è un miliardesimo della dimensione.
+
 ## Forze
 
 Noti il moto e i carichi, le forze dei vincoli λ risolvono Jᵀ·λ = M·a − F (dinamica inversa). Da λ si ricavano:
@@ -52,7 +67,7 @@ Noti il moto e i carichi, le forze dei vincoli λ risolvono Jᵀ·λ = M·a − 
 - spinta del cilindro, positiva quando lo stelo spinge;
 - reazione in una cerniera a telaio: risultante sul telaio. Nelle altre cerniere: la più grande tra le forze che le aste collegate esercitano sul perno.
 
-Un'asta di due punti ha massa uniforme, con la sua inerzia di rotazione. La massa di un corpo con più punti è divisa in parti uguali sui suoi punti: è
+Un'asta di due punti ha massa uniforme, con la sua inerzia di rotazione. Gli estremi delle asole non contano e il materiale tolto non si sottrae. La massa di un corpo con più punti è divisa in parti uguali sui suoi punti: è
 un'approssimazione. La gravità è 9,80665 m/s². Le cerniere e le guide sono senza attrito. La resistenza di un punto si oppone alla sua velocità e si annulla
 con continuità quando il punto si ferma. Con vincoli ridondanti le coppie e le spinte sono giuste, ma la ripartizione delle reazioni tra gli appoggi non è
 unica: si riporta quella di norma minima.
@@ -90,3 +105,5 @@ I test confrontano biella-manovella (40 e 120 mm, con disassamento 0, 10 e −30
 lo scarto massimo ammesso sulle posizioni è 0,0000001 mm.
 Per le forze confrontano la coppia del biella-manovella con il lavoro virtuale, il peso e la forza centrifuga di una manovella con le formule, la coppia J·α di un'asta
 accelerata e la spinta di un cilindro con l'equilibrio dei momenti. Per la ricerca controllano che una curva nota si ritrovi entro il 2% della sua larghezza.
+Per le asole confrontano velocità e accelerazione angolare della leva con le formule del glifo oscillante, e gli angoli di arresto con quelli geometrici.
+Per le quote controllano fori, angoli e tangenze con i valori esatti, il rifiuto delle quote ripetute o incompatibili e che un elemento bloccato resti uguale trascinandone i punti.

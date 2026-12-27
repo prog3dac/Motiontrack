@@ -1,5 +1,6 @@
 /** Gradi di libertà e controllo del meccanismo. */
-import { type MechDoc, dist, guideOf, linkOf, pointOf, usedPoints } from "../model/doc";
+import { corePoints, type MechDoc, dist, guideOf, linkOf, pointOf, slotOf, usedPoints } from "../model/doc";
+import { slotPath } from "../model/slots";
 import type { Cycle, Sample } from "./cycle";
 import { buildSystem, jacobian, rank } from "./system";
 
@@ -30,6 +31,15 @@ export function analyse(doc: MechDoc): Analysis {
     const p = pointOf(doc, g.point)!;
     if (p.kind === "ground") err(`Il punto ${p.name} è a telaio e non può scorrere su una guida.`, [p.id]);
     if (g.on.type === "link" && dist(pointOf(doc, g.on.a)!, pointOf(doc, g.on.b)!) < 1e-6) err(`La guida di ${p.name} non ha direzione: i suoi due punti coincidono.`, [p.id]);
+  }
+  for (const s of doc.slots) {
+    const [a, b, c] = [s.a, s.b, s.c].map((id) => (id ? pointOf(doc, id) : undefined));
+    if (dist(a!, b!) < 1e-6) err(`L'asola ${s.name} ha lunghezza nulla.`, [s.id]);
+    else if (c && Math.abs(dist(a!, c) - dist(b!, c)) > 1e-5 * Math.max(1, dist(a!, c))) err(`Gli estremi dell'asola ${s.name} non sono alla stessa distanza dal centro dell'arco.`, [s.id]);
+  }
+  for (const g of doc.guides) if (g.on.type === "slot") {
+    const s = slotOf(doc, g.on.slot)!, p = pointOf(doc, g.point)!, w = slotPath(pointOf(doc, s.a)!, pointOf(doc, s.b)!, s.c ? pointOf(doc, s.c) : undefined), t = w.along(p), eps = 1e-5 * Math.max(1, w.length);
+    if (dist(w.at(t), p) > eps || t < -eps || t > w.length + eps) err(`Il perno ${p.name} è fuori dall'asola ${s.name}.`, [p.id]);
   }
   for (const m of doc.motors) {
     const name = pointOf(doc, m.pivot)!.name;
@@ -76,13 +86,14 @@ export interface Family {
 export const describe = (doc: MechDoc) => family(doc)?.name ?? null;
 
 export function family(doc: MechDoc): Family | null {
-  if (doc.motors.length !== 1 || doc.cylinders.length) return null;
-  const len = (id: string) => { const l = linkOf(doc, id)!; return dist(pointOf(doc, l.points[0]!)!, pointOf(doc, l.points[1]!)!); };
+  if (doc.motors.length !== 1 || doc.cylinders.length || doc.guides.some((g) => g.on.type === "slot")) return null;
+  const len = (id: string) => { const l = corePoints(doc, linkOf(doc, id)!); return dist(pointOf(doc, l[0]!)!, pointOf(doc, l[1]!)!); };
   const crank = linkOf(doc, doc.motors[0]!.link)!, o = pointOf(doc, doc.motors[0]!.pivot)!;
   // si guarda la catena manovella → biella → bilanciere (o corsoio), qualunque cosa ci sia attaccata dopo
-  for (const b of crank.points.filter((p) => p !== o.id)) for (const rod of doc.links) {
-    if (rod === crank || !rod.points.includes(b)) continue;
-    for (const c of rod.points.filter((p) => p !== b)) {
+  const core = (l: { id: string }) => corePoints(doc, linkOf(doc, l.id)!);
+  for (const b of core(crank).filter((p) => p !== o.id)) for (const rod of doc.links) {
+    if (rod === crank || !core(rod).includes(b)) continue;
+    for (const c of core(rod).filter((p) => p !== b)) {
       const B = pointOf(doc, b)!, C = pointOf(doc, c)!, g = guideOf(doc, c);
       if (doc.links.length !== 2 && doc.links.length !== 3) continue;
       if (g?.on.type === "ground" && doc.links.length === 2) {
@@ -91,8 +102,8 @@ export function family(doc: MechDoc): Family | null {
         return { name: e < 1e-6 ? "Manovellismo di spinta centrato" : "Manovellismo di spinta eccentrico (deviato)", b, c };
       }
       const rocker = doc.links.find((l) => l !== rod && l !== crank && l.points.includes(c) && l.points.some((p) => p !== c && pointOf(doc, p)!.kind === "ground"));
-      if (!rocker || crank.points.length !== 2 || rocker.points.length !== 2) continue;
-      const D = pointOf(doc, rocker.points.find((p) => p !== c)!)!;
+      if (!rocker || core(crank).length !== 2 || core(rocker).length !== 2) continue;
+      const D = pointOf(doc, core(rocker).find((p) => p !== c)!)!;
       const f = dist(o, D), a = len(crank.id), r = dist(B, C), k = len(rocker.id);
       const all = [f, a, r, k].sort((x, y) => x - y) as [number, number, number, number];
       const is = (name: string): Family => ({ name, b, c, d: D.id });

@@ -2,7 +2,7 @@
  * Calcolo del ciclo completo: posizioni, velocità e accelerazioni a passo costante di manovella.
  * Se il meccanismo arriva a fine corsa il motore inverte, e il ciclo va avanti e indietro.
  */
-import { cylinderOf, type MechDoc, type MPoint, pointOf } from "../model/doc";
+import { cylinderOf, linkOf, type MechDoc, type MPoint, pointOf } from "../model/doc";
 import { mainMotor, programTime } from "./drive";
 import { basePair, buildSystem, localOf, type Override, solveMotion, solvePosition, type System, tangent } from "./system";
 
@@ -29,6 +29,8 @@ export interface Cycle {
   stop: number | null;
   /** il ciclo si legge meglio in gradi di manovella che in secondi */
   byAngle: boolean;
+  /** perni arrivati in fondo a un'asola nel punto in cui il moto si ferma */
+  slotEnd: string[];
   index: Map<string, number>;
 }
 
@@ -41,6 +43,8 @@ const pose = (s: System, q: Float64Array, t: number): Pose => ({ t, q, ...solveM
 function step(s: System, from: Pose, t: number, history: Pose[], depth = 0): Pose | null {
   const accept = (guess: Float64Array): Pose | null => {
     const q = solvePosition(s, guess, t);
+    // un perno non può uscire dalla sua asola: per il meccanismo è un fine corsa
+    if (q && s.stops.some((x) => x.margin(q) < -1e-6 * s.size)) return null;
     return q && maxDiff(q, guess) <= 0.25 * maxDiff(guess, from.q) + 1e-6 * s.size ? pose(s, q, t) : null;
   };
   if (history.length >= 3) {
@@ -58,7 +62,7 @@ function step(s: System, from: Pose, t: number, history: Pose[], depth = 0): Pos
 }
 
 /** percorre il moto da t = 0 con passo dt; si ferma dopo `count` passi o a fine corsa */
-function run(s: System, dt: number, count: number): { poses: Pose[]; blocked: boolean; end: number } {
+function run(s: System, dt: number, count: number): { poses: Pose[]; blocked: boolean; end: number; last?: Pose } {
   const poses = [pose(s, s.q0, 0)];
   for (let i = 1; i <= count; i++) {
     const p = step(s, poses[i - 1]!, i * dt, poses);
@@ -69,7 +73,7 @@ function run(s: System, dt: number, count: number): { poses: Pose[]; blocked: bo
         const f = (lo + hi) / 2, q = step(s, last, (i - 1 + f) * dt, [], 6);
         if (q) { lo = f; last = q; } else hi = f;
       }
-      return { poses, blocked: true, end: (i - 1 + lo) * dt };
+      return { poses, blocked: true, end: (i - 1 + lo) * dt, last };
     }
     poses.push(p);
   }
@@ -126,11 +130,11 @@ export function computeCycle(doc: MechDoc, degStep = 1): Cycle | null {
     smooth(fwd.poses);
     return {
       samples: fwd.poses.map((p) => ({ t: p.t, drive: p.t, angle: p.t * deg, q: p.q, v: p.v, a: p.a })),
-      period: T * turns, closed: same(fwd.poses[fwd.poses.length - 1]!), limits: null, stop: null, byAngle: !!main, index: s.index,
+      period: T * turns, closed: same(fwd.poses[fwd.poses.length - 1]!), limits: null, stop: null, slotEnd: [], byAngle: !!main, index: s.index,
     };
   }
   // un motore continuo ha due fine corsa; un programma parte dalla posizione disegnata e si ferma dove si blocca
-  const back = programs.length ? { poses: [fwd.poses[0]!], end: 0 } : run(s, -dt, perT * turns);
+  const back: ReturnType<typeof run> = programs.length ? { poses: [fwd.poses[0]!], blocked: true, end: 0 } : run(s, -dt, perT * turns);
   smooth(fwd.poses); smooth(back.poses);
   const f = fwd.poses, b = back.poses;
   if (f.length + b.length < 3) return null;
@@ -143,6 +147,7 @@ export function computeCycle(doc: MechDoc, degStep = 1): Cycle | null {
   }));
   return {
     samples, period: (samples.length - 1) * dt, closed: true, byAngle: false,
+    slotEnd: [...new Set([fwd.last, back.last].flatMap((p) => (p ? s.stops.filter((x) => x.margin(p.q) < 1e-3 * s.size).map((x) => x.point) : [])))],
     limits: programs.length ? null : { min: back.end * deg, max: fwd.end * deg }, stop: programs.length ? fwd.end : null, index: s.index,
   };
 }
@@ -207,6 +212,12 @@ export function withMeasure(doc: MechDoc, change: Override): Float64Array | null
   const cyl = cylinderOf(doc, change.link);
   const [a, b] = cyl ? [pointOf(doc, cyl.a)!, pointOf(doc, cyl.b)!] : basePair(doc, change.link).map((id) => doc.points.find((p) => p.id === id)!) as MPoint[] as [MPoint, MPoint];
   const L0 = Math.hypot(a.x - b.x, a.y - b.y);
+  if (change.shape) {
+    // la forma cambia a poco a poco, nel riferimento della base del corpo
+    const ids = linkOf(doc, change.link)!.points, frame = basePair(doc, change.link);
+    const to = new Map(ids.map((id) => [id, id === frame[0] ? [0, 0] : localOf(doc, change.link, id, change.shape)] as const)), was = new Map(ids.map((id) => [id, localOf(doc, change.link, id)] as const));
+    return morph(buildSystem(doc).q0, (f) => ({ t: 0, s: buildSystem(doc, { link: change.link, shape: new Map(ids.map((id) => { const u = was.get(id)!, v = to.get(id)!; return [id, { x: u[0] + (v[0]! - u[0]) * f, y: u[1] + (v[1]! - u[1]) * f }]; })) }) }));
+  }
   const from = change.local ? localOf(doc, change.link, change.local.point) : [0, 0] as [number, number];
   return morph(buildSystem(doc).q0, (f) => ({
     t: 0,
@@ -223,4 +234,58 @@ export function withRotation(doc: MechDoc, link: string, pivot: string, deg: num
   // un motore provvisorio che in un secondo fa la rotazione chiesta
   const s = buildSystem({ ...doc, cylinders: [], motors: [{ id: "tmp", pivot, link, rpm: deg / 6 }] });
   return morph(s.q0, (f) => ({ s, t: f }));
+}
+
+/**
+ * Porta una misura tra elementi diversi al valore dato, lasciando rigidi tutti i corpi: l'angolo dal primo al secondo
+ * corpo (gradi), oppure la distanza tra due punti (mm). Null se il meccanismo non ci arriva.
+ */
+export function withPose(doc: MechDoc, m: { type: "angle"; a: string; b: string } | { type: "distance"; a: string; b: string }, value: number): Float64Array | null {
+  const s = buildSystem({ ...doc, motors: [], cylinders: [] }), at = (id: string) => s.index.get(id)! * 2;
+  if (m.type === "distance") {
+    const a = at(m.a), b = at(m.b), L0 = Math.hypot(s.q0[b]! - s.q0[a]!, s.q0[b + 1]! - s.q0[a + 1]!);
+    return morph(s.q0, (f) => {
+      const L = L0 + (value - L0) * f;
+      return { t: 0, s: { ...s, rows: [...s.rows, { owner: null, phi: (q) => Math.hypot(q[b]! - q[a]!, q[b + 1]! - q[a + 1]!) - L,
+        jac: (q, _t, add) => { const dx = q[b]! - q[a]!, dy = q[b + 1]! - q[a + 1]!, d = Math.hypot(dx, dy) || 1; add(b, dx / d); add(b + 1, dy / d); add(a, -dx / d); add(a + 1, -dy / d); } }] } };
+    });
+  }
+  const [a, b] = basePair(doc, m.a).map(at) as [number, number], [c, d] = basePair(doc, m.b).map(at) as [number, number];
+  const now = between(s.q0, a, b, c, d);
+  let turn = (value - now) % 360;
+  if (turn > 180) turn -= 360; else if (turn < -180) turn += 360;
+  return morph(s.q0, (f) => {
+    const th = ((now + turn * f) * Math.PI) / 180, cs = Math.cos(th), sn = Math.sin(th), S = s.size;
+    // (u × w)·cos θ − (u · w)·sin θ = 0, con u e w direzioni dei due corpi divise per la dimensione del meccanismo
+    return { t: 0, s: { ...s, rows: [...s.rows, { owner: null,
+      phi: (q) => { const ux = q[b]! - q[a]!, uy = q[b + 1]! - q[a + 1]!, wx = q[d]! - q[c]!, wy = q[d + 1]! - q[c + 1]!; return ((ux * wy - uy * wx) * cs - (ux * wx + uy * wy) * sn) / S; },
+      jac: (q, _t, add) => {
+        const ux = (q[b]! - q[a]!) / S, uy = (q[b + 1]! - q[a + 1]!) / S, wx = (q[d]! - q[c]!) / S, wy = (q[d + 1]! - q[c + 1]!) / S;
+        const gx = wy * cs - wx * sn, gy = -wx * cs - wy * sn, hx = -uy * cs - ux * sn, hy = ux * cs - uy * sn;
+        add(b, gx); add(b + 1, gy); add(a, -gx); add(a + 1, -gy); add(d, hx); add(d + 1, hy); add(c, -hx); add(c + 1, -hy);
+      } }] } };
+  });
+}
+/** angolo dalla direzione a → b alla direzione c → d, gradi tra −180 e 180 */
+function between(q: Float64Array, a: number, b: number, c: number, d: number): number {
+  const ux = q[b]! - q[a]!, uy = q[b + 1]! - q[a + 1]!, wx = q[d]! - q[c]!, wy = q[d + 1]! - q[c + 1]!;
+  return (Math.atan2(ux * wy - uy * wx, ux * wx + uy * wy) * 180) / Math.PI;
+}
+export function linkAngle(doc: MechDoc, a: string, b: string): number {
+  const s = buildSystem(doc), at = (id: string) => s.index.get(id)! * 2;
+  const [p, q] = basePair(doc, a).map(at) as [number, number], [r, t] = basePair(doc, b).map(at) as [number, number];
+  return between(s.q0, p, q, r, t);
+}
+
+/** sposta la cerniera a telaio `point` in `to` lasciando rigidi tutti i corpi; null se il meccanismo non si chiude */
+export function withGround(doc: MechDoc, point: string, to: { x: number; y: number }): Float64Array | null {
+  const s = buildSystem(doc), i = s.index.get(point)! * 2, x0 = s.q0[i]!, y0 = s.q0[i + 1]!;
+  let q: Float64Array | null = s.q0;
+  for (let k = 1; k <= 40 && q; k++) {
+    const g: Float64Array = Float64Array.from(q);
+    g[i] = x0 + ((to.x - x0) * k) / 40; g[i + 1] = y0 + ((to.y - y0) * k) / 40;
+    const next: Float64Array | null = solvePosition(s, g, 0);
+    q = next && maxDiff(next, g) < 0.35 * s.size ? next : null;
+  }
+  return q;
 }

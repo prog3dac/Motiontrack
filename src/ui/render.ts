@@ -1,5 +1,6 @@
 /** Disegno del meccanismo in SVG. Coordinate in mm con Y verso il basso (−y del modello); i simboli hanno misura costante sullo schermo. */
-import { type MechDoc, guideOf, linksAt, pointOf } from "../model/doc";
+import { corePoints, type MechDoc, guideOf, linksAt, pointOf, slotEnds, slotOf } from "../model/doc";
+import { type SlotPath, slotPath } from "../model/slots";
 
 export interface Pt { x: number; y: number }
 export interface RenderOptions {
@@ -16,6 +17,8 @@ export interface RenderOptions {
   travel?: ReadonlyMap<string, [number, number]>;
   /** frecce dei carichi */
   loads?: boolean;
+  /** lucchetto sugli elementi bloccati */
+  locks?: boolean;
   colors?: ReadonlyMap<string, string>;
 }
 
@@ -44,6 +47,12 @@ export function hull(pts: Pt[]): Pt[] {
 
 const pathOf = (pts: Pt[], close: boolean) => "M" + pts.map((p) => `${f(p.x)} ${f(-p.y)}`).join("L") + (close ? "Z" : "");
 
+/** asse di un'asola, da percorrere con un tratto largo quanto l'asola */
+export function slotLine(w: SlotPath): string {
+  const a = w.at(0), b = w.at(w.length);
+  return `M${f(a.x)} ${f(-a.y)}${w.arc ? `A${f(w.radius)} ${f(w.radius)} 0 0 ${w.arc.dir > 0 ? 0 : 1}` : "L"} ${f(b.x)} ${f(-b.y)}`;
+}
+
 /** terreno: linea con tratteggio obliquo sotto, da x0 a x1 (coordinate locali) */
 function hatched(x0: number, x1: number, y: number, k: number): string {
   let h = "";
@@ -61,12 +70,18 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
   }
   for (const t of o.traces ?? []) out.push(`<path class="m-trace" stroke="${t.color}" stroke-width="${f(1.8 * k)}"${t.dashed ? ` stroke-dasharray="${f(5 * k)} ${f(4 * k)}"` : ""} d="${pathOf(t.points, t.closed)}"/>`);
 
-  const drivers = new Set(doc.motors.map((m) => m.link));
+  const drivers = new Set(doc.motors.map((m) => m.link)), ends = slotEnds(doc);
+  const pathIn = (s: MechDoc["slots"][number]) => slotPath(pos(s.a), pos(s.b), s.c ? pos(s.c) : undefined);
   // i corpi grandi sotto, le aste sopra
   for (const l of [...doc.links].sort((a, b) => b.points.length - a.points.length)) {
     const d = pathOf(hull(l.points.map(pos)), l.points.length > 2);
     const bad = o.bad?.has(l.id) ? " m-bad" : "";
-    let s = `<path class="m-edge${bad}" stroke-width="${f(13 * k)}" d="${d}"/><path class="m-body" stroke-width="${f(10.6 * k)}" d="${d}"/>`;
+    // attorno a un'asola il corpo si allarga: prima tutti i contorni, poi i pieni, poi i vuoti
+    const cuts = doc.slots.filter((x) => x.link === l.id).map((x) => ({ x, d: slotLine(pathIn(x)) }));
+    const stroke = (cls: string, w: number, path: string) => `<path class="${cls}" stroke-width="${f(w)}" d="${path}"/>`;
+    let s = stroke(`m-edge${bad}`, 13 * k, d) + cuts.map((c) => stroke(`m-edge${bad}`, c.x.width + 13 * k, c.d)).join("") +
+      stroke("m-body", 10.6 * k, d) + cuts.map((c) => stroke("m-body", c.x.width + 10.6 * k, c.d)).join("") +
+      cuts.map((c) => stroke(`m-edge m-cut${sel.has(c.x.id) ? " sel" : ""}${o.bad?.has(c.x.id) ? " m-bad" : ""}`, c.x.width + 1.2 * k, c.d) + stroke("m-slot", Math.max(0.1 * k, c.x.width - 1.2 * k), c.d)).join("");
     for (const g of doc.guides) if (g.on.type === "link" && g.on.link === l.id) {
       s += `<path class="m-slot" stroke-width="${f(5 * k)}" d="${pathOf([pos(g.on.a), pos(g.on.b)], false)}"/>`;
     }
@@ -92,6 +107,10 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
   }
   for (const g of doc.guides) {
     const p = pos(g.point);
+    if (g.on.type === "slot") {
+      out.push(`<circle class="m-block" stroke-width="${f(1.4 * k)}" cx="${f(p.x)}" cy="${f(-p.y)}" r="${f(Math.max(4.2 * k, slotOf(doc, g.on.slot)!.width / 2 - 1.4 * k))}"/>`);
+      continue;
+    }
     let deg = 0;
     if (g.on.type === "ground") deg = g.on.angle;
     else { const a = pos(g.on.a), b = pos(g.on.b); deg = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI; }
@@ -112,6 +131,10 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
   }
   for (const p of doc.points) {
     const q = pos(p.id), color = o.colors?.get(p.id);
+    if (ends.has(p.id) && !color && linksAt(doc, p.id).length < 2) {
+      out.push(`<path class="m-mark${sel.has(p.id) ? " sel" : ""}" stroke-width="${f(1.4 * k)}" d="M${f(q.x - 4 * k)} ${f(-q.y)}h${f(8 * k)}M${f(q.x)} ${f(-q.y - 4 * k)}v${f(8 * k)}"/>`);
+      continue;
+    }
     const tracer = color && p.kind !== "ground" && !guideOf(doc, p.id) && linksAt(doc, p.id).length + doc.cylinders.filter((c) => c.a === p.id || c.b === p.id).length < 2;
     out.push(`<circle class="m-pin${sel.has(p.id) ? " sel" : ""}${o.bad?.has(p.id) ? " m-bad" : ""}" cx="${f(q.x)}" cy="${f(-q.y)}" r="${f(4.2 * k)}" stroke-width="${f(1.6 * k)}"${tracer && !sel.has(p.id) ? ` style="fill:${color}"` : ""}/>`);
   }
@@ -131,15 +154,25 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const ux = v.v.x / len, uy = -v.v.y / len, x = v.at.x + v.v.x, y = -v.at.y - v.v.y, s = 7 * k;
     out.push(`<path class="m-vec" stroke="${v.color}" stroke-width="${f(2 * k)}" d="M${f(v.at.x)} ${f(-v.at.y)}L${f(x)} ${f(y)}"/><path fill="${v.color}" d="M${f(x + ux * s)} ${f(y + uy * s)}L${f(x - uy * s * 0.5)} ${f(y + ux * s * 0.5)}L${f(x + uy * s * 0.5)} ${f(y - ux * s * 0.5)}Z"/>`);
   }
-  if (o.lengths) for (const l of doc.links) if (l.points.length === 2) {
-    const [a, b] = l.points.map(pos) as [Pt, Pt], L = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+  if (o.lengths) for (const l of doc.links) if (corePoints(doc, l).length === 2) {
+    const [a, b] = corePoints(doc, l).map(pos) as [Pt, Pt], L = Math.hypot(a.x - b.x, a.y - b.y) || 1;
     // accanto all'asta, dal lato che sta in alto
     let nx = -(b.y - a.y) / L, ny = (b.x - a.x) / L;
     if (ny < 0) { nx = -nx; ny = -ny; }
-    const x = (a.x + b.x) / 2 + nx * 17 * k, y = (a.y + b.y) / 2 + ny * 17 * k;
+    const away = Math.max(0, ...doc.slots.filter((x) => x.link === l.id).map((x) => x.width / 2)) + 17 * k;
+    const x = (a.x + b.x) / 2 + nx * away, y = (a.y + b.y) / 2 + ny * away;
     out.push(`<text class="m-len" x="${f(x)}" y="${f(-y + 4 * k)}" font-size="${f(11.5 * k)}" stroke-width="${f(3 * k)}">${fmt(L, 1)}</text>`);
   }
+  if (o.locks) for (const l of doc.links) if (l.locked) {
+    // sul lato opposto a quello della quota
+    const [a, b] = corePoints(doc, l).map(pos) as [Pt, Pt], L = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+    let nx = -(b.y - a.y) / L, ny = (b.x - a.x) / L;
+    if (ny < 0) { nx = -nx; ny = -ny; }
+    const wide = Math.max(0, ...doc.slots.filter((x) => x.link === l.id).map((x) => x.width / 2)), d = wide + 17 * k;
+    out.push(`<g class="m-lock" transform="translate(${f((a.x + b.x) / 2 - nx * d)} ${f(-((a.y + b.y) / 2 - ny * d))}) scale(${f(k)})"><rect x="-4.5" y="-1.5" width="9" height="7" rx="1"/><path d="M-2.8 -1.5V-4A2.8 2.8 0 0 1 2.8 -4V-1.5"/></g>`);
+  }
   if (o.names !== false) for (const p of doc.points) {
+    if (ends.has(p.id) && !sel.has(p.id) && !doc.slots.some((s) => sel.has(s.id) && (s.a === p.id || s.b === p.id))) continue;
     const q = pos(p.id);
     out.push(`<text class="m-name" x="${f(q.x + 9 * k)}" y="${f(-q.y - 9 * k)}" font-size="${f(12.5 * k)}" stroke-width="${f(3.5 * k)}">${esc(p.name)}</text>`);
   }

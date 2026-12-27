@@ -7,7 +7,8 @@ Disegno e simulazione cinematica di manovellismi piani, nel browser. Impostazion
 - Traiettorie, velocità, accelerazioni, corse, punti morti e gradi di libertà.
 - Forze, coppie e reazioni; angolo di trasmissione; confronto tra varianti.
 - Ricerca del meccanismo da una traiettoria disegnata.
-- Dodici meccanismi pronti, quote modificabili, immagine di sfondo, esportazione SVG, DXF e CSV.
+- Asole nelle leve; ambiente per quotare e bloccare un elemento, con vincoli e geometrie di costruzione.
+- Tredici meccanismi pronti, quote modificabili, immagine di sfondo, esportazione SVG, DXF e CSV.
 
 Manuale: [uso](docs/manuale/README.md) e [calcoli](docs/manuale/calcoli.md).
 

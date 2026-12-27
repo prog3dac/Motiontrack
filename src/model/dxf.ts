@@ -1,12 +1,13 @@
 /** Esportazione DXF (R12, millimetri, scala 1:1): assi delle aste, cerniere, guide, traiettorie, quote. */
-import { type MechDoc, dist, guideOf, pointOf } from "./doc";
+import { corePoints, type MechDoc, dist, guideOf, pointOf, slotEnds } from "./doc";
+import { slotPath } from "./slots";
 
 interface XY { x: number; y: number }
 const n = (v: number) => (Math.abs(v) < 5e-7 ? 0 : v).toFixed(6);
 /** R12 non conosce l'Unicode: i caratteri accentati si scrivono come \U+XXXX, i caratteri di controllo si tolgono */
 const text = (s: string) => s.replace(/[\u0000-\u001f]/g, " ").replace(/[^\u0020-\u007e]/g, (c) => `\\U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}`);
 
-const LAYERS: [string, number][] = [["ASTE", 7], ["CILINDRI", 4], ["CERNIERE", 1], ["GUIDE", 8], ["TRAIETTORIE", 5], ["QUOTE", 3], ["NOMI", 2]];
+const LAYERS: [string, number][] = [["ASTE", 7], ["ASOLE", 6], ["CILINDRI", 4], ["CERNIERE", 1], ["GUIDE", 8], ["TRAIETTORIE", 5], ["QUOTE", 3], ["NOMI", 2]];
 
 export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], travel: ReadonlyMap<string, [number, number]>): string {
   const e: string[] = [];
@@ -15,21 +16,32 @@ export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], tra
   const u = Math.max(1, span / 100); // misura dei simboli e dei testi, proporzionata al disegno
   const line = (l: string, a: XY, b: XY) => e.push(`0\nLINE\n8\n${l}\n10\n${n(a.x)}\n20\n${n(a.y)}\n30\n0.0\n11\n${n(b.x)}\n21\n${n(b.y)}\n31\n0.0`);
   const circle = (l: string, c: XY, r: number) => e.push(`0\nCIRCLE\n8\n${l}\n10\n${n(c.x)}\n20\n${n(c.y)}\n30\n0.0\n40\n${n(r)}`);
+  /** arco antiorario dalla direzione di p a quella di q */
+  const arc = (l: string, c: XY, r: number, p: XY, q: XY) => { const g = (v: XY) => ((Math.atan2(v.y - c.y, v.x - c.x) * 180) / Math.PI + 360) % 360; e.push(`0\nARC\n8\n${l}\n10\n${n(c.x)}\n20\n${n(c.y)}\n30\n0.0\n40\n${n(r)}\n50\n${n(g(p))}\n51\n${n(g(q))}`); };
   const label = (l: string, p: XY, t: string) => e.push(`0\nTEXT\n8\n${l}\n10\n${n(p.x)}\n20\n${n(p.y)}\n30\n0.0\n40\n${n(2 * u)}\n1\n${text(t)}`);
   const poly = (l: string, p: XY[]) => e.push(`0\nPOLYLINE\n8\n${l}\n66\n1\n10\n0.0\n20\n0.0\n30\n0.0\n70\n0\n${p.map((q) => `0\nVERTEX\n8\n${l}\n10\n${n(q.x)}\n20\n${n(q.y)}\n30\n0.0`).join("\n")}\n0\nSEQEND\n8\n${l}`);
 
   for (const l of doc.links) {
-    const p = l.points.map(pos);
+    const p = corePoints(doc, l).map(pos);
     for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++) {
       line("ASTE", p[i]!, p[j]!);
-      if (l.points.length === 2) label("QUOTE", { x: (p[i]!.x + p[j]!.x) / 2 + u, y: (p[i]!.y + p[j]!.y) / 2 + u }, dist(p[i]!, p[j]!).toFixed(1).replace(".", ","));
+      if (p.length === 2) label("QUOTE", { x: (p[i]!.x + p[j]!.x) / 2 + u, y: (p[i]!.y + p[j]!.y) / 2 + u }, dist(p[i]!, p[j]!).toFixed(1).replace(".", ","));
     }
   }
+  for (const s of doc.slots) {
+    const w = slotPath(pos(s.a), pos(s.b), s.c ? pos(s.c) : undefined), h = s.width / 2, L = w.length;
+    const [al, bl, ar, br] = [w.at(0, h), w.at(L, h), w.at(0, -h), w.at(L, -h)] as [XY, XY, XY, XY];
+    if (w.arc) for (const [p, q] of [[al, bl], [ar, br]] as [XY, XY][]) { const r = Math.hypot(p.x - w.arc.c.x, p.y - w.arc.c.y); if (w.arc.dir > 0) arc("ASOLE", w.arc.c, r, p, q); else arc("ASOLE", w.arc.c, r, q, p); }
+    else { line("ASOLE", al, bl); line("ASOLE", ar, br); }
+    arc("ASOLE", w.at(0), h, al, ar); arc("ASOLE", w.at(L), h, br, bl);
+  }
+  const ends = slotEnds(doc);
   for (const c of doc.cylinders) {
     line("CILINDRI", pos(c.a), pos(c.b));
     label("NOMI", { x: (pos(c.a).x + pos(c.b).x) / 2 + u, y: (pos(c.a).y + pos(c.b).y) / 2 - 3 * u }, c.name);
   }
   for (const p of doc.points) {
+    if (ends.has(p.id)) continue;
     const q = pos(p.id), g = guideOf(doc, p.id);
     circle("CERNIERE", q, 1.2 * u);
     if (p.kind === "ground") {

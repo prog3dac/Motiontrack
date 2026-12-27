@@ -1,0 +1,293 @@
+/**
+ * Schizzo quotato di un elemento: punti, asole e geometrie di costruzione legati da quote e vincoli.
+ * Riferimento: origine nel primo punto dell'elemento, asse X verso il secondo.
+ */
+import { type ConstraintType, linkOf, type MConstraint, type MechDoc, type MSketch, type MSlot, pointOf, pruneSketch, slotEnds, slotsOf } from "../model/doc";
+import { slotPath } from "../model/slots";
+import { withMeasure } from "./cycle";
+import { numericJacobian, project, rowBasis } from "./project";
+import { settle, shapeChange } from "./settle";
+
+export interface XY { x: number; y: number }
+export interface Shape { points: { id: string; name: string; x: number; y: number }[]; slots: MSlot[]; sketch: MSketch }
+
+export const emptySketch = (): MSketch => ({ nodes: [], lines: [], circles: [], cons: [] });
+export const DIMENSIONS: ReadonlySet<ConstraintType> = new Set<ConstraintType>(["distance", "angle", "radius"]);
+export const isDim = (c: MConstraint) => DIMENSIONS.has(c.type);
+
+/** forma di un corpo nel suo riferimento */
+export function shapeOf(doc: MechDoc, link: string): Shape {
+  const l = linkOf(doc, link)!, [a, b] = [pointOf(doc, l.points[0]!)!, pointOf(doc, l.points[1]!)!], L = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / L, uy = (b.y - a.y) / L;
+  return {
+    points: l.points.map((id, i) => { const p = pointOf(doc, id)!, dx = p.x - a.x, dy = p.y - a.y; return { id, name: p.name, x: dx * ux + dy * uy, y: i === 1 ? 0 : dy * ux - dx * uy }; }),
+    slots: structuredClone(slotsOf(doc, link)), sketch: structuredClone(l.sketch ?? emptySketch()),
+  };
+}
+
+export type Entity = { kind: "point"; p: XY } | { kind: "line"; a: XY; b: XY } | { kind: "circle"; c: XY; r: number };
+/** lettura delle posizioni: dal vettore delle incognite, o direttamente dallo schizzo */
+interface Reader { point(id: string): XY | undefined; radius(id: string): number }
+
+const reader = (s: Shape): Reader => {
+  const m = new Map<string, XY>([...s.points, ...s.sketch.nodes].map((p) => [p.id, p]));
+  return { point: (id) => m.get(id), radius: (id) => s.sketch.circles.find((c) => c.id === id)!.r };
+};
+export function entity(s: Shape, ref: string, r: Reader = reader(s)): Entity | null {
+  if (ref === "X") return { kind: "line", a: { x: 0, y: 0 }, b: { x: 100, y: 0 } };
+  if (ref === "Y") return { kind: "line", a: { x: 0, y: 0 }, b: { x: 0, y: 100 } };
+  const p = r.point(ref);
+  if (p) return { kind: "point", p };
+  const l = s.sketch.lines.find((x) => x.id === ref) ?? s.slots.find((x) => x.id === ref && !x.c);
+  if (l) { const a = r.point(l.a), b = r.point(l.b); return a && b ? { kind: "line", a, b } : null; }
+  const c = s.sketch.circles.find((x) => x.id === ref), o = c && r.point(c.c);
+  return c && o ? { kind: "circle", c: o, r: r.radius(c.id) } : null;
+}
+
+const len = (a: XY, b: XY) => Math.hypot(b.x - a.x, b.y - a.y);
+/** distanza con segno di p dalla retta a → b, positiva a sinistra */
+const side = (a: XY, b: XY, p: XY) => ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / (len(a, b) || 1);
+const center = (e: Entity): XY => (e.kind === "point" ? e.p : e.kind === "circle" ? e.c : { x: (e.a.x + e.b.x) / 2, y: (e.a.y + e.b.y) / 2 });
+const wrap = (t: number) => Math.atan2(Math.sin(t), Math.cos(t));
+type Line = Extract<Entity, { kind: "line" }>;
+/** angolo in radianti dalla prima alla seconda linea, positivo in senso antiorario */
+function turn(c: MConstraint, a: Line, b: Line): number {
+  const t = (l: Line, f?: boolean) => Math.atan2(l.b.y - l.a.y, l.b.x - l.a.x) + (f ? Math.PI : 0);
+  return wrap(t(b, c.flipB) - t(a, c.flipA));
+}
+
+/** valore attuale di una quota, sempre positivo */
+export function measured(s: Shape, c: MConstraint, r?: Reader): number {
+  const a = entity(s, c.a, r)!, b = c.b === undefined ? null : entity(s, c.b, r)!;
+  if (c.type === "radius") return a.kind === "circle" ? a.r : 0;
+  if (c.type === "angle") return ((turn(c, a as Line, b as Line) * (c.sign ?? 1) * 180) / Math.PI + 360) % 360;
+  if (!b) return a.kind === "line" ? len(a.a, a.b) : 0;
+  if (c.axis) return Math.abs(center(b)[c.axis] - center(a)[c.axis]);
+  if (a.kind === "line") return Math.abs(side(a.a, a.b, center(b)));
+  if (b.kind === "line") return Math.abs(side(b.a, b.b, center(a)));
+  return len(center(a), center(b));
+}
+
+/** errori di un vincolo, in mm (gli angoli sono riportati alla dimensione `S` dell'elemento) */
+function residual(s: Shape, c: MConstraint, r: Reader, S: number): number[] {
+  const a = entity(s, c.a, r), b = c.b === undefined ? null : entity(s, c.b, r), g = c.sign ?? 1;
+  if (!a) return [];
+  const v = c.value ?? 0;
+  switch (c.type) {
+    case "radius": return a.kind === "circle" ? [a.r - v] : [];
+    case "distance": {
+      if (!b) return a.kind === "line" ? [len(a.a, a.b) - v] : [];
+      if (c.axis) return [g * (center(b)[c.axis] - center(a)[c.axis]) - v];
+      if (a.kind === "line") return [g * side(a.a, a.b, center(b)) - v];
+      if (b.kind === "line") return [g * side(b.a, b.b, center(a)) - v];
+      return [len(center(a), center(b)) - v];
+    }
+    case "angle": return a.kind === "line" && b?.kind === "line" ? [wrap(g * turn(c, a, b) - (v * Math.PI) / 180) * S] : [];
+    case "horizontal": case "vertical": {
+      const k = c.type === "horizontal" ? "y" : "x", [p, q] = b ? [center(a), center(b)] : a.kind === "line" ? [a.a, a.b] : [a, a] as unknown as [XY, XY];
+      return [q[k] - p[k]];
+    }
+    case "parallel": case "perpendicular": {
+      if (a.kind !== "line" || b?.kind !== "line") return [];
+      const t = turn(c, a, b);
+      return [(c.type === "parallel" ? Math.sin(t) : Math.cos(t)) * S];
+    }
+    case "coincident": {
+      if (!b || a.kind !== "point") return [];
+      return b.kind === "point" ? [a.p.x - b.p.x, a.p.y - b.p.y] : b.kind === "line" ? [side(b.a, b.b, a.p)] : [len(a.p, b.c) - b.r];
+    }
+    case "tangent": {
+      if (a.kind === "line" && b?.kind === "circle") return [g * side(a.a, a.b, b.c) - b.r];
+      if (a.kind === "circle" && b?.kind === "circle") return [len(a.c, b.c) - (g > 0 ? a.r + b.r : Math.abs(a.r - b.r))];
+      return [];
+    }
+    case "equal": {
+      const m = (e: Entity | null) => (e?.kind === "line" ? len(e.a, e.b) : e?.kind === "circle" ? e.r : 0);
+      return [m(a) - m(b)];
+    }
+    case "midpoint": {
+      if (a.kind !== "point" || b?.kind !== "line") return [];
+      const m = center(b);
+      return [a.p.x - m.x, a.p.y - m.y];
+    }
+  }
+}
+
+function setup(s: Shape) {
+  const ids = [...s.points, ...s.sketch.nodes], n = ids.length, pos = new Map(ids.map((p, i) => [p.id, i * 2])), rad = new Map(s.sketch.circles.map((c, i) => [c.id, 2 * n + i]));
+  const x0 = Float64Array.from([...ids.flatMap((p) => [p.x, p.y]), ...s.sketch.circles.map((c) => c.r)]);
+  const S = Math.max(1, ...ids.map((p) => Math.hypot(p.x, p.y)));
+  const read = (x: Float64Array): Reader => ({ point: (id) => { const i = pos.get(id); return i === undefined ? undefined : { x: x[i]!, y: x[i + 1]! }; }, radius: (id) => x[rad.get(id)!]! });
+  const res = (x: Float64Array) => {
+    const r = read(x);
+    return [...s.sketch.cons.flatMap((c) => residual(s, c, r, S)), ...s.slots.flatMap((k) => { if (!k.c) return []; const c = r.point(k.c)!; return [len(r.point(k.a)!, c) - len(r.point(k.b)!, c)]; })];
+  };
+  // il riferimento non si muove: origine nel primo punto, il secondo resta sull'asse X
+  const free = [...x0.keys()].filter((i) => i > 1 && i !== 3);
+  return { ids, pos, rad, x0, S, res, free, read };
+}
+function write(s: Shape, x: Float64Array): Shape {
+  const n = s.points.length, xy = (i: number) => ({ x: x[2 * i]!, y: x[2 * i + 1]! });
+  return { points: s.points.map((p, i) => ({ ...p, ...xy(i) })), slots: s.slots,
+    sketch: { ...s.sketch, nodes: s.sketch.nodes.map((p, i) => ({ ...p, ...xy(n + i) })), circles: s.sketch.circles.map((c, i) => ({ ...c, r: x[2 * (n + s.sketch.nodes.length) + i]! })) } };
+}
+/** forma accettabile: i primi due punti distinti e nell'ordine, cerchi e linee non nulli */
+const sane = (s: Shape) => s.points[1]!.x > 1e-6 && s.sketch.circles.every((c) => c.r > 1e-6) && [...s.sketch.lines, ...s.slots].every((l) => { const r = reader(s); return len(r.point(l.a)!, r.point(l.b)!) > 1e-6; });
+
+/** rispetta tutte le quote e i vincoli spostando il meno possibile; `pins` sono i punti trascinati */
+export function solveShape(s: Shape, pins: ReadonlyMap<string, XY> = new Map()): Shape | null {
+  const k = setup(s), x = k.x0, held = new Set<number>();
+  for (const [id, p] of pins) { const i = k.pos.get(id); if (i !== undefined) { if (i > 1) x[i] = p.x; if (i > 3) x[i + 1] = p.y; held.add(i); held.add(i + 1); } else if (k.rad.has(id)) { x[k.rad.get(id)!] = Math.max(1e-3, p.x); held.add(k.rad.get(id)!); } }
+  const tol = 1e-10 * Math.max(10, k.S), step = 0.3 * k.S;
+  const out = (held.size ? project(x, k.res, k.free.filter((i) => !held.has(i)), tol, step) : null) ?? project(x, k.res, k.free, tol, step);
+  const r = out && write(s, out);
+  return r && sane(r) ? r : null;
+}
+
+export interface Freedom { dof: number; /** elementi (punti, cerchi) con posizione e misura del tutto determinate */ fixed: Set<string> }
+export function freedom(s: Shape): Freedom {
+  const k = setup(s), B = rowBasis(numericJacobian(k.x0, k.res, k.free)), col = new Map(k.free.map((i, j) => [i, j]));
+  const known = (i: number) => { const j = col.get(i); if (j === undefined) return true; let t = 0; for (const u of B) t += u[j]! ** 2; return t > 1 - 1e-6; };
+  const fixed = new Set<string>();
+  for (const p of k.ids) { const i = k.pos.get(p.id)!; if (known(i) && known(i + 1)) fixed.add(p.id); }
+  for (const c of s.sketch.circles) if (known(k.rad.get(c.id)!) && fixed.has(c.c)) fixed.add(c.id);
+  return { dof: k.free.length - B.length, fixed };
+}
+
+const nextCon = (k: MSketch) => { let n = 1; while (k.cons.some((c) => c.id === `q${n}`)) n++; return `q${n}`; };
+export type AddResult = { ok: true; shape: Shape; id: string } | { ok: false; why: "redundant" | "conflict" };
+
+/** aggiunge una quota o un vincolo; rifiuta quelli già impliciti negli altri e quelli incompatibili */
+export function addConstraint(s: Shape, c: Omit<MConstraint, "id">): AddResult {
+  const id = nextCon(s.sketch), con: MConstraint = { ...c, id };
+  const next: Shape = { ...s, sketch: { ...s.sketch, cons: [...s.sketch.cons, con] } };
+  const before = freedom(s).dof, k = setup(next), met = Math.max(0, ...residual(next, con, k.read(k.x0), k.S).map(Math.abs)) < 1e-6 * k.S;
+  if (met && freedom(next).dof === before) return { ok: false, why: "redundant" };
+  const out = solveShape(next);
+  if (!out) return { ok: false, why: "conflict" };
+  return { ok: true, shape: out, id };
+}
+/** quota nuova con il valore attuale; null se gli elementi scelti non si possono quotare così */
+export function newDimension(s: Shape, a: string, b?: string, prefer: "auto" | "x" | "y" | "angle" = "auto"): Omit<MConstraint, "id"> | null {
+  const A = entity(s, a), B = b === undefined ? null : entity(s, b);
+  if (!A || (b !== undefined && !B)) return null;
+  let c: Omit<MConstraint, "id">;
+  if (!B) {
+    if (A.kind === "point") return null;
+    if (a === "X" || a === "Y") return null;
+    c = { type: A.kind === "circle" ? "radius" : "distance", a };
+  } else if (A.kind === "line" && B.kind === "line") {
+    const probe: MConstraint = { id: "", type: "angle", a, b: b! }, t = turn(probe, A, B);
+    if (prefer !== "angle" && Math.abs(Math.sin(t)) < 0.005) c = { type: "distance", a, b: b!, sign: side(A.a, A.b, center(B)) < 0 ? -1 : 1 };
+    else {
+      // con un estremo in comune l'angolo si misura dal vertice; altrimenti si prende quello minore di 90°
+      const near = 1e-6 * Math.max(1, len(A.a, A.b)), pairs: [XY, XY, boolean, boolean][] = [[A.a, B.a, false, false], [A.b, B.a, true, false], [A.a, B.b, false, true], [A.b, B.b, true, true]];
+      const v = pairs.find(([p, q]) => len(p, q) < near);
+      const flips = v ? { ...(v[2] ? { flipA: true } : {}), ...(v[3] ? { flipB: true } : {}) } : Math.cos(t) < 0 ? { flipB: true } : {};
+      c = { type: "angle", a, b: b!, ...flips };
+      c.sign = turn({ ...c, id: "" }, A, B) < 0 ? -1 : 1;
+    }
+  } else if (A.kind === "line" || B.kind === "line") {
+    const [l, p] = A.kind === "line" ? [A, B] : [B as Line, A];
+    c = { type: "distance", a, b: b!, sign: side(l.a, l.b, center(p)) < 0 ? -1 : 1 };
+  } else {
+    c = { type: "distance", a, b: b! };
+    if (prefer === "x" || prefer === "y") Object.assign(c, { axis: prefer, sign: center(B)[prefer] < center(A)[prefer] ? -1 : 1 });
+  }
+  c.value = measured(s, { ...c, id: "" });
+  return c;
+}
+/** punti tra cui si disegna una quota lineare; per raggi e angoli il centro o il vertice */
+export function dimAnchor(s: Shape, c: MConstraint): { a: XY; b: XY } | { vertex: XY; from: number; to: number } | { center: XY; r: number } | null {
+  const A = entity(s, c.a), B = c.b === undefined ? null : entity(s, c.b);
+  if (!A || (c.b !== undefined && !B)) return null;
+  if (c.type === "radius") return A.kind === "circle" ? { center: A.c, r: A.r } : null;
+  if (c.type === "angle") {
+    if (A.kind !== "line" || B?.kind !== "line") return null;
+    const ux = A.b.x - A.a.x, uy = A.b.y - A.a.y, wx = B.b.x - B.a.x, wy = B.b.y - B.a.y, d = ux * wy - uy * wx;
+    const t = Math.abs(d) < 1e-9 * Math.hypot(ux, uy) * Math.hypot(wx, wy) ? 0 : ((B.a.x - A.a.x) * wy - (B.a.y - A.a.y) * wx) / d;
+    const from = Math.atan2(uy, ux) + (c.flipA ? Math.PI : 0);
+    return { vertex: { x: A.a.x + t * ux, y: A.a.y + t * uy }, from, to: from + ((c.sign ?? 1) * measured(s, c) * Math.PI) / 180 };
+  }
+  if (!B) return A.kind === "line" ? { a: A.a, b: A.b } : null;
+  const foot = (l: Line, p: XY): XY => { const L = len(l.a, l.b) || 1, h = side(l.a, l.b, p); return { x: p.x + (h * (l.b.y - l.a.y)) / L, y: p.y - (h * (l.b.x - l.a.x)) / L }; };
+  if (!c.axis && A.kind === "line") return { a: foot(A, center(B)), b: center(B) };
+  if (!c.axis && B.kind === "line") return { a: center(A), b: foot(B, center(A)) };
+  return { a: center(A), b: center(B) };
+}
+/** cambia il valore di una quota a piccoli passi, per restare nella stessa configurazione */
+export function setValue(s: Shape, id: string, value: number): Shape | null {
+  const c = s.sketch.cons.find((x) => x.id === id);
+  if (!c) return null;
+  const from = c.value ?? 0, N = 12;
+  let out: Shape | null = s;
+  for (let i = 1; i <= N && out; i++) {
+    const v = i === N ? value : from + ((value - from) * i) / N;
+    out = solveShape({ ...out, sketch: { ...out.sketch, cons: out.sketch.cons.map((x) => (x.id === id ? { ...x, value: v } : x)) } });
+  }
+  return out;
+}
+/** la forma cambiata sul foglio detta le quote; restituisce quante quote sono cambiate */
+export function syncValues(s: Shape): number {
+  let n = 0;
+  for (const c of s.sketch.cons) if (isDim(c)) { const v = measured(s, c); if (Math.abs(v - (c.value ?? 0)) > 1e-6 * Math.max(1, v)) { c.value = v; n++; } }
+  return n;
+}
+/** toglie elementi dallo schizzo con tutto quello che ne dipende */
+export function removeFromShape(s: Shape, ids: ReadonlySet<string>): Shape {
+  const n = structuredClone(s), gone = new Set(ids);
+  for (const k of n.slots) if (gone.has(k.id) || gone.has(k.a) || gone.has(k.b)) for (const id of [k.id, k.a, k.b]) gone.add(id);
+  for (const l of n.sketch.lines) if (gone.has(l.a) || gone.has(l.b)) gone.add(l.id);
+  for (const c of n.sketch.circles) if (gone.has(c.c)) gone.add(c.id);
+  n.slots = n.slots.filter((k) => !gone.has(k.id) && !(k.c && gone.has(k.c)));
+  const ends = new Set(n.slots.flatMap((k) => [k.a, k.b])), lost = s.slots.filter((k) => !n.slots.some((x) => x.id === k.id)).flatMap((k) => [k.a, k.b]).filter((p) => !ends.has(p));
+  n.points = n.points.filter((p) => !gone.has(p.id) && !lost.includes(p.id));
+  const k = n.sketch;
+  k.nodes = k.nodes.filter((x) => !gone.has(x.id)); k.lines = k.lines.filter((x) => !gone.has(x.id)); k.circles = k.circles.filter((x) => !gone.has(x.id)); k.cons = k.cons.filter((x) => !gone.has(x.id));
+  pruneSketch(k, new Set([...n.points.map((p) => p.id), ...n.slots.filter((x) => !x.c).map((x) => x.id)]));
+  return n;
+}
+
+export interface Applied { doc: MechDoc; /** altre aste che hanno cambiato misura perché il meccanismo si chiudesse */ adapted: string[] }
+/** rimette nel meccanismo la forma definita nello schizzo; null se gli altri elementi non lo permettono */
+export function applyShape(doc: MechDoc, link: string, s: Shape, locked: boolean): Applied | null {
+  const d = structuredClone(doc), l = linkOf(d, link)!, old = [...l.points];
+  const o = pointOf(d, old[0]!)!, e = pointOf(d, old[1]!)!, th = Math.atan2(e.y - o.y, e.x - o.x), cs = Math.cos(th), sn = Math.sin(th);
+  const world = (p: XY, a: XY = o) => ({ x: a.x + cs * p.x - sn * p.y, y: a.y + sn * p.x + cs * p.y });
+  for (const p of s.points) {
+    const q = pointOf(d, p.id);
+    if (!q) d.points.push({ id: p.id, name: p.name, ...world(p), kind: "free", trace: false }); else q.name = p.name;
+  }
+  l.points = s.points.map((p) => p.id);
+  const lost = old.filter((id) => !l.points.includes(id));
+  d.points = d.points.filter((p) => !lost.includes(p.id) || p.kind === "ground" || d.links.some((x) => x.points.includes(p.id)) || d.cylinders.some((c) => c.a === p.id || c.b === p.id));
+  d.slots = [...d.slots.filter((x) => x.link !== link), ...structuredClone(s.slots)];
+  const kept = new Set(d.slots.map((x) => x.id)), pts = new Set(d.points.map((p) => p.id)), ends = slotEnds(d);
+  d.guides = d.guides.filter((g) => pts.has(g.point) && (g.on.type !== "slot" || kept.has(g.on.slot)) && (g.on.type !== "link" || g.on.link !== link || (l.points.includes(g.on.a) && l.points.includes(g.on.b))) && !ends.has(g.point));
+  d.motors = d.motors.filter((m) => m.link !== link || l.points.includes(m.pivot));
+  d.loads = d.loads.filter((x) => pts.has(x.point));
+  const k = structuredClone(s.sketch);
+  if (k.nodes.length || k.lines.length || k.circles.length || k.cons.length) l.sketch = k; else delete l.sketch;
+  if (locked) l.locked = true; else delete l.locked;
+
+  const fits = (x: MechDoc) => x.guides.every((g) => {
+    if (g.on.type !== "slot") return true;
+    const w = x.slots.find((y) => y.id === (g.on as { slot: string }).slot)!, p = (id: string) => pointOf(x, id)!, path = slotPath(p(w.a), p(w.b), w.c ? p(w.c) : undefined), t = path.along(p(g.point));
+    return t > -1e-6 && t < path.length + 1e-6;
+  });
+  const q = withMeasure(d, { link, shape: new Map(s.points.map((p) => [p.id, p])) });
+  if (q) {
+    const out = structuredClone(d);
+    out.points.forEach((p, i) => { if (p.kind !== "ground") { p.x = q[2 * i]!; p.y = q[2 * i + 1]!; } });
+    if (fits(out)) return { doc: out, adapted: [] };
+  }
+  // non si chiude: l'elemento prende la forma voluta dov'è, e le aste non bloccate si adattano
+  const anchor = s.points.find((p) => pointOf(d, p.id)!.kind === "ground") ?? s.points[0]!, A = pointOf(d, anchor.id)!, ref = { x: A.x, y: A.y }, off = world(anchor, { x: 0, y: 0 });
+  const out = structuredClone(d);
+  for (const p of s.points) { const w = world(p, { x: ref.x - off.x, y: ref.y - off.y }), t = pointOf(out, p.id)!; if (t.locked && Math.hypot(t.x - w.x, t.y - w.y) > 1e-6) return null; t.x = w.x; t.y = w.y; }
+  // le forme da conservare sono quelle di prima, tranne quella appena definita
+  const shapes = structuredClone(d);
+  for (const p of s.points) Object.assign(pointOf(shapes, p.id)!, { x: pointOf(out, p.id)!.x, y: pointOf(out, p.id)!.y });
+  if (!settle({ ...d, links: d.links.filter((x) => x.id !== link) }, out, new Set(l.points))) return null;
+  if (shapeChange(shapes, out, link) > 1e-5 || out.links.some((x) => x.id !== link && x.locked && shapeChange(d, out, x.id) > 1e-5)) return null;
+  return { doc: out, adapted: out.links.filter((x) => x.id !== link && shapeChange(doc, out, x.id) > 1e-4).map((x) => x.id) };
+}

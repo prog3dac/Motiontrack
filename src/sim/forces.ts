@@ -2,7 +2,7 @@
  * Forze nel ciclo (dinamica inversa): dati i carichi e il moto, le forze dei vincoli λ risolvono
  * Jᵀλ = M·q̈ − F. Da λ si ricavano coppia dei motori, spinta dei cilindri e reazioni nelle cerniere.
  */
-import { loadOf, type MechDoc, pointOf } from "../model/doc";
+import { corePoints, loadOf, type MechDoc, pointOf } from "../model/doc";
 import type { Cycle } from "./cycle";
 import { buildSystem, Factor, jacobian } from "./system";
 
@@ -35,7 +35,7 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
   // le cerniere: punti a telaio, o con almeno due elementi collegati
   const pins = doc.points.filter((p) => {
     const k = doc.links.filter((l) => l.points.includes(p.id)).length + doc.cylinders.filter((y) => y.a === p.id || y.b === p.id).length;
-    return p.kind === "ground" ? k > 0 : k > 1;
+    return p.kind === "ground" ? k > 0 : k > 1 || (k > 0 && doc.guides.some((g) => g.point === p.id && g.on.type === "slot"));
   });
   const out: Forces = {
     drivers: s.drivers.map((d) => ({
@@ -61,7 +61,7 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
     }
     doc.links.forEach((l, j) => {
       if (!l.mass) return;
-      const F = f[j]!, m = l.mass, idx = l.points.map(at);
+      const F = f[j]!, m = l.mass, idx = corePoints(doc, l).map(at);
       if (idx.length === 2) {
         // asta uniforme: matrice di massa m/6·[2 1; 1 2]
         const [A, B] = idx as [number, number];

@@ -1,5 +1,13 @@
 # Novità
 
+## 0.3.0 (27 dicembre 2026)
+
+- Asole nelle leve, diritte o ad arco, con il perno che scorre e si ferma agli estremi.
+- Ambiente per quotare un elemento: distanze, angoli, raggi, vincoli, linee e cerchi di costruzione, fori e asole.
+- Blocco della forma di un elemento e della posizione di una cerniera a telaio.
+- Angolo tra due aste e distanza tra due punti, da scrivere nel pannello.
+- Meccanismo pronto «Leva con asola», già quotato e bloccato. Asole nel DXF.
+
 ## 0.2.0 (27 dicembre 2026)
 
 - Cilindri con corsa, tempi e legge di moto; più cilindri in sequenza; motori anche avanti e indietro.

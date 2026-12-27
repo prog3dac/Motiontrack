@@ -1,5 +1,6 @@
 /** Grandezze ricavate dal ciclo: corse, punti morti, massimi, tabella dei dati. */
-import { type MechDoc, guideOf, linkOf, pointOf } from "../model/doc";
+import { corePoints, type MechDoc, guideOf, linkOf, pointOf, slotEnds, slotOf } from "../model/doc";
+import { slotPath } from "../model/slots";
 import { type Cycle, linkValue, pointValue, type Sample, unwrap } from "./cycle";
 import { mainMotor } from "./drive";
 import type { Forces } from "./forces";
@@ -8,7 +9,7 @@ import { buildSystem } from "./system";
 /** angolo assoluto (rispetto a +X, antiorario) della manovella nella posizione disegnata */
 export function crankAngle0(doc: MechDoc): number {
   const m = mainMotor(doc)!, p = pointOf(doc, m.pivot)!;
-  const far = linkOf(doc, m.link)!.points.map((id) => pointOf(doc, id)!)
+  const far = corePoints(doc, linkOf(doc, m.link)!).map((id) => pointOf(doc, id)!)
     .reduce((a, b) => (Math.hypot(b.x - p.x, b.y - p.y) > Math.hypot(a.x - p.x, a.y - p.y) + 1e-9 ? b : a), p);
   return (Math.atan2(far.y - p.y, far.x - p.x) * 180) / Math.PI;
 }
@@ -88,7 +89,7 @@ export function csv(doc: MechDoc, c: Cycle, forces: Forces | null = null): strin
   const main = mainMotor(doc);
   const n = (x: number) => { const s = x.toFixed(4); return (Number(s) === 0 ? "0,0000" : s.replace(".", ",")); };
   const q = (s: string) => (/[;"\n]/.test(s) || /^[=+\-@]/.test(s) ? `"${(/^[=+\-@]/.test(s) ? "'" : "") + s.replace(/"/g, '""')}"` : s);
-  const pts = movingPoints(doc), links = movingLinks(doc);
+  const ends = slotEnds(doc), pts = movingPoints(doc).filter((p) => !ends.has(p.id)), links = movingLinks(doc);
   const head = ["t [s]", ...(main ? ["manovella [°]"] : []),
     ...pts.flatMap((p) => ["x [mm]", "y [mm]", "vx [m/s]", "vy [m/s]", "v [m/s]", "a [m/s²]"].map((h) => `${p.name} ${h}`)),
     ...links.flatMap((l) => ["angolo [°]", "ω [rad/s]", "α [rad/s²]"].map((h) => `asta ${l.name} ${h}`)),
@@ -102,4 +103,14 @@ export function csv(doc: MechDoc, c: Cycle, forces: Forces | null = null): strin
     ...doc.cylinders.map((y) => cylinderLength(c, s, y)),
     ...(forces?.drivers.map((d) => d.effort[i]!) ?? []), ...(forces?.joints.map((j) => j.force[i]!) ?? [])].map(n).join(";"));
   return "\ufeff" + [head.map(q).join(";"), ...rows].join("\r\n") + "\r\n";
+}
+
+/** tratto di asola percorso dal perno nel ciclo, mm dall'estremo `a` */
+export function slotUse(doc: MechDoc, c: Cycle, point: string): { min: number; max: number; length: number; name: string } | null {
+  const g = guideOf(doc, point);
+  if (g?.on.type !== "slot") return null;
+  const s = slotOf(doc, g.on.slot)!, xy = (q: Float64Array, id: string) => { const i = c.index.get(id)! * 2; return { x: q[i]!, y: q[i + 1]! }; };
+  let min = Infinity, max = -Infinity, length = 0;
+  for (const { q } of c.samples) { const w = slotPath(xy(q, s.a), xy(q, s.b), s.c ? xy(q, s.c) : undefined), t = w.along(xy(q, point)); min = Math.min(min, t); max = Math.max(max, t); length = w.length; }
+  return { min, max, length, name: s.name };
 }
