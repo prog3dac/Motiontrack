@@ -3,7 +3,7 @@
  * Un'asta, un cilindro o un punto isolato può stare in più livelli e si vede se almeno uno è visibile.
  * I punti seguono gli elementi che uniscono; asole, camme, guide, motori e carichi seguono l'asta o il punto che li porta.
  */
-import { camOf, cylinderOf, guideLink, linkOf, linksAt, cylindersAt, type MechDoc, type MLayer, newId, pointOf, slotOf, usedPoints } from "./doc";
+import { camOf, cylinderOf, guideLink, linkOf, linksAt, cylindersAt, type MechDoc, type MLayer, newId, pointOf, slotOf, targetId, usedPoints } from "./doc";
 
 type Tagged = { id: string; layers?: string[] };
 
@@ -40,7 +40,7 @@ export function visibleIds(d: MechDoc): Set<string> | null {
   for (const g of d.guides) if (out.has(g.point)) out.add(g.id);
   for (const m of d.motors) if (out.has(m.link)) out.add(m.id);
   for (const s of d.slides) if (out.has(s.point)) out.add(s.id);
-  for (const m of d.motions) if (out.has(m.on.type === "slide" ? m.on.point : m.on.link)) out.add(m.id);
+  for (const m of d.motions) if (out.has(targetId(m.on))) out.add(m.id);
   return out;
 }
 

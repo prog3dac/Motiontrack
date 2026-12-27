@@ -1,6 +1,7 @@
 /** Disegno del meccanismo in SVG. Coordinate in mm con Y verso il basso (−y del modello); i simboli hanno misura costante sullo schermo. */
-import { camMarks, corePoints, linkOf, isCamBody, type MCam, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf } from "../model/doc";
-import { camAngle, type CamMotion, camMotion, camShape, turnOf } from "../sim/cam";
+import { camMarks, corePoints, isDriving, linkOf, isCamBody, type MCam, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf } from "../model/doc";
+import { lawTime, targetLaw } from "../sim/drive";
+import { camAngle, type CamMotion, camMotion, camPlace, camShape, turnOf } from "../sim/cam";
 import { features, onArc } from "../model/skeleton";
 import { isDefined } from "../sim/sketch";
 import { type SlotPath, slotPath } from "../model/slots";
@@ -85,6 +86,13 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     out.push(`<g class="m-cam${on ? " sel" : ""}${hurt}" transform="translate(${f(O.x)} ${f(-O.y)}) rotate(${f((-turn * 180) / Math.PI)})">` +
       `${camShape(c, m, 1).solids.map((loops, i, all) => `<path class="m-disc${i < all.length - 1 ? " back" : ""}" fill-rule="evenodd" stroke-width="${f(1.8 * k)}" d="${loops.map((l) => pathOf(l, true)).join("")}"/>`).join("")}${on ? base : ""}</g>`);
   }
+  // più camme sullo stesso albero si coprono: di quelle sotto si vede il contorno tratteggiato
+  shown(doc.cams).forEach((c, i, all) => {
+    const m = all.slice(i + 1).some((x) => x.pivot === c.pivot) ? camMotion(doc, c) : null;
+    if (!m || m.linear || !(m.base > 0)) return;
+    const place = camPlace(doc, c, m, pos);
+    for (const cut of camShape(c, m, 1).cuts) out.push(`<path class="m-under" stroke-width="${f(1.2 * k)}" stroke-dasharray="${f(5 * k)} ${f(4 * k)}" d="${pathOf(cut.points.map(place), cut.closed)}"/>`);
+  });
   for (const g of shown(doc.guides)) if (g.on.type === "ground" && rollers.has(g.point)) {
     // la guida del rullo cade sulla camma: se ne segna solo l'asse
     const p = pointOf(doc, g.point)!, [lo, hi] = o.travel?.get(g.point) ?? [0, 0], th = (g.on.angle * Math.PI) / 180, on = (t: number): Pt => ({ x: p.x + t * Math.cos(th), y: p.y + t * Math.sin(th) });
@@ -179,8 +187,12 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
   }
   // movimenti voluti: le posizioni da raggiungere, unite dalla corsa
   if (o.motions) for (const m of shown(doc.motions)) {
-    const stops = [0, ...m.law.map((s) => s.to)], lo = Math.min(...stops), hi = Math.max(...stops), cls = `m-want${m.driver ? "" : " off"}`;
-    if (m.on.type === "slide") {
+    const stops = [0, ...m.law.map((s) => s.to)], lo = Math.min(...stops), hi = Math.max(...stops), cls = `m-want${isDriving(m) ? "" : " off"}`;
+    if (m.on.type === "path") {
+      const p = pointOf(doc, m.on.point)!, T = lawTime(m.law), law = targetLaw(m), at = (t: number): Pt => ({ x: p.x + law[0]!(t).s, y: p.y + law[1]!(t).s });
+      const way = m.smooth ? Array.from({ length: 181 }, (_, i) => at((i / 180) * T)) : [p, ...m.law.map((s): Pt => ({ x: p.x + s.to, y: p.y + (s.y ?? 0) }))];
+      out.push(`<g class="${cls}"><path stroke-width="${f(1.8 * k)}" stroke-dasharray="${f(6 * k)} ${f(4 * k)}" d="${pathOf(way, false)}"/>${m.law.map((s) => `<circle class="stop" cx="${f(p.x + s.to)}" cy="${f(-p.y - (s.y ?? 0))}" r="${f(3.5 * k)}" stroke-width="${f(1.8 * k)}"/>`).join("")}</g>`);
+    } else if (m.on.type === "slide") {
       const p = pointOf(doc, m.on.point)!, on = guideOf(doc, m.on.point)!.on, a = on.type === "ground" ? on.angle : 0;
       out.push(`<g class="${cls}" transform="translate(${f(p.x)} ${f(-p.y)}) rotate(${f(-a)})"><path stroke-width="${f(1.8 * k)}" d="M${f(lo)} ${f(26 * k)}H${f(hi)}${stops.map((x) => `M${f(x)} ${f(21 * k)}V${f(31 * k)}`).join("")}"/></g>`);
     } else {

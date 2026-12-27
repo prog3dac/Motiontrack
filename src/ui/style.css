@@ -90,6 +90,7 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
 .m-drive { fill: var(--accent-soft); stroke: var(--accent); }
 .m-axis.sel, .m-axis.sel .m-drive { stroke: var(--accent); }
 .m-want { fill: none; stroke: var(--sel); stroke-linecap: round; }
+.m-want .stop { fill: var(--sheet); }
 .m-want.off { opacity: .4; }
 .m-force { fill: none; stroke: var(--sel); }
 .m-force-tip { fill: var(--sel); }
@@ -206,17 +207,25 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
 .m-disc { fill: var(--accent-soft); stroke: var(--ink); stroke-linejoin: round; }
 .m-disc.back { fill: var(--body); }
 .m-cam.sel .m-disc { stroke: var(--accent); }
+.m-under { fill: none; stroke: var(--muted); }
 .m-cam.bad .m-disc { stroke: var(--error); }
 .m-base { fill: none; stroke: var(--accent); }
 .m-roller { fill: var(--sheet); stroke: var(--ink); }
 .m-roller.sel { stroke: var(--accent); }
 .cam-chart { width: 100%; height: 84px; display: block; margin: 4px 0 8px; }
 .cam-chart .curve { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.cam-chart .second { stroke: var(--sel); }
 .cam-chart .edge { stroke: var(--border); vector-effect: non-scaling-stroke; }
 .cam-chart .now { stroke: var(--sel); vector-effect: non-scaling-stroke; }
 .cam-law { display: grid; grid-template-columns: 14px 54px 66px minmax(0, 1fr) 24px; gap: 5px; align-items: center; font-size: 12.5px; margin-bottom: 8px; }
 /* con il pulsante che prende la posizione dal foglio */
 .cam-law.steps { grid-template-columns: 14px 50px 58px minmax(0, 1fr) 24px 24px; }
+/* traiettoria: X e Y */
+.cam-law.path { grid-template-columns: 14px 42px 48px 48px minmax(0, 1fr) 24px 24px; gap: 4px; }
+.cam-law.path.smooth { grid-template-columns: 14px 54px minmax(0, 1fr) minmax(0, 1fr) 24px 24px; }
+.cam-law .first { color: var(--accent); }
+.cam-law .second { color: var(--sel); }
+.cam-law.path button { font-size: 16px; }
 .cam-law.steps button { font-size: 16px; }
 .cam-law button.on { color: var(--accent); background: var(--accent-soft); }
 .cam-law span { color: var(--muted); }

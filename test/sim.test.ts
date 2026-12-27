@@ -62,7 +62,7 @@ describe("esempi", () => {
   for (const e of EXAMPLES) it(e.name, () => {
     const d = e.build(), a = analyse(d);
     expect(a.issues).toEqual([]);
-    expect(a.dof).toBe(e.id === "sequenza" ? 2 : 1);
+    expect(a.dof).toBe(["sequenza", "traiettoria"].includes(e.id) ? 2 : 1);
     const c = checkRigid(d);
     expect(c.closed).toBe(true);
     expect(!!c.limits).toBe(e.id === "bilanciere");

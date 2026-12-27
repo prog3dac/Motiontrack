@@ -111,6 +111,36 @@ d = await draft();
 assert.equal(d.motions.length, 0);
 assert.equal(d.cams[0].law.length, 5);
 
+// traiettoria: due motori ricavati, posizione presa dal foglio, curva continua
+await page.selectOption("#examples", "traiettoria");
+await page.getByRole("button", { name: "Posizioni e tempi…", exact: true }).click();
+await shot("traiettoria");
+d = await draft();
+const P = d.points.find((p) => p.id === d.motions[0].on.point);
+await page.getByRole("button", { name: "Prendi dal foglio la posizione del tratto 2", exact: true }).click();
+await page.mouse.click(...(await px(P.x + 50, P.y + 20)));
+d = await draft();
+assert.ok(Math.abs(d.motions[0].law[1].to - 50) < 0.6 && Math.abs(d.motions[0].law[1].y - 20) < 0.6, "X e Y dal foglio");
+await page.getByLabel(/^Y a fine tratto 1/).fill("20");
+await page.keyboard.press("Enter");
+assert.equal((await draft()).motions[0].law[0].y, 20);
+await pickOption("Percorso", "Curva continua");
+assert.equal((await draft()).motions[0].smooth, true);
+assert.match(await page.locator("body").innerText(), /curva continua non si riduce/);
+await shot("traiettoria-curva");
+await pickOption("Percorso", "Tratti dritti");
+await pickOption("Secondo azionamento", "Da scegliere");
+assert.equal((await draft()).motions[0].second, undefined);
+await pickOption("Secondo azionamento", "Motore in B");
+await press("Fissa come leggi proprie");
+d = await draft();
+assert.ok(d.motions.length === 0 && d.motors.every((m) => m.law), "due leggi proprie");
+await page.selectOption("#examples", "traiettoria-camme");
+await page.getByRole("button", { name: "Posizioni e tempi…", exact: true }).click();
+await shot("traiettoria-camme");
+await page.getByRole("button", { name: "Specchia", exact: false }).first().click();
+assert.match(await page.locator("body").innerText(), /Si muove/);
+
 assert.deepEqual(errors, []);
 await browser.close();
 console.log("movimento: ok");
