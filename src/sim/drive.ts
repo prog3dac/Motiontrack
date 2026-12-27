@@ -1,5 +1,5 @@
 /** Leggi di moto degli azionamenti: spostamento, velocità e accelerazione in funzione del tempo. */
-import type { MCylinder, MechDoc, MMotor, Profile, Program } from "../model/doc";
+import { type MCylinder, type MechDoc, type MMotor, type MotionStep, motionOf, type Profile, type Program } from "../model/doc";
 
 export interface Motion { s: number; v: number; a: number }
 
@@ -34,15 +34,36 @@ export function runProgram(p: Program, t: number): Motion {
   return { s: 0, v: 0, a: 0 };
 }
 
+export const lawTime = (law: MotionStep[]) => law.reduce((a, s) => a + s.time, 0);
+/** movimento a posizioni al tempo t. Si ripete; se non finisce dov'era partito, come un giro intero, ogni ciclo riparte da lì */
+export function runLaw(law: MotionStep[], t: number): Motion {
+  const T = lawTime(law), turns = Math.floor(t / T + 1e-12), base = turns * law[law.length - 1]!.to;
+  let u = Math.max(0, t - turns * T), from = 0;
+  for (const s of law) {
+    if (u < s.time) {
+      const h = s.to - from;
+      if (!h) break;
+      const [p, v, a] = profile(s.profile, u / s.time);
+      return { s: base + from + h * p, v: (h * v) / s.time, a: (h * a) / s.time ** 2 };
+    }
+    u -= s.time; from = s.to;
+  }
+  return { s: base + from, v: 0, a: 0 };
+}
+
 const scale = (m: Motion, k: number): Motion => ({ s: m.s * k, v: m.v * k, a: m.a * k });
 
 /** rotazione del motore dalla posizione disegnata, rad */
 export function motorDrive(m: MMotor): (t: number) => Motion {
+  const { law } = m;
+  if (law) return (t) => scale(runLaw(law, t), Math.PI / 180);
   const w = (m.rpm * 2 * Math.PI) / 60, sw = m.swing;
   return sw ? (t) => scale(runProgram(sw.program, t), (sw.angle * Math.PI) / 180) : (t) => ({ s: w * t, v: w, a: 0 });
 }
 /** allungamento del cilindro rispetto alla posizione disegnata, mm */
-export const cylinderDrive = (c: MCylinder) => (t: number): Motion => scale(runProgram(c.program, t), c.from === "in" ? c.stroke : -c.stroke);
+export const cylinderDrive = (c: MCylinder) => (t: number): Motion => c.axis ? runLaw(c.axis.law, t) : scale(runProgram(c.program, t), c.from === "in" ? c.stroke : -c.stroke);
 
+/** gira in continuo a velocità costante: non ha posizioni da raggiungere e non è ricavato da un movimento */
+export const isSteady = (doc: MechDoc, m: MMotor) => !m.swing && !m.law && !motionOf(doc, m.id);
 /** motore che dà il riferimento in gradi: il primo a rotazione continua */
-export const mainMotor = (doc: MechDoc) => doc.motors.find((m) => !m.swing);
+export const mainMotor = (doc: MechDoc) => doc.motors.find((m) => isSteady(doc, m));

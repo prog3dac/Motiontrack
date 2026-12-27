@@ -1,5 +1,5 @@
 /** Gradi di libertà e controllo del meccanismo. */
-import { corePoints, type MechDoc, dist, guideOf, linkOf, pointOf, slotOf, usedPoints } from "../model/doc";
+import { corePoints, type MechDoc, dist, driverIds, driverName, guideOf, linkOf, type MotionStep, motionOf, pointOf, slotOf, targetName, usedPoints } from "../model/doc";
 import { slotPath } from "../model/slots";
 import { camMotion, camReport, camTypes, followerOf, isPlate, pressLimit, ribRange } from "./cam";
 import type { Cycle, Sample } from "./cycle";
@@ -42,17 +42,38 @@ export function analyse(doc: MechDoc): Analysis {
     const s = slotOf(doc, g.on.slot)!, p = pointOf(doc, g.point)!, w = slotPath(pointOf(doc, s.a)!, pointOf(doc, s.b)!, s.c ? pointOf(doc, s.c) : undefined), t = w.along(p), eps = 1e-5 * Math.max(1, w.length);
     if (dist(w.at(t), p) > eps || t < -eps || t > w.length + eps) err(`Il perno ${p.name} è fuori dall'asola ${s.name}.`, [p.id]);
   }
+  /** una legge a posizioni deve tornare dove è partita, o fare giri interi */
+  const closes = (law: MotionStep[], what: string, ids: string[], turns: boolean) => {
+    const end = law[law.length - 1]!.to;
+    if (law.every((s) => !s.to)) err(`${what} non ha nessuna posizione diversa da zero.`, ids);
+    else if (Math.abs(turns ? end - 360 * Math.round(end / 360) : end) > 1e-6) err(`${what} non torna alla partenza: l'ultima posizione deve essere 0${turns ? " o un numero intero di giri (360°)" : ""}.`, ids);
+  };
+  for (const w of doc.motions) {
+    const ids = [w.on.type === "slide" ? w.on.point : w.on.link], name = targetName(doc, w.on);
+    // senza azionamento il movimento è sospeso: il meccanismo segue le leggi proprie
+    if (w.driver) closes(w.law, `Il movimento voluto di ${name}`, ids, w.on.type === "turn");
+    else warn(`Il movimento voluto di ${name} è sospeso: scegli nel suo pannello quale azionamento ricavare.`, ids);
+  }
+  for (const s of doc.slides) if (!motionOf(doc, s.id)) closes(s.axis.law, `L'attuatore ${s.name}`, [s.point], false);
   for (const m of doc.motors) {
     const name = pointOf(doc, m.pivot)!.name;
-    if (m.swing) {
+    if (motionOf(doc, m.id)) continue;
+    if (m.law) closes(m.law, `Il motore in ${name}`, [m.pivot], true);
+    else if (m.swing) {
       if (!m.swing.angle) err(`Il motore in ${name} ha corsa zero.`, [m.pivot]);
       if (!(m.swing.program.out > 0 && m.swing.program.back > 0)) err(`Il motore in ${name} ha un tempo di andata o di ritorno nullo.`, [m.pivot]);
     } else if (!m.rpm) err(`Il motore in ${name} ha velocità zero.`, [m.pivot]);
   }
   for (const c of doc.cylinders) {
     const L = dist(pointOf(doc, c.a)!, pointOf(doc, c.b)!);
-    if (L < 1e-6) err(`Il cilindro ${c.name} ha lunghezza nulla.`, [c.id]);
-    else if (!(c.stroke > 0)) err(`Il cilindro ${c.name} ha corsa zero.`, [c.id]);
+    if (L < 1e-6) err(`${driverName(doc, c.id)} ha lunghezza nulla.`, [c.id]);
+    if (motionOf(doc, c.id)) continue;
+    if (c.axis) {
+      closes(c.axis.law, `L'attuatore ${c.name}`, [c.id], false);
+      if (L >= 1e-6 && c.axis.law.some((s) => L + s.to <= 0)) err(`L'attuatore ${c.name} dovrebbe accorciarsi più della sua lunghezza.`, [c.id]);
+      continue;
+    }
+    if (!(c.stroke > 0)) err(`Il cilindro ${c.name} ha corsa zero.`, [c.id]);
     else if (c.from === "out" && c.stroke >= L) err(`La corsa del cilindro ${c.name} è più lunga del cilindro disegnato con lo stelo fuori.`, [c.id]);
     if (!(c.program.out > 0 && c.program.back > 0)) err(`Il cilindro ${c.name} ha un tempo di andata o di ritorno nullo.`, [c.id]);
   }
@@ -79,7 +100,7 @@ export function analyse(doc: MechDoc): Analysis {
     if (r.press > pressLimit(m)) warn(`L'angolo di pressione della camma ${c.name} arriva a ${n(r.press)}° (consigliato fino a ${pressLimit(m)}°): il cedente può impuntarsi. Aumenta il raggio base o allunga il tratto.`, [c.id]);
   }
 
-  const drivers = doc.motors.length + doc.cylinders.length;
+  const drivers = driverIds(doc).length;
   if (!doc.links.length) {
     return { dof: 0, drivers, issues: [...issues, { level: "warning", text: "Il foglio non ha aste: disegnane una o parti da un meccanismo pronto.", ids: [] }], ok: false };
   }
@@ -93,9 +114,10 @@ export function analyse(doc: MechDoc): Analysis {
     if (!doc.points.some((p) => p.kind === "ground") && !doc.guides.some((g) => g.on.type === "ground")) {
       err("Manca il telaio: fissa almeno una cerniera.");
     } else if (dof === 0) err("Il meccanismo è bloccato: ha 0 gradi di libertà. Togli un'asta, una cerniera a telaio o una guida.");
-    else if (!drivers) err("Manca il motore: mettilo su una cerniera a telaio, oppure usa un cilindro.");
-    else if (rAll - r < s.motorRows) err("C'è un motore o un cilindro di troppo, oppure la posizione disegnata è un punto morto.", [...doc.motors.map((m) => m.pivot), ...doc.cylinders.map((c) => c.id)]);
-    else if (rAll < s.n) err(`I gradi di libertà sono ${dof} ma motori e cilindri sono ${drivers}: ${dof - drivers === 1 ? "manca un vincolo o un motore" : `mancano ${dof - drivers} vincoli o motori`}.`);
+    else if (!drivers) err("Manca il motore: mettilo su una cerniera a telaio, oppure usa un cilindro o un attuatore lineare.");
+    else if (rAll - r < s.motorRows) err(doc.motions.length ? "Il movimento voluto non si può imporre: è già determinato dal resto del meccanismo, oppure la posizione disegnata è un punto morto." : "C'è un azionamento di troppo, oppure la posizione disegnata è un punto morto.",
+      [...doc.motions.map((w) => (w.on.type === "slide" ? w.on.point : w.on.link)), ...doc.motors.map((m) => m.pivot), ...doc.cylinders.map((c) => c.id), ...doc.slides.map((s) => s.point)]);
+    else if (rAll < s.n) err(`I gradi di libertà sono ${dof} ma gli azionamenti sono ${drivers}: ${dof - drivers === 1 ? "manca un vincolo o un motore" : `mancano ${dof - drivers} vincoli o motori`}.`);
   }
   return { dof, drivers, issues, ok: !issues.some((i) => i.level === "error") };
 }

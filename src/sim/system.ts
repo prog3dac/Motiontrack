@@ -5,10 +5,10 @@
  *
  * Le stesse formule sono spiegate in docs/manuale/calcoli.md.
  */
-import { corePoints, type MechDoc, linkOf, slotOf, usedPoints } from "../model/doc";
+import { corePoints, guideOf, type MechDoc, linkOf, type MMotion, motionOf, slotOf, usedPoints } from "../model/doc";
 import { slotPath } from "../model/slots";
 import { type CamContact, camMotion } from "./cam";
-import { cylinderDrive, motorDrive } from "./drive";
+import { cylinderDrive, type Motion, motorDrive, runLaw } from "./drive";
 
 type Vec = Float64Array;
 
@@ -31,6 +31,8 @@ export interface Row {
   gamma?(q: Vec, v: Vec, t: number): number;
 }
 
+export type DriverType = "motor" | "cylinder" | "slide";
+
 export interface System {
   /** coordinate di tutti i punti nella posizione disegnata: x0, y0, x1, y1… */
   q0: Vec;
@@ -39,13 +41,20 @@ export interface System {
   /** numero di incognite */
   n: number;
   rows: Row[];
-  /** quante delle righe (le ultime) sono degli azionamenti: prima i motori, poi i cilindri */
+  /**
+   * quante delle righe (le ultime) sono degli azionamenti: motori, cilindri, attuatori su guida. Al posto di un azionamento
+   * ricavato da un movimento voluto c'è l'equazione del movimento
+   */
   motorRows: number;
   /** dimensione caratteristica in mm, per le tolleranze */
   size: number;
   index: Map<string, number>;
   /** elemento di ogni riga di azionamento e braccio che trasforma la forza del vincolo in coppia (mm) o in spinta (1) */
-  drivers: { id: string; type: "motor" | "cylinder"; arm(q: Vec): number }[];
+  drivers: { id: string; type: DriverType; arm(q: Vec): number;
+    /** derivate della sua equazione, anche se il moto lo dà un movimento voluto: servono per le forze */
+    jac: Row["jac"];
+    /** movimento voluto da cui si ricava */
+    motion?: string }[];
   /** perni nelle asole: quanto manca all'estremo più vicino, mm (negativo se è uscito) */
   stops: { point: string; slot: string; margin(q: Vec): number }[];
   /** una camma ha tratti a velocità costante: agli estremi la velocità del cedente cambia di colpo */
@@ -232,53 +241,74 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
 
   // --- azionamenti: gli unici vincoli che dipendono dal tempo ---
   const drivers: System["drivers"] = [];
-  for (const m of doc.motors) {
-    const p = at(m.pivot);
-    const l = linkOf(doc, m.link)!;
-    // il punto del corpo più lontano dalla cerniera segue la direzione u(t) del motore
+  /** un azionamento entra con la sua equazione, oppure con quella del movimento da cui si ricava */
+  const drive = (id: string, type: DriverType, arm: (q: Vec) => number, own: Row, free: Row["jac"] = own.jac) => {
+    const w = motionOf(doc, id), row = w && motionRow(w);
+    drivers.push({ id, type, arm, jac: row ? free : own.jac, ...(row ? { motion: w.id } : {}) });
+    rows.push(row ?? own);
+  };
+  /** spostamento lungo la guida a telaio di un corsoio */
+  const along = (point: string, owner: string | null, law: (t: number) => Motion): Row => {
+    const on = guideOf(doc, point)!.on, th = on.type === "ground" ? (on.angle * Math.PI) / 180 : 0, ux = Math.cos(th), uy = Math.sin(th), p = at(point), x0 = q0[p]!, y0 = q0[p + 1]!;
+    return { owner, phi: (q, t) => ux * (q[p]! - x0) + uy * (q[p + 1]! - y0) - law(t).s, jac: (_q, _t, add) => { add(p, ux); add(p + 1, uy); }, nu: (_q, t) => law(t).v, gamma: (_q, _v, t) => law(t).a };
+  };
+  /** rotazione di un corpo attorno alla sua cerniera a telaio */
+  const turning = (link: string, pivot: string, law: (t: number) => Motion): { row: Row; far: number; p: number } | null => {
+    const p = at(pivot);
+    // il punto del corpo più lontano dalla cerniera segue la direzione u(t)
     let far = -1, d = 0;
-    for (const id of corePoints(doc, l)) {
+    for (const id of corePoints(doc, linkOf(doc, link)!)) {
       const e = Math.hypot(q0[at(id)]! - q0[p]!, q0[at(id) + 1]! - q0[p + 1]!);
       if (e > d) { d = e; far = at(id); }
     }
-    if (far < 0) continue;
-    const k = far, drive = motorDrive(m);
-    const th0 = Math.atan2(q0[k + 1]! - q0[p + 1]!, q0[k]! - q0[p]!);
-    const cs = (t: number): [number, number] => { const th = th0 + drive(t).s; return [Math.cos(th), Math.sin(th)]; };
-    drivers.push({ id: m.id, type: "motor", arm: (q) => Math.hypot(q[k]! - q[p]!, q[k + 1]! - q[p + 1]!) });
-    rows.push({
-      owner: m.link,
+    if (far < 0) return null;
+    const k = far, th0 = Math.atan2(q0[k + 1]! - q0[p + 1]!, q0[k]! - q0[p]!);
+    const cs = (t: number): [number, number] => { const th = th0 + law(t).s; return [Math.cos(th), Math.sin(th)]; };
+    return { far, p, row: {
+      owner: link,
       phi: (q, t) => { const [c, s] = cs(t); return c * (q[k + 1]! - q[p + 1]!) - s * (q[k]! - q[p]!); },
       jac: (_q, t, add) => { const [c, s] = cs(t); add(k + 1, c); add(p + 1, -c); add(k, -s); add(p, s); },
-      nu: (q, t) => { const [c, s] = cs(t); return drive(t).v * (s * (q[k + 1]! - q[p + 1]!) + c * (q[k]! - q[p]!)); },
+      nu: (q, t) => { const [c, s] = cs(t); return law(t).v * (s * (q[k + 1]! - q[p + 1]!) + c * (q[k]! - q[p]!)); },
       gamma: (q, v, t) => {
-        const [c, s] = cs(t), { v: w, a: al } = drive(t);
+        const [c, s] = cs(t), { v: w, a: al } = law(t);
         const dx = q[k]! - q[p]!, dy = q[k + 1]! - q[p + 1]!, vx = v[k]! - v[p]!, vy = v[k + 1]! - v[p + 1]!;
         return w * w * (c * dy - s * dx) + 2 * w * (s * vy + c * vx) + al * (s * dy + c * dx);
       },
-    });
+    } };
+  };
+  const RAD = Math.PI / 180;
+  function motionRow(w: MMotion): Row | null {
+    if (w.on.type === "slide") return along(w.on.point, null, (t) => runLaw(w.law, t));
+    return turning(w.on.link, w.on.pivot, (t) => { const m = runLaw(w.law, t); return { s: m.s * RAD, v: m.v * RAD, a: m.a * RAD }; })?.row ?? null;
+  }
+  for (const m of doc.motors) {
+    const r = turning(m.link, m.pivot, motorDrive(m));
+    if (!r) continue;
+    const { far: k, p } = r, arm = (q: Vec) => Math.hypot(q[k]! - q[p]!, q[k + 1]! - q[p + 1]!);
+    // se il moto viene da valle la direzione si legge dalla posizione, non dalla legge del motore
+    drive(m.id, "motor", arm, r.row, (q, _t, add) => { const L = arm(q), c = (q[k]! - q[p]!) / L, s = (q[k + 1]! - q[p + 1]!) / L; add(k + 1, c); add(p + 1, -c); add(k, -s); add(p, s); });
   }
   for (const y of doc.cylinders) {
     const a = at(y.a), b = at(y.b), drawn = Math.hypot(q0[b]! - q0[a]!, q0[b + 1]! - q0[a + 1]!);
     const L0 = change?.link === y.id && change.length !== undefined ? change.length : drawn;
     if (!(drawn > 1e-9) || !(L0 > 1e-9)) continue;
     size = Math.max(size, L0);
-    const drive = cylinderDrive(y);
-    drivers.push({ id: y.id, type: "cylinder", arm: (q) => Math.hypot(q[b]! - q[a]!, q[b + 1]! - q[a + 1]!) / L0 });
-    rows.push({
+    const law = cylinderDrive(y);
+    drive(y.id, "cylinder", (q) => Math.hypot(q[b]! - q[a]!, q[b + 1]! - q[a + 1]!) / L0, {
       owner: y.id,
-      phi: (q, t) => ((q[b]! - q[a]!) ** 2 + (q[b + 1]! - q[a + 1]!) ** 2 - (L0 + drive(t).s) ** 2) / (2 * L0),
+      phi: (q, t) => ((q[b]! - q[a]!) ** 2 + (q[b + 1]! - q[a + 1]!) ** 2 - (L0 + law(t).s) ** 2) / (2 * L0),
       jac: (q, _t, add) => {
         const ex = (q[b]! - q[a]!) / L0, ey = (q[b + 1]! - q[a + 1]!) / L0;
         add(b, ex); add(b + 1, ey); add(a, -ex); add(a + 1, -ey);
       },
-      nu: (_q, t) => { const d = drive(t); return ((L0 + d.s) * d.v) / L0; },
+      nu: (_q, t) => { const d = law(t); return ((L0 + d.s) * d.v) / L0; },
       gamma: (_q, v, t) => {
-        const d = drive(t);
+        const d = law(t);
         return (d.v * d.v + (L0 + d.s) * d.a - (v[b]! - v[a]!) ** 2 - (v[b + 1]! - v[a + 1]!) ** 2) / L0;
       },
     });
   }
+  for (const y of doc.slides) drive(y.id, "slide", () => 1, along(y.point, null, (t) => runLaw(y.axis.law, t)));
   return { q0, col, n, rows, motorRows: drivers.length, size, index, drivers, stops, kinks };
 }
 

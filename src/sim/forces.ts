@@ -2,14 +2,14 @@
  * Forze nel ciclo (dinamica inversa): dati i carichi e il moto, le forze dei vincoli λ risolvono
  * Jᵀλ = M·q̈ − F. Da λ si ricavano coppia dei motori, spinta dei cilindri e reazioni nelle cerniere.
  */
-import { corePoints, loadOf, type MechDoc, pointOf } from "../model/doc";
+import { corePoints, driverName, loadOf, type MechDoc } from "../model/doc";
 import type { Cycle } from "./cycle";
-import { buildSystem, Factor, jacobian } from "./system";
+import { buildSystem, type DriverType, Factor, jacobian } from "./system";
 
 export const G = 9.80665; // m/s²
 
 export interface Forces {
-  drivers: { id: string; name: string; type: "motor" | "cylinder"; /** N·m per i motori, N per i cilindri (positivi quando spingono) */ effort: number[]; /** W */ power: number[] }[];
+  drivers: { id: string; name: string; type: DriverType; /** N·m per i motori, N per cilindri e attuatori (positivi quando spingono) */ effort: number[]; /** W */ power: number[] }[];
   /** forza nella cerniera, N: a telaio è la risultante sul telaio, altrove la più grande tra quelle delle aste sul perno */
   joints: { point: string; force: number[] }[];
   /** spinta della camma sul cedente lungo la normale, N; negativa dove si staccherebbe, o dove lavora il contatto opposto */
@@ -22,7 +22,10 @@ export const hasLoads = (doc: MechDoc) => doc.loads.length > 0 || doc.links.some
 
 export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
   if (!hasLoads(doc)) return null;
-  const s = buildSystem(doc), n = s.n, N = s.q0.length, first = s.rows.length - s.motorRows;
+  const s = buildSystem(doc);
+  // le forze le danno gli azionamenti, anche quando il moto è imposto a valle
+  s.drivers.forEach((d, i) => { const r = s.rows[s.rows.length - s.motorRows + i]!; s.rows[s.rows.length - s.motorRows + i] = { ...r, owner: d.type === "motor" ? doc.motors.find((m) => m.id === d.id)!.link : d.type === "cylinder" ? d.id : null, jac: d.jac }; });
+  const n = s.n, N = s.q0.length, first = s.rows.length - s.motorRows;
   const at = (id: string) => s.index.get(id)! * 2;
   const owners = [...doc.links.map((l) => l.id), ...doc.cylinders.map((y) => y.id)];
   const ownerIndex = new Map(owners.map((o, i) => [o, i]));
@@ -33,7 +36,7 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
 
   const guideRows: { point: string; row: number }[] = [];
   let gr = 0;
-  s.rows.forEach((r, i) => { if (r.owner === null) { guideRows.push({ point: doc.guides.filter((x) => x.on.type === "ground")[gr++]!.point, row: i }); } });
+  s.rows.forEach((r, i) => { if (r.owner === null && i < first) { guideRows.push({ point: doc.guides.filter((x) => x.on.type === "ground")[gr++]!.point, row: i }); } });
   const camRow = new Map(s.rows.flatMap((r, i) => (r.cam ? [[r.cam, i] as const] : [])));
   // le cerniere: punti a telaio, o con almeno due elementi collegati
   const pins = doc.points.filter((p) => {
@@ -43,7 +46,7 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
   const out: Forces = {
     drivers: s.drivers.map((d) => ({
       id: d.id, type: d.type, effort: [], power: [],
-      name: d.type === "motor" ? `Motore in ${pointOf(doc, doc.motors.find((m) => m.id === d.id)!.pivot)!.name}` : `Cilindro ${doc.cylinders.find((y) => y.id === d.id)!.name}`,
+      name: driverName(doc, d.id),
     })),
     joints: pins.map((p) => ({ point: p.id, force: [] })),
     cams: doc.cams.map((x) => ({ id: x.id, force: [] })),

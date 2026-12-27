@@ -15,6 +15,9 @@ Le incognite sono le coordinate dei punti mobili. Ogni elemento scrive le sue eq
 | Camma | distanza del punto di contatto del cedente dalla posizione data dalla legge, lungo la normale = 0 |
 | Motore | direzione dell'asta data dall'angolo iniziale più la rotazione al tempo t |
 | Cilindro | distanza tra gli attacchi = lunghezza disegnata ± corsa · s(t) |
+| Attuatore tra due punti | distanza tra gli attacchi = lunghezza disegnata + s(t) |
+| Attuatore su guida | spostamento del corsoio lungo la guida, dalla posizione disegnata = s(t) |
+| Movimento voluto | spostamento del corsoio, o rotazione dell'asta, dalla posizione disegnata = s(t). Prende il posto dell'azionamento da ricavare |
 
 ## Leggi di moto
 
@@ -100,12 +103,30 @@ Lo scheletro usa le stesse equazioni, nelle coordinate del foglio e senza un rif
 dagli assi, oppure Fisso. Un arco ha un'equazione in più, che tiene i due estremi alla stessa distanza dal centro. Un poligono regolare ha i vertici su una
 circonferenza e i lati uguali. Lo scheletro non aggiunge vincoli né gradi di libertà al meccanismo.
 
+## Movimento voluto
+
+Il sistema resta quadrato: la riga dell'azionamento da ricavare si toglie e al suo posto entra quella del movimento imposto. Posizioni, velocità e accelerazioni si
+risolvono come sempre, e la legge dell'azionamento si legge dal risultato: angolo dell'asta per un motore, distanza tra gli attacchi per un cilindro, posizione lungo la guida per un attuatore.
+Velocità e accelerazione vengono dalle derivate esatte dei vincoli, non da differenze tra i passi.
+
+La legge a posizioni è fatta di tratti con s(t) = s₀ + (s₁ − s₀) · p(t/T), dove p è la legge di moto scelta. Se finisce su un numero intero di giri, i giri si sommano da un ciclo all'altro.
+
+**Forze.** Nelle equazioni di equilibrio l'azionamento agisce dove è montato davvero, non dove è imposto il movimento: coppia e spinta sono quelle che deve dare.
+
+**Punti morti.** A ogni passo si calcola di quanto si muove l'azionamento per ogni unità del movimento voluto (il determinante, se i movimenti sono più di uno).
+Dove passa per zero l'azionamento sta fermo mentre l'uscita si muove; dove cresce senza limite è l'uscita a stare ferma. Nei due casi compare un avviso.
+
+**Fissa e scarto.** Le posizioni dell'azionamento a fine tratto diventano la sua legge, con gli stessi tempi. Il meccanismo si ricalcola con quella legge e lo scarto è la distanza massima, sui passi del ciclo,
+tra il movimento che ne esce e quello voluto. Per un cilindro pneumatico la legge si riduce a corsa e tempi; con più di due posizioni non esiste.
+
+**Limiti dell'asse.** Si confrontano con i massimi in valore assoluto sui passi del ciclo.
+
 ## Forze
 
 Noti il moto e i carichi, le forze dei vincoli λ risolvono Jᵀ·λ = M·a − F (dinamica inversa). Da λ si ricavano:
 
 - coppia del motore: forza del vincolo per il braccio; potenza: coppia per velocità angolare;
-- spinta del cilindro, positiva quando lo stelo spinge;
+- spinta di cilindri e attuatori tra due punti, positiva quando lo stelo spinge; per l'attuatore su guida è positiva nel verso della guida;
 - reazione in una cerniera a telaio: risultante sul telaio. Nelle altre cerniere: la più grande tra le forze che le aste collegate esercitano sul perno.
 
 Un'asta di due punti ha massa uniforme, con la sua inerzia di rotazione. Gli estremi delle asole non contano e il materiale tolto non si sottrae. La massa di un corpo con più punti è divisa in parti uguali sui suoi punti: è
@@ -126,13 +147,13 @@ traccia quasi sul corsoio, che danno sempre una retta.
 
 ## Gradi di libertà
 
-Sono il numero di incognite meno il rango di J, senza motori e cilindri. A differenza della formula di Grübler, il conto è giusto anche con
+Sono il numero di incognite meno il rango di J, senza azionamenti né movimenti voluti. A differenza della formula di Grübler, il conto è giusto anche con
 vincoli ridondanti, come tre manovelle parallele. Vale per la posizione disegnata: se è una posizione singolare, con le aste tutte allineate,
 può risultare un grado in più.
 
 ## Ciclo
 
-Il ciclo dura un giro del motore o un ciclo del cilindro. Con più azionamenti dura il tempo dopo cui tornano tutti insieme alla partenza (fino a 20 volte il ciclo più lungo).
+Il ciclo dura un giro del motore, un ciclo del cilindro o la somma dei tempi di una tabella di posizioni. Con più azionamenti dura il tempo dopo cui tornano tutti insieme alla partenza (fino a 20 volte il ciclo più lungo).
 Se dopo quel tempo il meccanismo è in un'altra configurazione, il calcolo prosegue fino a 4 volte tanto.
 
 ## Misure modificate

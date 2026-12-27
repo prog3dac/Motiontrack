@@ -1,0 +1,165 @@
+/**
+ * Dal movimento voluto ai comandi. Il ciclo si calcola con il movimento al posto dell'azionamento (system.ts): qui si legge
+ * che cosa deve fare l'azionamento, si controlla che da solo basti a muovere il meccanismo e si ricava una sua legge semplice.
+ */
+import { driverIds, driverName, type MechDoc, type MMotion, type MotionStep, motionOf, pointOf, type Program, targetName } from "../model/doc";
+import type { Issue } from "./analysis";
+import { computeCycle, type Cycle, linkValue, sampleAt, type Sample, unwrap } from "./cycle";
+import { lawTime, runLaw } from "./drive";
+import type { Forces } from "./forces";
+import { buildSystem, type DriverType, Factor, jacobian, solvePosition, type System } from "./system";
+
+/** posizione di un azionamento dalla partenza, velocità e accelerazione lungo il ciclo: gradi per i motori, mm per gli altri */
+export interface DriveSeries { id: string; type: DriverType; pos: number[]; vel: number[]; acc: number[] }
+
+const DEG = 180 / Math.PI;
+
+export function driveSeries(doc: MechDoc, c: Cycle, id: string): DriveSeries {
+  const m = doc.motors.find((x) => x.id === id), y = doc.cylinders.find((x) => x.id === id), all = c.samples;
+  if (m) {
+    const a = unwrap(all.map((s) => linkValue(doc, c, s, m.link, "angle")));
+    return { id, type: "motor", pos: a.map((x) => x - a[0]!), vel: all.map((s) => linkValue(doc, c, s, m.link, "omega") * DEG), acc: all.map((s) => linkValue(doc, c, s, m.link, "alpha") * DEG) };
+  }
+  if (y) {
+    const a = c.index.get(y.a)! * 2, b = c.index.get(y.b)! * 2, L0 = lengthAt(all[0]!, a, b);
+    const vel = all.map((s) => dot(s.q, s.v, a, b) / lengthAt(s, a, b));
+    return { id, type: "cylinder", pos: all.map((s) => lengthAt(s, a, b) - L0), vel, acc: all.map((s, i) => (dot(s.v, s.v, a, b) + dot(s.q, s.a, a, b) - vel[i]! ** 2) / lengthAt(s, a, b)) };
+  }
+  const s = doc.slides.find((x) => x.id === id)!, p = pointOf(doc, s.point)!, k = c.index.get(s.point)! * 2, [ux, uy] = railOf(doc, s.point);
+  return { id, type: "slide", pos: all.map((x) => (x.q[k]! - p.x) * ux + (x.q[k + 1]! - p.y) * uy), vel: all.map((x) => x.v[k]! * ux + x.v[k + 1]! * uy), acc: all.map((x) => x.a[k]! * ux + x.a[k + 1]! * uy) };
+}
+const lengthAt = (s: Sample, a: number, b: number) => Math.hypot(s.q[b]! - s.q[a]!, s.q[b + 1]! - s.q[a + 1]!);
+const dot = (u: Float64Array, v: Float64Array, a: number, b: number) => (u[b]! - u[a]!) * (v[b]! - v[a]!) + (u[b + 1]! - u[a + 1]!) * (v[b + 1]! - v[a + 1]!);
+function railOf(doc: MechDoc, point: string): [number, number] {
+  const on = doc.guides.find((g) => g.point === point)!.on, th = on.type === "ground" ? on.angle / DEG : 0;
+  return [Math.cos(th), Math.sin(th)];
+}
+/** posizione dell'elemento di un movimento voluto lungo il ciclo: mm o gradi dalla partenza */
+function targetSeries(doc: MechDoc, c: Cycle, on: MMotion["on"]): number[] {
+  if (on.type === "slide") { const p = pointOf(doc, on.point)!, k = c.index.get(on.point)! * 2, [ux, uy] = railOf(doc, on.point); return c.samples.map((s) => (s.q[k]! - p.x) * ux + (s.q[k + 1]! - p.y) * uy); }
+  const a = unwrap(c.samples.map((s) => linkValue(doc, c, s, on.link, "angle")));
+  return a.map((x) => x - a[0]!);
+}
+
+/**
+ * Quanto si muovono gli azionamenti ricavati per ogni unità dei movimenti voluti (determinante, se sono più di uno).
+ * Dove è zero l'azionamento sta fermo mentre l'uscita si muove: è un punto morto, e il comando da solo non decide il verso.
+ */
+function leverage(s: System, c: Cycle): number[] {
+  const first = s.rows.length - s.motorRows, own = s.drivers.flatMap((d, i) => (d.motion ? [i] : []));
+  return c.samples.map(({ q, drive }) => {
+    const f = new Factor(jacobian(s, q, drive), s.n);
+    const M = own.map((i) => {
+      const x = f.solve(s.rows.map((_, r) => (r === first + i ? 1 : 0)));
+      return own.map((j) => { const d = s.drivers[j]!; let v = 0; d.jac(q, drive, (co, k) => { const n = s.col[co]!; if (n >= 0) v += k * x[n]!; }); return v / d.arm(q); });
+    });
+    return det(M);
+  });
+}
+function det(m: number[][]): number {
+  const a = m.map((r) => [...r]);
+  let d = 1;
+  for (let i = 0; i < a.length; i++) {
+    let p = i;
+    for (let r = i + 1; r < a.length; r++) if (Math.abs(a[r]![i]!) > Math.abs(a[p]![i]!)) p = r;
+    if (!a[p]![i]) return 0;
+    if (p !== i) { [a[p], a[i]] = [a[i]!, a[p]!]; d = -d; }
+    d *= a[i]![i]!;
+    for (let r = i + 1; r < a.length; r++) { const k = a[r]![i]! / a[i]![i]!; for (let j = i; j < a.length; j++) a[r]![j]! -= k * a[i]![j]!; }
+  }
+  return d;
+}
+
+const num = (x: number, dec = 1) => x.toFixed(dec).replace(".", ",");
+
+/** avvisi che si possono dare solo a ciclo calcolato: movimenti irraggiungibili, punti morti del comando, limiti degli assi */
+export function checkDrives(doc: MechDoc, c: Cycle, forces: Forces | null = null): Issue[] {
+  const out: Issue[] = [], warn = (text: string, ids: string[]) => out.push({ level: "warning", text, ids });
+  const used = doc.motions.filter((w) => w.driver), idOf = (w: MMotion) => (w.on.type === "slide" ? w.on.point : w.on.link);
+  if (used.length) {
+    if (c.stop !== null) for (const w of used) {
+      const at = runLaw(w.law, c.stop).s, u = w.on.type === "slide" ? " mm" : "°";
+      warn(`Il movimento voluto di ${targetName(doc, w.on)} non è raggiungibile: dopo ${num(c.stop, 2)} s si ferma a ${num(at)}${u}. Riduci la corsa o cambia le misure${doc.cams.length ? "; attraverso una camma in sosta il movimento non si può ricavare" : ""}.`, [idOf(w)]);
+    } else {
+      const k = leverage(buildSystem(doc), c), top = Math.max(...k.map(Math.abs)), names = used.map((w) => driverName(doc, w.driver)).join(" e ");
+      const mid = k.map(Math.abs).sort((a, b) => a - b)[k.length >> 1]!, flips = (j: number) => j > 0 && k[j]! * k[j - 1]! < 0, low = (j: number) => Math.min(Math.abs(k[j]!), Math.abs(k[j - 1] ?? Infinity)) < mid;
+      const weak = k.findIndex((x, j) => Math.abs(x) <= 1e-6 * mid || (flips(j) && low(j))), steep = k.findIndex((x, j) => (Math.abs(x) === top && top > 100 * mid) || (flips(j) && !low(j)));
+      if (weak >= 0) warn(`${names}: ${num(c.samples[weak]!.t, 2)} s dopo la partenza c'è un punto morto. Lì la spinta non muove il meccanismo e il comando da solo non decide da che parte prosegue. Riduci la corsa o ricava un altro azionamento.`, used.map(idOf));
+      if (steep >= 0) warn(`${names}: ${num(c.samples[steep]!.t, 2)} s dopo la partenza il movimento voluto arriva a un punto morto, dove velocità e accelerazione richieste crescono senza limite. Riduci un po' la corsa.`, used.map(idOf));
+    }
+  }
+  for (const id of driverIds(doc)) {
+    const y = doc.cylinders.find((x) => x.id === id), s = doc.slides.find((x) => x.id === id), axis = y?.axis ?? s?.axis;
+    if (!axis) continue;
+    const d = driveSeries(doc, c, id), ids = [y ? y.id : s!.point], name = driverName(doc, id);
+    const worst = (v: number[]) => v.reduce((b, x, i) => (Math.abs(x) > Math.abs(v[b]!) ? i : b), 0);
+    const over = (v: number[], limit: number | undefined, what: string, unit: string, k = 1) => {
+      if (limit === undefined || c.stop !== null) return;
+      const i = worst(v), x = Math.abs(v[i]!) * k;
+      if (x > limit * (1 + 1e-6)) warn(`${name}: ${what} arriva a ${num(x)} ${unit}, oltre il limite di ${num(limit)} ${unit}, dopo ${num(c.samples[i]!.t, 2)} s.`, ids);
+    };
+    const run = Math.max(...d.pos) - Math.min(...d.pos);
+    if (axis.stroke !== undefined && run > axis.stroke * (1 + 1e-6)) warn(`${name}: servono ${num(run)} mm di corsa, più dei ${num(axis.stroke)} mm disponibili.`, ids);
+    over(d.vel, axis.speed, "la velocità", "mm/s");
+    over(d.acc, axis.accel, "l'accelerazione", "m/s²", 1e-3);
+    const f = forces?.drivers.find((x) => x.id === id);
+    if (f) over(f.effort, axis.force, "la spinta", "N");
+  }
+  return out;
+}
+
+export interface Fixed {
+  /** meccanismo in cui l'azionamento ha una legge sua e il movimento voluto non c'è più */
+  doc: MechDoc;
+  /** scarto massimo dal movimento voluto (mm o gradi) e istante in cui cade; null se con quella legge il meccanismo non si muove */
+  gap: { value: number; t: number } | null;
+}
+/**
+ * Legge propria che più somiglia a quella ricavata: stesse posizioni alla fine di ogni tratto, stessi tempi. Per un cilindro
+ * pneumatico sono corsa e tempi. Tra una posizione e l'altra il movimento a valle si scosta un po': lo dice `gap`.
+ * Restituisce il motivo se non si può.
+ */
+export function fixDrive(doc: MechDoc, c: Cycle, motion: string): Fixed | string {
+  const w = doc.motions.find((x) => x.id === motion)!, name = driverName(doc, w.driver);
+  if (c.stop !== null) return "Il movimento voluto non è raggiungibile.";
+  const s = buildSystem(doc), T = lawTime(w.law), series = driveSeries(doc, c, w.driver);
+  let t = 0;
+  const ends = w.law.map((x) => {
+    t += x.time;
+    const k = sampleAt(c, Math.min(t, c.period * (1 - 1e-12))), q = solvePosition(s, k.q, t) ?? k.q, f = k.t / c.period;
+    // il giro intero si legge dalla serie, la posizione precisa dalle coordinate
+    const near = series.pos[Math.round(f * (series.pos.length - 1))]!, one = driveSeries(doc, { ...c, samples: [c.samples[0]!, { ...k, q }] }, w.driver).pos[1]!;
+    const exact = series.type === "motor" ? one + 360 * Math.round((near - one) / 360) : one;
+    return Math.round(exact * 1e4) / 1e4 || 0;
+  });
+  if (Math.abs(c.period / T - Math.round(c.period / T)) > 1e-6) return "I tempi non sono compatibili con quelli degli altri azionamenti.";
+  const law: MotionStep[] = w.law.map((x, i) => ({ ...x, to: ends[i]! })), out = structuredClone(doc);
+  out.motions = out.motions.filter((x) => x.id !== motion);
+  const m = out.motors.find((x) => x.id === w.driver), y = out.cylinders.find((x) => x.id === w.driver), z = out.slides.find((x) => x.id === w.driver);
+  if (m) m.law = law; else if (z) z.axis.law = law; else if (y?.axis) y.axis.law = law;
+  else {
+    const p = asProgram(law);
+    if (!p) return `${name} è pneumatico e ha solo due posizioni: questo movimento ne chiede di più. Usa un attuatore lineare.`;
+    Object.assign(y!, p);
+  }
+  const g = computeCycle(out);
+  if (!g || g.stop !== null) return { doc: out, gap: null };
+  let gap = { value: 0, t: 0 };
+  targetSeries(out, g, w.on).forEach((x, i) => { const at = g.samples[i]!.t, e = Math.abs(x - runLaw(w.law, at).s); if (e > gap.value) gap = { value: e, t: at }; });
+  return { doc: out, gap };
+}
+/** corsa e tempi di un cilindro che va da una posizione all'altra e torna; null se le posizioni sono più di due */
+function asProgram(law: MotionStep[]): { stroke: number; from: "in" | "out"; program: Program } | null {
+  const p: Program = { delay: 0, out: 0, hold: 0, back: 0, rest: 0, profile: "cycloidal" }, eps = 1e-3;
+  let from = 0, far = 0;
+  for (const s of law) {
+    const still = Math.abs(s.to - from) < eps;
+    if (still) { if (!p.out) p.delay += s.time; else if (!p.back) p.hold += s.time; else p.rest += s.time; }
+    else if (!p.out) { p.out = s.time; p.profile = s.profile; far = s.to; }
+    else if (!p.back && Math.abs(s.to) < eps) p.back = s.time;
+    else return null;
+    from = s.to;
+  }
+  return p.out && p.back ? { stroke: Math.abs(far), from: far > 0 ? "in" : "out", program: p } : null;
+}
+export const isDerived = (doc: MechDoc, driver: string) => !!motionOf(doc, driver);

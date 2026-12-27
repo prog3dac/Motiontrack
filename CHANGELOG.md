@@ -1,5 +1,16 @@
 # Novità
 
+## 0.10.0 (27 dicembre 2026)
+
+- **Movimento voluto**: si scrive il movimento di un corsoio o di una leva, a tratti di tempo e posizione, e si ricava il motore, il cilindro o l'attuatore che lo produce. Le posizioni si possono prendere dal foglio.
+- «Comandato da» sceglie per ogni azionamento tra legge propria e movimento voluto. «Fissa» trasforma il risultato in una legge propria.
+- Per un cilindro pneumatico si ottengono corsa e tempi, con lo scarto massimo dal movimento voluto.
+- **Attuatore lineare** (X): su guida, per muovere un corsoio, oppure tra due punti come elettrocilindro. Va in più posizioni e ha limiti facoltativi di corsa, velocità, accelerazione e spinta.
+- Motori con legge a posizioni, oltre alla rotazione continua e al moto avanti e indietro.
+- Avvisi per posizioni irraggiungibili, punti morti e limiti superati.
+- Grafico della velocità di cilindri e attuatori. Posizione, velocità e accelerazione degli azionamenti nel CSV.
+- Tre meccanismi pronti: leva con attuatore, sollevatore a posizioni, corsoio a posizioni.
+
 ## 0.9.0 (27 dicembre 2026)
 
 - Camme: strumento Camma (E), dal centro di rotazione al cedente. Muovono una punteria su guida, anche disassata, o una leva oscillante con il rullo in punta; si scambiano dal pannello.

@@ -59,7 +59,7 @@ function followerBody(doc: MechDoc, c: MCam, f: Follower): { link: string; point
 /** verso in cui si legge la legge: quello del motore, +1 antiorario; per una lineare +1 è la direzione della sua guida */
 export function camDir(doc: MechDoc, c: MCam): 1 | -1 {
   const m = c.linear ? undefined : doc.motors.find((x) => x.link === c.link);
-  return (m ? (m.swing ? m.swing.angle : m.rpm) < 0 : c.cw) ? -1 : 1;
+  return (m ? (m.law ? m.law.find((s) => s.to)?.to ?? 1 : m.swing ? m.swing.angle : m.rpm) < 0 : c.cw) ? -1 : 1;
 }
 
 /** tipi adatti a come si muovono la camma e il suo cedente */

@@ -1,5 +1,5 @@
 /** Meccanismi pronti: gli stessi della sezione «Meccanismi» e del menu Esempi. */
-import { addCam, addCamBody, addCylinder, defaultLaw, addSlot, addGroundGuide, addLink, addPoint, emptyDoc, type MCam, type MCylinder, newId, putInSlot, setLoad, type MechDoc, type MPoint } from "./model/doc";
+import { addCam, addCamBody, addCylinder, addMotion, addSlide, defaultLaw, defaultSteps, addSlot, addGroundGuide, addLink, addPoint, emptyDoc, type MCam, type MCylinder, newId, putInSlot, setLoad, type MechDoc, type MPoint } from "./model/doc";
 
 type XY = [number, number];
 const rad = (d: number) => (d * Math.PI) / 180;
@@ -123,6 +123,32 @@ function lift(): MechDoc {
   setLoad(m.doc, e.id, { mass: 20 });
   return m.doc;
 }
+/** il movimento voluto è quello della leva; la corsa dell'elettrocilindro si ricava */
+function wantedLift(): MechDoc {
+  const d = lift(), arm = d.links[0]!;
+  d.name = "Sollevatore dal movimento voluto";
+  d.cylinders[0]!.axis = { law: defaultSteps(60) };
+  addMotion(d, { type: "turn", link: arm.id, pivot: d.points[0]!.id }).law = [
+    { time: 1, to: 20, profile: "poly5" }, { time: 0.5, to: 20, profile: "poly5" },
+    { time: 1, to: 40, profile: "poly5" }, { time: 0.5, to: 40, profile: "poly5" }, { time: 2, to: 0, profile: "poly5" }];
+  return d;
+}
+/** il corsoio va dove si vuole e il motore si ricava */
+function wantedSlider(): MechDoc {
+  const d = sliderCrank(60, 160, 0, 130, "Corsoio a posizioni con motore ricavato"), c = d.points[2]!;
+  addMotion(d, { type: "slide", point: c.id }).law = defaultSteps(80);
+  return d;
+}
+/** un carrello su guida muove una leva attraverso una biella */
+function actuatorLever(): MechDoc {
+  const m = new Mech("Leva mossa da un attuatore lineare");
+  const c = m.point([0, 0]), b = m.point([100, 90]), o = m.ground([160, 10]), e = m.point([70, 130], true);
+  m.link(c, b);
+  m.link(o, e, b);
+  m.slide(c);
+  addSlide(m.doc, c.id).axis.law = defaultSteps(60);
+  return m.doc;
+}
 /** ciclo A+ B+ B− A−: il secondo cilindro è montato sulla leva mossa dal primo */
 function sequence(): MechDoc {
   const m = new Mech("Due cilindri in sequenza");
@@ -234,4 +260,7 @@ export const EXAMPLES: Example[] = [
   { id: "sollevatore", name: "Sollevatore", note: "Leva mossa da un cilindro, con carico", build: lift },
   { id: "ginocchiera", name: "Pressa a ginocchiera", note: "La spinta cresce a fine corsa", build: togglePress },
   { id: "sequenza", name: "Cilindri in sequenza", note: "Ciclo A+ B+ B− A−", build: sequence },
+  { id: "attuatore", name: "Leva con attuatore lineare", note: "Un carrello su guida muove la leva", build: actuatorLever },
+  { id: "voluto-leva", name: "Sollevatore a posizioni", note: "Si impone la leva, si ricava l'attuatore", build: wantedLift },
+  { id: "voluto-corsoio", name: "Corsoio a posizioni", note: "Si impone il corsoio, si ricava il motore", build: wantedSlider },
 ];
