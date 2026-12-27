@@ -212,6 +212,8 @@ export interface MCam {
   cw?: boolean;
   /** raggio base della seconda camma coniugata, mm */
   base2?: number;
+  /** con una leva l'alzata della legge è scritta in mm di arco al rullo invece che in gradi */
+  mm?: boolean;
   /** legge ricavata da un movimento voluto, già calcolata. Non si salva */
   curve?: CamCurve;
   /** spessore della nervatura, mm: è lo spazio tra i due rulli nella direzione in cui si muove il cedente */
@@ -617,7 +619,7 @@ export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number): stri
   for (const o of src.motors) { const { id, pivot, link, ...rest } = structuredClone(o), n = { id: newId(d, "m"), pivot: m(pivot), link: lm.get(link)!, ...rest }; d.motors.push(n); dm.set(id, n.id); }
   for (const c of src.cylinders) { const n = addCylinder(d, m(c.a), m(c.b)); dm.set(c.id, n.id); Object.assign(n, structuredClone({ stroke: c.stroke, from: c.from, program: c.program, ...(c.axis ? { axis: c.axis } : {}), ...(c.layers ? { layers: c.layers } : {}) })); }
   for (const s of src.slides) { const n = addSlide(d, m(s.point)); n.axis = structuredClone(s.axis); dm.set(s.id, n.id); }
-  for (const c of src.cams) dm.set(c.id, Object.assign(addCam(d, lm.get(c.link)!, m(c.pivot), m(c.point), c.roller, structuredClone(c.law)), { type: c.type, phase: c.phase, ...(c.cw ? { cw: true } : {}), ...(c.linear ? { linear: true } : {}), ...(c.base2 !== undefined ? { base2: c.base2 } : {}), ...(c.rib !== undefined ? { rib: c.rib } : {}) }).id);
+  for (const c of src.cams) dm.set(c.id, Object.assign(addCam(d, lm.get(c.link)!, m(c.pivot), m(c.point), c.roller, structuredClone(c.law)), { type: c.type, phase: c.phase, ...(c.cw ? { cw: true } : {}), ...(c.linear ? { linear: true } : {}), ...(c.base2 !== undefined ? { base2: c.base2 } : {}), ...(c.rib !== undefined ? { rib: c.rib } : {}), ...(c.mm ? { mm: true } : {}) }).id);
   for (const o of src.motions) d.motions.push({ id: newId(d, "w"), driver: dm.get(o.driver) ?? "", on: o.on.type === "slide" ? { type: "slide", point: m(o.on.point) } : { type: "turn", link: lm.get(o.on.link)!, pivot: m(o.on.pivot) }, law: structuredClone(o.law) });
   for (const l of src.loads) setLoad(d, m(l.point), { ...l, point: m(l.point) });
   return [...map.values()];
@@ -681,7 +683,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
     const law = steps.map((s): MCamStep => ({ deg: c.linear === true || Math.abs(sum - 360) < 1e-6 ? s.deg : (s.deg * 360) / sum, to: s.to, profile: PROFILE_IDS.find((x) => x === s.profile) ?? "cycloidal" }));
     return { id: c.id, name: String(c.name ?? c.id), type: CAM_TYPES.find((x) => x === c.type) ?? "roller", ...(c.linear === true ? { linear: true } : {}),
       link: c.link, pivot: c.pivot, point: c.point, roller: num(c.roller) && c.roller >= 0 ? c.roller : 0, phase: num(c.phase) ? c.linear === true ? c.phase : ((c.phase % 360) + 360) % 360 : 0,
-      law: law.length ? law : defaultLaw(10), ...(c.cw === true ? { cw: true } : {}), ...(num(c.base2) && c.base2 > 0 ? { base2: c.base2 } : {}), ...(num(c.rib) && c.rib > 0 ? { rib: c.rib } : {}) };
+      law: law.length ? law : defaultLaw(10), ...(c.cw === true ? { cw: true } : {}), ...(num(c.base2) && c.base2 > 0 ? { base2: c.base2 } : {}), ...(num(c.rib) && c.rib > 0 ? { rib: c.rib } : {}), ...(c.mm === true ? { mm: true } : {}) };
   });
   const n0 = (v: unknown) => (num(v) ? v : 0);
   for (const l of arr<MLoad>(r.loads)) if (has.has(l.point)) setLoad(d, l.point, { fx: n0(l.fx), fy: n0(l.fy), resist: Math.max(0, n0(l.resist)), mass: Math.max(0, n0(l.mass)) });

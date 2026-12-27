@@ -40,6 +40,8 @@ export interface CamLaw {
   phase: number;
   /** ha tratti a velocità costante */
   kinks: boolean;
+  /** scritta a tratti: l'alzata è nell'unità scelta per la camma. Quelle ricavate sono in gradi, o in mm per una punteria */
+  own?: boolean;
 }
 
 /** legge della camma; una stringa dice perché non si può ricavare */
@@ -47,7 +49,7 @@ export function camLaw(doc: MechDoc, c: MCam): CamLaw | string {
   const curve = c.curve ?? derived(doc).get(c.id);
   if (typeof curve === "string") return curve;
   if (curve) return { at: (u) => curveAt(curve, u), steps: curve.steps, top: Math.max(...curve.s), phase: 0, kinks: curve.kinks };
-  return { at: (u) => lawAt(c.law, u, c.linear), steps: c.law.map((s) => s.deg), top: Math.max(...c.law.map((s) => s.to)), phase: c.phase, kinks: c.law.some((s) => s.profile === "const") };
+  return { own: true, at: (u) => lawAt(c.law, u, c.linear), steps: c.law.map((s) => s.deg), top: Math.max(...c.law.map((s) => s.to)), phase: c.phase, kinks: c.law.some((s) => s.profile === "const") };
 }
 
 /** interpolazione di quinto grado: tra due punti rispetta posizione, velocità e accelerazione */

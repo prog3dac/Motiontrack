@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { addCam, addCamBody, addCylinder, addGroundGuide, addLink, addPoint, type CamType, defaultLaw, emptyDoc, isCamBody, linkOf, type MCam, type MCamStep, type MechDoc, mergeDoc, parseDoc, prune, setLoad } from "../src/model/doc";
+import { EXAMPLES } from "../src/examples";
 import { analyse } from "../src/sim/analysis";
 import { applyShape } from "../src/sim/apply";
-import { camAngle, camMotion, camPlace, camReport, camShape, lawAt, ribRange } from "../src/sim/cam";
+import { camAngle, camMotion, camPlace, camReport, camShape, followerOf, lawAt, ribRange } from "../src/sim/cam";
 import { computeCycle, type Cycle, type Sample, withBase } from "../src/sim/cycle";
 import { computeForces } from "../src/sim/forces";
+import { fixDrive } from "../src/sim/inverse";
 import { settle, shapeChange } from "../src/sim/settle";
 import { defineAll, holds, isDefined, resize, shapeOf } from "../src/sim/sketch";
 import { buildSystem, jacobian } from "../src/sim/system";
@@ -223,5 +225,41 @@ describe("camme ed elementi quotati nell'Editor", () => {
     expect(isCamBody(d, l)).toBe(true);
     quoted(d, l.id);
     expect(isCamBody(d, l)).toBe(false);
+  });
+});
+
+describe("alzata di una leva in mm al rullo", () => {
+  const inMm = (d: MechDoc) => { const k = d.cams[0]!, u = camMotion(d, k)!.unit; for (const s of k.law) s.to *= u; k.mm = true; return d; };
+  for (const [name, make] of [["a disco", () => rocker("roller", { phase: 100 })], ["lineare", () => linear("roller", { follow: "rocker" })]] as const) it(`${name}: stesso moto e stesso profilo dei gradi`, () => {
+    const a = make(), b = inMm(make()), m = camMotion(a, a.cams[0]!)!, n = camMotion(b, b.cams[0]!)!;
+    expect(n.law.top).toBeCloseTo(m.law.top, 9); expect(n.base).toBeCloseTo(m.base, 9);
+    for (let i = 0; i < 40; i++) { const u = m.linear ? i * 2.2 : i * 0.157, p = m.at(u), q = n.at(u); for (const k of ["x", "y", "dx", "ddy", "press"] as const) expect(q[k]).toBeCloseTo(p[k], 8); }
+  });
+  it("l'arco percorso dal rullo è l'alzata scritta, anche con una leva più lunga", () => {
+    const d = rocker("roller"), k = d.cams[0]!;
+    k.mm = true; k.law = defaultLaw(12);
+    const span = (x: MechDoc) => { const c = computeCycle(x)!, i = c.index.get(k.point)! * 2, g = x.points.find((p) => p.kind === "ground" && p.id !== k.pivot)!, a = c.samples.map((s) => Math.atan2(s.q[i + 1]! - g.y, s.q[i]! - g.x)).map((t) => (t < 0 ? t + 2 * Math.PI : t)); return (Math.max(...a) - Math.min(...a)) * Math.hypot(c.samples[0]!.q[i]! - g.x, c.samples[0]!.q[i + 1]! - g.y); };
+    expect(span(d)).toBeCloseTo(12, 2);
+    const l = d.links.find((x) => x.points.includes(k.point))!, r = applyShape(d, l.id, resize(shapeOf(d, l.id), l.points[0]!, l.points[1]!, 95)!)!;
+    expect(span(r.doc)).toBeCloseTo(12, 2);
+  });
+  it("una punteria resta in mm, e l'unità si salva e si copia", () => {
+    const t = tappet("roller"), top = camMotion(t, t.cams[0]!)!.law.top;
+    t.cams[0]!.mm = true;
+    expect(camMotion(t, t.cams[0]!)!.law.top).toBe(top);
+    const d = inMm(rocker("roller"));
+    expect(parseDoc(JSON.stringify(d))).toEqual(d);
+    mergeDoc(d, structuredClone(d), 400, 0);
+    expect(d.cams[1]!.mm).toBe(true);
+  });
+  it("«Fissa» scrive la camma ricavata nell'unità scelta", () => {
+    const make = () => EXAMPLES.map((x) => x.build()).find((x) => x.motions.some((w) => x.cams.some((c) => c.id === w.driver && followerOf(x, c)!.type === "rocker")))!;
+    const a = make(), b = make(), w = a.motions.find((x) => a.cams.some((c) => c.id === x.driver))!, k = (x: MechDoc) => x.cams.find((c) => c.id === w.driver)!;
+    k(b).mm = true;
+    const f = fixDrive(a, computeCycle(a)!, w.id), g = fixDrive(b, computeCycle(b)!, w.id);
+    if (typeof f === "string" || typeof g === "string") throw new Error("non fissata");
+    const top = (x: MechDoc) => camMotion(x, k(x))!.law.top;
+    expect(top(g.doc)).toBeCloseTo(top(f.doc), 3);
+    expect(Math.max(...k(g.doc).law.map((s) => s.to))).toBeCloseTo(top(f.doc) * camMotion(f.doc, k(f.doc))!.unit, 2);
   });
 });

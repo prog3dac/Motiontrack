@@ -782,7 +782,7 @@ export function start() {
     const k = camOf(doc, id);
     if (k) {
       const m = camMotion(doc, k), r = m && camReport(k, m);
-      return [...sourceField(id), ...(m && r ? [table([["Raggio base", `${show(m.base, 2)} mm`], ["Alzata", `${fmt(m.law.top, 2)} ${CAM_LIFT[m.type]}`], ["Angolo di pressione", `${fmt(r.press, 1)}°`]])] : [note("La camma non si può ricavare: il motivo è negli avvisi in alto.")]), button("Apri la camma…", () => { sel = new Set([id]); refresh(); }, "link")];
+      return [...sourceField(id), ...(m && r ? [table([["Raggio base", `${show(m.base, 2)} mm`], ["Alzata", liftText(k, m)], ["Angolo di pressione", `${fmt(r.press, 1)}°`]])] : [note("La camma non si può ricavare: il motivo è negli avvisi in alto.")]), button("Apri la camma…", () => { sel = new Set([id]); refresh(); }, "link")];
     }
     const m = motionOf(doc, id)!, y = cylinderOf(doc, id), air = !!y && !y.axis, out: Node[] = sourceField(id), name = targetName(doc, m.on), unit = m.on.type === "slide" ? " mm" : "°";
     if (!cycle) return [...out, note("Il comando si ricava quando il meccanismo è calcolabile: guarda gli avvisi in alto.")];
@@ -862,7 +862,16 @@ export function start() {
       el("div", { className: "actions" }, button("Inverti attacchi", () => edit(() => { const g = get(); [g.a, g.b] = [g.b, g.a]; })), button("Elimina", () => runCommand("delete"), "danger")));
     return out;
   }
-  const CAM_LIFT = { slide: "mm", rocker: "°" } as const;
+  type CamView = NonNullable<ReturnType<typeof camMotion>>;
+  /** alzata massima: per una leva in gradi e in mm al rullo, prima l'unità scelta */
+  const liftText = (c: MCam, m: CamView) => { const mm = `${fmt(m.law.top * m.unit, 2)} mm`, deg = `${fmt(m.law.top, 2)}°`; return m.type === "slide" ? mm : c.mm ? `${mm} · ${deg}` : `${deg} · ${mm}`; };
+  /** cambia l'unità in cui si scrive l'alzata di una leva: il moto resta lo stesso */
+  function setLiftUnit(id: string, mm: boolean) {
+    const c = camOf(doc, id)!, m = camMotion(doc, c);
+    if (!m || !!c.mm === mm) return;
+    for (const s of c.law) s.to = Math.round((mm ? s.to * m.unit : s.to / m.unit) * 1e9) / 1e9;
+    if (mm) c.mm = true; else delete c.mm;
+  }
   const CAM_NAMES: Record<CamType, string> = { roller: "Rullo", groove: "Rullo in gola", rib: "A nervatura", twin: "Coniugate" };
   const PLATE_NAMES: Partial<Record<CamType, string>> = { roller: "Rullino singolo", groove: "Rullino in cava", rib: "Doppio rullino" };
   const CAM_NOTES: Partial<Record<CamType, string>> = {
@@ -918,7 +927,9 @@ export function start() {
     prune(doc);
     const now = camMotion(doc, c);
     if (!now) { toast("Qui questo cedente non si può costruire: sposta prima il rullo"); return false; }
-    for (const s of c.law) s.to = Math.round((s.to * was.unit * 10) / now.unit) / 10;
+    const from = c.mm ? 1 : was.unit;
+    delete c.mm;
+    for (const s of c.law) s.to = Math.round((s.to * from * 10) / now.unit) / 10;
     const q = withBase(doc, id, was.base);
     if (!q || !place(q, "questo cedente")) return false;
     if (load) toast(`Il carico in ${end!.name} è passato al rullo ${Q.name}`);
@@ -986,7 +997,7 @@ export function start() {
   }
   /** camma ricavata: che alzata serve, e la legge a tratti che le somiglia di più */
   function wantedCam(c: MCam, m: NonNullable<ReturnType<typeof camMotion>>, w: MMotion): Node[] {
-    const name = targetName(doc, w.on), out: Node[] = [table([["Alzata", `${fmt(m.law.top, 2)} ${CAM_LIFT[m.type]}`], ["Un giro", `${show(60 / Math.abs(doc.motors.find((x) => x.link === c.link)!.rpm), 2)} s`]]),
+    const name = targetName(doc, w.on), out: Node[] = [table([["Alzata", liftText(c, m)], ["Un giro", `${show(60 / Math.abs(doc.motors.find((x) => x.link === c.link)!.rpm), 2)} s`]]),
       note(`Il profilo è quello esatto per il movimento voluto di ${name}. Si aggiorna quando cambi il movimento o le misure.`), button(`Movimento di ${name}…`, () => { sel = new Set([w.on.type === "slide" ? w.on.point : w.on.link]); refresh(); }, "link")];
     const f = cycle && fixedOf(w), u = w.on.type === "slide" ? " mm" : "°";
     if (f && typeof f !== "string" && f.gap) out.push(note(`«Fissa» la trasforma in una legge a tratti modificabile: ${name} si scosta al massimo di ${fmt(f.gap.value, 2)}${u}.`),
@@ -1003,7 +1014,7 @@ export function start() {
     if (!m || !f) out.push(note(f ? "La camma così non si può costruire: il motivo è negli avvisi in alto." : `Il cedente ${roll} deve stare su una guida fissa, oppure su un'asta con una cerniera a telaio.`));
     else {
       const r = camReport(c, m);
-      out.push(camTable(c, m, f.type === "rocker" ? [["Lunghezza della leva", `${show(m.unit * 180 / Math.PI, 2)} mm`]] : c.linear ? [] : [["Disassamento", `${show(m.offset, 2)} mm`]],
+      out.push(camTable(c, m, f.type === "rocker" ? [["Lunghezza della leva", `${show(m.unit * 180 / Math.PI, 2)} mm`], ...(wanted ? [] : [["Alzata massima", liftText(c, m)] as [string, string]])] : c.linear ? [] : [["Disassamento", `${show(m.offset, 2)} mm`]],
         `${fmt(r.press, 1)}° a ${fmt(r.pressAt, 0)}${c.linear ? " mm" : "°"}`),
         field(c.linear ? "Altezza base" : "Raggio base", m.base, "mm", (n) => camEdit(c.id, () => {}, n), (n) => n > 0),
         ...(c.type === "twin" ? [field("Raggio base 2", c.base2 ?? m.base, "mm", (n) => camEdit(c.id, (k) => { k.base2 = n; }), (n) => n > 0)] : []),
@@ -1021,7 +1032,9 @@ export function start() {
           return place(withRotation(doc, c.link, c.pivot, d * m.dir), `la camma a ${show(n)}°`) && void (camOf(doc, c.id)!.phase = tidyTurn(n));
         }, Number.isFinite, c.linear ? "Punto di partenza della camma" : "Angolo di partenza della camma")]),
         ...(c.linear ? [choice("Avanza verso", c.cw ? "cw" : "ccw", [["ccw", towards(m.along, !!c.cw)], ["cw", towards(m.along, !c.cw)]], (v) => { const k = camOf(doc, c.id)!; if (v === "cw") k.cw = true; else delete k.cw; })] : []),
-        h3("Legge di alzata"), ...sourceField(c.id), lawChart(c), ...(wanted ? wantedCam(c, m, wanted) : lawTable(c, CAM_LIFT[m.type])));
+        h3("Legge di alzata"), ...sourceField(c.id),
+        ...(f.type === "rocker" ? [choice("Alzata in", c.mm ? "mm" : "deg", [["deg", "Gradi della leva"], ["mm", "Millimetri al rullo"]], (v) => setLiftUnit(c.id, v === "mm"))] : []),
+        lawChart(c), ...(wanted ? wantedCam(c, m, wanted) : lawTable(c, f.type === "slide" || c.mm ? "mm" : "°")));
     }
     if (!m && wanted) out.push(...sourceField(c.id));
     const motor = doc.motors.find((x) => x.link === c.link);

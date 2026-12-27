@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione 0.11.0.
+Aggiornato alla versione 0.12.0.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -158,8 +158,10 @@ Un clic sulla camma apre il suo pannello:
 | Avanza verso | Per una lineare, il verso di moto della piastra in cui si legge la legge |
 | Disassamento | Distanza della guida dal centro. Si cambia spostando il cedente di lato |
 
-La **legge di alzata** è divisa in tratti che fanno 360° in tutto. Per ognuno si scrivono i gradi, l'alzata a fine tratto (mm per una punteria, gradi per una
-leva) e la legge di moto. Un tratto che lascia uguale l'alzata è una sosta. Allungando un tratto si accorcia il successivo.
+La **legge di alzata** è divisa in tratti che fanno 360° in tutto. Per ognuno si scrivono i gradi, l'alzata a fine tratto e la legge di moto. Un tratto che lascia uguale l'alzata è una sosta. Allungando un tratto si accorcia il successivo.
+L'alzata di una punteria è in mm. Per una **leva oscillante** la voce **Alzata in** sceglie tra gradi della leva e millimetri al rullo, misurati lungo l'arco che percorre.
+Cambiando unità i valori si convertono e il profilo resta uguale; il pannello riporta l'alzata massima in tutte e due. Se poi cambi la lunghezza della leva restano fissi
+i valori scritti: i gradi, oppure i millimetri.
 I tratti si leggono nel verso del motore: se lo inverti, il profilo si specchia e la legge resta quella scritta.
 
 In una **lineare** i tratti sono in mm di corsa della piastra e la loro somma è libera. L'alzata parte da zero e, finiti i tratti, resta all'ultimo valore.

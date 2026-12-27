@@ -170,7 +170,8 @@ function fixCam(doc: MechDoc, w: MMotion, id: string): Fixed | string {
   let at = 0;
   const ends = steps.map((s) => { at += s; return m.law.at(at - 1e-6)[0]; }), low = Math.min(...ends), last = ends[ends.length - 1]!;
   k.phase = 0;
-  k.law = steps.map((deg, i) => ({ deg, to: Math.max(0, Math.round((Math.abs(ends[i]! - last) < 1e-5 ? last - low : ends[i]! - low) * 1e4) / 1e4), profile: w.law[i]!.profile }));
+  const unit = c.mm ? m.unit : 1;
+  k.law = steps.map((deg, i) => ({ deg, to: Math.max(0, Math.round((Math.abs(ends[i]! - last) < 1e-5 ? last - low : ends[i]! - low) * unit * 1e4) / 1e4), profile: w.law[i]!.profile }));
   out.motions = out.motions.filter((x) => x.id !== w.id);
   const g = computeCycle(out);
   return { doc: out, gap: !g || g.stop !== null || g.limits ? null : gapOf(out, g, w, camSteps(doc, c, w.law)) };

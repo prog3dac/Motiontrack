@@ -115,6 +115,15 @@ function setup(doc: MechDoc, c: MCam) {
   return { ...base, u: { x: 0, y: 0 }, E, R, away: out > 0 ? 1 : -1 };
 }
 
+/** mm percorsi dal rullo per ogni unità di alzata */
+const unitOf = (S: { f: Follower; R: number }) => (S.f.type === "slide" ? 1 : S.R * rad);
+/** legge con l'alzata in mm per una punteria e in gradi per una leva, comunque sia scritta */
+function ruleOf(doc: MechDoc, c: MCam, S: { f: Follower; R: number }): CamLaw | string {
+  const law = camLaw(doc, c), k = unitOf(S);
+  if (typeof law === "string" || !law.own || !c.mm) return law;
+  return { ...law, top: law.top / k, at: (u) => { const [s, v, a] = law.at(u); return [s / k, v / k, a / k]; } };
+}
+
 /** verso in cui il cedente si allontana dalla camma: una direzione del foglio, o il senso di rotazione della sua leva */
 export function followerDir(doc: MechDoc, c: MCam): { x: number; y: number; link?: string; sign: number } | null {
   const S = setup(doc, c);
@@ -123,7 +132,7 @@ export function followerDir(doc: MechDoc, c: MCam): { x: number; y: number; link
 
 /** null se la camma non è definita: cedente senza guida o senza asta a telaio, tipo non adatto, alzata senza verso */
 export function camMotion(doc: MechDoc, c: MCam): CamMotion | null {
-  const S = setup(doc, c), rule = S && camLaw(doc, c);
+  const S = setup(doc, c), rule = S && ruleOf(doc, c, S);
   if (!S || !rule || typeof rule === "string") return null;
   const { f, X, Y, dir, along, up, u, E, R, away } = S, s0 = rule.at(rule.phase)[0], linear = !!c.linear, r = c.roller, per = linear ? 1 : rad, slide = f.type === "slide";
   const body = followerBody(doc, c, f), M0 = body && pointOf(doc, body.point)!, arm = M0 && { x: M0.x - S.Q.x, y: M0.y - S.Q.y };
@@ -186,7 +195,7 @@ export function camMotion(doc: MechDoc, c: MCam): CamMotion | null {
     }
     mate = { at: roller(m.x, m.y), base: p2 - r, gap, ...m };
   }
-  return { type: f.type, law: rule, linear, dir, per, phase: rule.phase * per, mark: S.mark, pitch, base, offset: slide && !linear ? Math.abs(X * u.y - Y * u.x) : 0, unit: slide ? 1 : R * rad, along, up, body,
+  return { type: f.type, law: rule, linear, dir, per, phase: rule.phase * per, mark: S.mark, pitch, base, offset: slide && !linear ? Math.abs(X * u.y - Y * u.x) : 0, unit: unitOf(S), along, up, body,
     at: roller(X, Y), ...(mate ? { mate } : {}) };
 }
 
@@ -195,7 +204,7 @@ export function camMotion(doc: MechDoc, c: MCam): CamMotion | null {
  * Dà punto e direzione del moto alla frazione f; null se il cedente non ci arriva.
  */
 export function camPath(doc: MechDoc, c: MCam, base: number): ((f: number) => [number, number, number, number]) | null {
-  const S = setup(doc, c), rule = S && camLaw(doc, c);
+  const S = setup(doc, c), rule = S && ruleOf(doc, c, S);
   if (!S || !rule || typeof rule === "string") return null;
   const { f, O, X, Y, up, u, E, R, away } = S, s0 = rule.at(rule.phase)[0], pitch = base + c.roller, height = X * up.x + Y * up.y;
   if (f.type === "slide") {

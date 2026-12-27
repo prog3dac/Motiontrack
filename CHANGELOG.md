@@ -1,5 +1,10 @@
 # Novità
 
+## 0.12.0 (27 dicembre 2026)
+
+- Alzata delle camme con leva oscillante in gradi della leva o in millimetri al rullo, a scelta. Cambiando unità i valori si convertono e il profilo resta uguale.
+- Il pannello di queste camme riporta l'alzata massima in tutte e due le unità.
+
 ## 0.11.0 (27 dicembre 2026)
 
 - **Camma dal movimento voluto**: si impone il movimento di un corsoio o di una leva a valle e il profilo si ricava, anche attraverso altre aste. Vale per tutte le camme a disco mosse da un motore a rotazione continua.
