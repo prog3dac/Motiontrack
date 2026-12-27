@@ -1,9 +1,9 @@
-/** Ambiente degli schizzi quotati: definisce un solo elemento, oppure lo scheletro di riferimento del foglio. */
-import { type ConstraintType, emptyDoc, letter, linkOf, type MConstraint, type MechDoc } from "../model/doc";
+/** Editor: quote e vincoli di un solo elemento, oppure lo scheletro di riferimento del foglio. */
+import { type ConstraintType, emptyDoc, letter, type MConstraint, type MechDoc } from "../model/doc";
 import { curves, nearestOnArc, onArc, type SkelArc } from "../model/skeleton";
 import { nearestInSlot, slotPath } from "../model/slots";
 import { type Anchor, arc as arcFigure, circle, circumcenter, freeId as free, line, type Made, mark, polygon, rectangle } from "../sim/figures";
-import { addConstraint, dimAnchor, entity, freedom, isDim, newDimension, removeFromShape, setValue, type Shape, shapeOf, skeletonShape, solveShape, syncValues, type XY } from "../sim/sketch";
+import { addConstraint, dimAnchor, entity, freedom, isDim, newDimension, removeFromShape, setValue, type Shape, missing, shapeOf, skeletonShape, solveShape, type XY } from "../sim/sketch";
 import { ICON } from "./commands";
 import { bounds, drawMechanism, fmt } from "./render";
 
@@ -44,23 +44,22 @@ const show = (n: number) => { const s = fmt(n, 3); return s.includes(",") ? s.re
 const n2 = (n: number) => String(Math.round(n * 1e4) / 1e4);
 const dist = (a: XY, b: XY) => Math.hypot(a.x - b.x, a.y - b.y);
 
-/** quota di un elemento. `done` rimette la forma nel meccanismo: restituisce un messaggio se non è possibile */
-export const openElement = (doc: MechDoc, link: string, done: (s: Shape, locked: boolean) => string | null) => openEditor(doc, link, done);
+/** editor di un elemento. `done` rimette la forma nel meccanismo: restituisce un messaggio se non è possibile */
+export const openElement = (doc: MechDoc, link: string, done: (s: Shape) => string | null) => openEditor(doc, link, done);
 /** scheletro del foglio. `backdrop` disegna sotto il meccanismo, che qui non si può toccare */
 export const openSkeleton = (doc: MechDoc, backdrop: (k: number) => string, done: (s: Shape) => string | null) => openEditor(doc, null, done, backdrop);
 
-function openEditor(doc: MechDoc, link: string | null, done: (s: Shape, locked: boolean) => string | null, backdrop?: (k: number) => string): void {
+function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => string | null, backdrop?: (k: number) => string): void {
   const world = link === null, here = world ? "skeleton" : "element", tools0 = TOOLS.filter((t) => !t.only || t.only === here), rules0 = RULES.filter((r) => !r.only || r.only === here);
-  let S = world ? skeletonShape(doc) : shapeOf(doc, link), locked = !world && !!linkOf(doc, link)!.locked, second0: Anchor | null = null, sides = 6, tool: Tool = "select", sel = new Set<string>(), picks: string[] = [], first: Anchor | null = null, cursor: Anchor | null = null;
+  let S = world ? skeletonShape(doc) : shapeOf(doc, link), second0: Anchor | null = null, sides = 6, tool: Tool = "select", sel = new Set<string>(), picks: string[] = [], first: Anchor | null = null, cursor: Anchor | null = null;
   let hover: string | null = null, undo: string[] = [], redo: string[] = [], editing: string | null = null;
   const view = { x: 0, y: 0, k: 2 };
-  const synced = world ? 0 : syncValues(S);
   S = solveShape(S) ?? S;
   const opened = JSON.stringify(S);
 
   // --- struttura ---------------------------------------------------------------------------
   const root = document.querySelector<HTMLElement>("#element")!;
-  root.setAttribute("aria-label", world ? "Scheletro di riferimento" : "Quota elemento");
+  root.setAttribute("aria-label", world ? "Scheletro di riferimento" : "Editor");
   root.innerHTML = `<header class="el-bar"><b id="el-title"></b><span id="el-state" class="status ok" role="status"></span><span class="spacer"></span><span id="el-actions" class="el-actions"></span></header>
     <aside class="el-tools" aria-label="Strumenti"></aside>
     <main class="el-stage"><svg class="el-canvas" aria-label="${world ? "Scheletro di riferimento" : "Elemento da quotare"}"><g></g></svg><div class="hint" role="status" hidden></div><form class="el-input" hidden></form>
@@ -69,7 +68,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape, locked: 
   const q = <T extends Element = HTMLElement>(s: string) => root.querySelector(s) as unknown as T;
   const svg = q<SVGSVGElement>(".el-canvas"), layer = q<SVGGElement>(".el-canvas g"), side = q(".el-side"), tools = q(".el-tools"), hint = q(".hint"), box = q<HTMLFormElement>(".el-input");
   root.hidden = false; open = true;
-  const title = () => world ? "Scheletro di riferimento" : `${core().length > 2 ? "Corpo" : "Asta"} ${core().map((p) => p.name).join("–")}`;
+  const title = () => world ? "Scheletro di riferimento" : `Editor · ${core().length > 2 ? "Corpo" : "Asta"} ${core().map((p) => p.name).join("–")}`;
   const ends = () => new Set(S.slots.flatMap((k) => [k.a, k.b]));
   const core = () => { const e = ends(); return S.points.filter((p) => !e.has(p.id)); };
 
@@ -78,7 +77,6 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape, locked: 
 
   // --- modifiche ---------------------------------------------------------------------------
   function commit(next: Shape | null, fail = "Con questa modifica le quote non si possono rispettare"): boolean {
-    if (locked) { toast("L'elemento è bloccato: premi Sblocca per modificarlo"); return false; }
     if (!next) { toast(fail); refresh(); return false; }
     const before = JSON.stringify(S);
     if (JSON.stringify(next) !== before) { undo.push(before); redo = []; S = next; }
@@ -290,7 +288,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape, locked: 
   // --- valore scritto accanto alla quota -----------------------------------------------------
   function openInput(id: string) {
     const c = S.sketch.cons.find((x) => x.id === id);
-    if (!c || locked) return;
+    if (!c) return;
     editing = id;
     const input = el("input", { type: "text", inputMode: "decimal", value: show(shown(c)) });
     input.setAttribute("aria-label", "Valore della quota");
@@ -383,7 +381,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape, locked: 
   function button(text: string, run: () => void, cls = "", off = false) { const b = el("button", { type: "button", textContent: text, className: cls, disabled: off }); b.onclick = run; return b; }
   const note = (t: string) => el("p", { className: "panel-note", textContent: t }), h3 = (t: string) => el("h3", { textContent: t });
   function field(label: string, value: string, unit: string, apply: (s: string) => boolean | void) {
-    const input = el("input", { type: "text", value, disabled: locked });
+    const input = el("input", { type: "text", value });
     input.setAttribute("aria-label", label);
     input.onchange = () => { if (apply(input.value) === false) refresh(); };
     input.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") input.blur(); };
@@ -401,12 +399,12 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape, locked: 
     return [el("label", { className: "check" }, c, "Asse o costruzione (tratto e punto)")];
   }
   function picked(): Node[] {
-    if (sel.size !== 1) return sel.size > 1 ? [h3(`${sel.size} elementi scelti`), note([...sel].map((id) => nameOf(id)).join(", ")), ...auxBox(), el("div", { className: "actions" }, button("Elimina", () => remove(), "danger", locked))] : [];
+    if (sel.size !== 1) return sel.size > 1 ? [h3(`${sel.size} elementi scelti`), note([...sel].map((id) => nameOf(id)).join(", ")), ...auxBox(), el("div", { className: "actions" }, button("Elimina", () => remove(), "danger"))] : [];
     const id = [...sel][0]!, p = S.points.find((x) => x.id === id), k = S.slots.find((x) => x.id === id), c = [...S.sketch.circles, ...S.sketch.arcs].find((x) => x.id === id), n = S.sketch.nodes.find((x) => x.id === id), r = S.sketch.lines.find((x) => x.id === id), con = S.sketch.cons.find((x) => x.id === id), frame = S.points.slice(0, 2).some((x) => x.id === id);
     const out: Node[] = [h3(con ? conName(con) : p ? `Punto ${p.name}` : nameOf(id))];
     if (p) out.push(field("Nome", p.name, "", (t) => { const n = t.trim(); if (!n) return false; return commit({ ...S, points: S.points.map((x) => (x.id === id ? { ...x, name: n.slice(0, 60) } : x)) }); }), note(`X ${show(p.x)} mm, Y ${show(p.y)} mm`));
     if (k) {
-      const c0 = el("select", { disabled: locked }, el("option", { value: "", textContent: "Diritta" }), ...[...core(), ...S.sketch.nodes].filter((x) => x.id !== k.a && x.id !== k.b).filter((x) => x.id.startsWith("p")).map((x) => el("option", { value: x.id, textContent: `Arco con centro ${nameOf(x.id)}` })));
+      const c0 = el("select", {}, el("option", { value: "", textContent: "Diritta" }), ...[...core(), ...S.sketch.nodes].filter((x) => x.id !== k.a && x.id !== k.b).filter((x) => x.id.startsWith("p")).map((x) => el("option", { value: x.id, textContent: `Arco con centro ${nameOf(x.id)}` })));
       c0.value = k.c ?? ""; c0.setAttribute("aria-label", "Forma dell'asola");
       c0.onchange = () => {
         const s = structuredClone(S), t = s.slots.find((x) => x.id === id)!;
@@ -423,15 +421,15 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape, locked: 
     if (r) { const a = pointAt(r.a)!, b = pointAt(r.b)!; out.push(note(`Lunghezza ${show(dist(a, b))} mm, inclinazione ${show(Math.round(((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI) * 1000) / 1000)}°`)); }
     if (n) out.push(note(`X ${show(n.x)} mm, Y ${show(n.y)} mm`));
     out.push(...auxBox());
-    if (!frame) out.push(el("div", { className: "actions" }, button("Elimina", () => remove(), "danger", locked)));
+    if (!frame) out.push(el("div", { className: "actions" }, button("Elimina", () => remove(), "danger")));
     return out;
   }
   function row(c: MConstraint, input: boolean) {
-    const x = button("✕", () => { if (commit(removeFromShape(S, new Set([c.id])))) { clean(); refresh(); } }, "icon", locked);
+    const x = button("✕", () => { if (commit(removeFromShape(S, new Set([c.id])))) { clean(); refresh(); } }, "icon");
     x.setAttribute("aria-label", `Togli ${conName(c)}`);
     const name = button(conName(c), () => { sel = new Set([c.id]); refresh(); }, "link"), li = el("li", { className: sel.has(c.id) ? "on" : "" }, name);
     if (input) {
-      const v = el("input", { type: "text", inputMode: "decimal", value: show(shown(c)), disabled: locked });
+      const v = el("input", { type: "text", inputMode: "decimal", value: show(shown(c)) });
       v.setAttribute("aria-label", conName(c));
       v.onchange = () => { if (!changeValue(c.id, v.value)) refresh(); };
       v.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") v.blur(); };
@@ -444,26 +442,25 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape, locked: 
     state = freedom(S);
     q("#el-title").textContent = title();
     const st = q("#el-state");
-    const blank = world && !S.sketch.nodes.length;
-    st.className = `status ${blank || locked || !state.dof ? "ok" : "warning"}`;
-    st.textContent = blank ? "Vuoto" : locked ? "Bloccato" : state.dof ? (state.dof === 1 ? "Manca 1 quota" : `Mancano ${state.dof} quote`) : "Definito del tutto";
+    // per un elemento contano i suoi punti: la costruzione può restare libera
+    const blank = world && !S.sketch.nodes.length, left = world ? state.dof : missing(S);
+    st.className = `status ${blank || !left ? "ok" : "warning"}`;
+    st.textContent = blank ? "Vuoto" : left ? (left === 1 ? "Manca 1 quota" : `Mancano ${left} quote`) : world ? "Definito del tutto" : "Vincolato del tutto";
     const acts = q("#el-actions"), icon = (name: string, path: string, run: () => void, off: boolean) => { const b = button("", run, "ic", off); b.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${path}</svg>`; b.title = name; b.setAttribute("aria-label", name); return b; };
     const cancel = button("Annulla", () => { if (JSON.stringify(S) !== opened && !cancel.dataset.sure) { cancel.dataset.sure = "1"; cancel.textContent = "Scarto le modifiche?"; return; } close(); });
     const steps = () => [icon("Annulla l'ultima modifica", ICON.undo, () => step(undo, redo), !undo.length), icon("Ripeti", ICON.redo, () => step(redo, undo), !redo.length), cancel];
-    acts.replaceChildren(...(world ? [...steps(), button("Fine, torna al foglio", () => finish(false), "primary")] : locked
-      ? [button("Sblocca", () => { locked = false; refresh(); }), button("Chiudi", close, "primary")]
-      : [...steps(), button("Chiudi senza bloccare", () => finish(false)), button("Blocca e chiudi", () => finish(true), "primary")]));
+    acts.replaceChildren(...steps(), button("Fine, torna al foglio", finish, "primary"));
     const g = el("div", { className: "palette-grid" });
     for (const t of tools0) {
       const name = (world && t.short) || t.name;
-      const b = el("button", { type: "button", className: `palette-item${t.id === tool ? " on" : ""}`, title: `${name} (${t.key.toUpperCase()})`, disabled: locked && t.id !== "select" });
+      const b = el("button", { type: "button", className: `palette-item${t.id === tool ? " on" : ""}`, title: `${name} (${t.key.toUpperCase()})` });
       b.innerHTML = `<svg viewBox="0 0 36 32" width="42" height="37" aria-hidden="true">${t.icon}</svg><span>${name}</span>`;
       b.dataset.eltool = t.id;
       b.onclick = () => setTool(t.id);
       g.append(b);
     }
     const r = el("div", { className: "el-rules" });
-    for (const x of rules0) { const b = button("", () => applyRule(x.type), "", !rulesFor(x.type).length || locked); b.append(el("b", { textContent: x.mark }), x.name); r.append(b); }
+    for (const x of rules0) { const b = button("", () => applyRule(x.type), "", !rulesFor(x.type).length); b.append(el("b", { textContent: x.mark }), x.name); r.append(b); }
     const count = el("input", { type: "number", min: 3, max: 24, value: sides });
     count.setAttribute("aria-label", "Lati del poligono");
     count.onchange = () => { sides = Math.min(24, Math.max(3, Math.round(Number(count.value)) || 6)); count.value = String(sides); };
@@ -472,7 +469,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape, locked: 
     const dims = S.sketch.cons.filter(isDim), rules = S.sketch.cons.filter((c) => !isDim(c)), top = side.scrollTop;
     side.replaceChildren(...picked(), h3("Quote"), dims.length ? el("ul", { className: "el-list" }, ...dims.map((c) => row(c, true))) : note("Nessuna quota. Premi Quota e scegli due elementi."),
       ...(rules.length ? [h3("Vincoli"), el("ul", { className: "el-list" }, ...rules.map((c) => row(c, false)))] : []),
-      ...(blank ? [] : [note(state.dof && !locked ? "Quello che è in blu si può ancora muovere: trascinalo o quotalo." : "Ogni misura è determinata.")]),
+      ...(blank ? [] : [note(state.dof ? "Quello che è in blu si può ancora muovere: trascinalo o quotalo." : "Ogni misura è determinata.")]),
       note(world ? "Quote e vincoli possono partire anche dagli assi X e Y del foglio. Fisso blocca un punto dov'è. Il meccanismo in trasparenza qui non si modifica."
         : `L'origine è in ${S.points[0]!.name} e l'asse X passa per ${S.points[1]!.name}. Le geometrie tratteggiate servono solo a quotare: nel foglio non compaiono.`));
     side.scrollTop = top;
@@ -481,9 +478,9 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape, locked: 
     svg.classList.toggle("tool", tool !== "select");
     draw();
   }
-  function setTool(t: Tool) { if (locked && t !== "select") return; tool = t; picks = []; first = null; second0 = null; cursor = null; sel.clear(); closeInput(); refresh(); }
-  function finish(lock: boolean) {
-    const err = done(S, lock);
+  function setTool(t: Tool) { tool = t; picks = []; first = null; second0 = null; cursor = null; sel.clear(); closeInput(); refresh(); }
+  function finish() {
+    const err = done(S);
     if (err) { toast(err); return; }
     close();
   }
@@ -564,7 +561,6 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape, locked: 
     if (drag.kind === "pan") { view.x += e.clientX - drag.x; view.y += e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; draw(); return; }
     const d = drag;
     if (d.kind === "label") { S = { ...S, sketch: { ...S.sketch, cons: S.sketch.cons.map((c) => (c.id === d.id ? { ...c, off: [d.off[0] + w.x - d.start.x, d.off[1] + w.y - d.start.y] } : c)) } }; draw(); return; }
-    if (locked) return;
     const g = grid(), t = e.altKey ? w : { x: Math.round(w.x / g) * g, y: Math.round(w.y / g) * g }, pins = new Map<string, XY>(), was = JSON.parse(d.before) as Shape;
     const at = (id: string) => [...was.points, ...was.sketch.nodes].find((p) => p.id === id)!, shift = (id: string) => { const p = at(id); pins.set(id, { x: p.x + w.x - d.start.x, y: p.y + w.y - d.start.y }); };
     const line = S.sketch.lines.find((l) => l.id === d.id) ?? S.slots.find((k) => k.id === d.id), circle = S.sketch.circles.find((c) => c.id === d.id), arc = S.sketch.arcs.find((c) => c.id === d.id);
@@ -578,7 +574,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape, locked: 
     drag = null;
     if (first && e.type === "pointerup" && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 6) { second(anchor(toWorld(e), e), e.altKey); return; }
     if (d?.kind === "pan" && !d.moved && tool === "select") { sel.clear(); refresh(); }
-    if (d && d.kind !== "pan" && d.moved && JSON.stringify(S) !== d.before) { if (!locked) { undo.push(d.before); redo = []; } refresh(); }
+    if (d && d.kind !== "pan" && d.moved && JSON.stringify(S) !== d.before) { undo.push(d.before); redo = []; refresh(); }
   };
   svg.addEventListener("pointerup", up);
   svg.addEventListener("pointercancel", up);
@@ -600,5 +596,4 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape, locked: 
   const seen = new ResizeObserver(() => { if (Math.abs(svg.clientWidth - width) > 1) { width = svg.clientWidth; fit(); } else draw(); });
   seen.observe(svg);
   refresh(); fit();
-  if (synced) toast(synced === 1 ? "Una quota è stata aggiornata: la forma era cambiata sul foglio" : `${synced} quote sono state aggiornate: la forma era cambiata sul foglio`);
 }

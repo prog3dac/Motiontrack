@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione 0.6.1.
+Aggiornato alla versione 0.8.0.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -30,12 +30,12 @@ La sezione **Disegna** contiene gli elementi:
 | Punto e traiettoria | P | Aggiunge un punto a un'asta e ne mostra la traiettoria |
 
 - Un **corpo** con più di due punti si ottiene selezionando aste e punti e premendo Unisci (U). Se l'asta è semplice, basta aggiungerle un punto e poi spostarlo.
-- Spostare un punto cambia le lunghezze delle aste collegate.
+- Spostare un punto cambia le lunghezze delle aste collegate, se non sono quotate.
 - I punti si agganciano alla griglia. Alt sospende l'aggancio.
 - Canc elimina la selezione. Da un punto toglie un passo alla volta: prima la cerniera a telaio (con il motore) o la guida, poi separa le aste unite in quel punto, infine elimina il punto. Un'asta che rimane con un solo punto sparisce.
 - **Collegamenti**: il pannello dell'elemento scelto elenca a che cosa è legato, punto per punto: altre aste, telaio, guide, asole. Passa su una riga per vederlo sul foglio.
   **Scollega** stacca solo quell'elemento: riceve un punto suo nella stessa posizione, mentre cerniera a telaio, guida, carichi e traiettoria restano al punto di prima se lì ci sono altri elementi.
-  Le misure non cambiano, quindi funziona anche con gli elementi bloccati. Per ricollegare, trascina il punto sopra l'altro.
+  Le misure non cambiano, quindi funziona anche con gli elementi vincolati. Per ricollegare, trascina il punto sopra l'altro.
 - Rotella: zoom. Spazio e trascinamento, o tasto centrale: sposta la vista. Due dita su tablet.
 
 ## Scheletro di riferimento
@@ -50,7 +50,7 @@ Lo scheletro è uno schizzo quotato su cui posizionare gli elementi. Non entra n
 | Arco | R | I due estremi, poi un punto dell'arco |
 | Rettangolo | T | Due angoli opposti |
 | Poligono | G | Regolare, da 3 a 24 lati: centro, poi un vertice |
-| Quota, Angolo | D, A | Come nell'ambiente degli elementi. Una circonferenza si quota come diametro o come raggio |
+| Quota, Angolo | D, A | Come nell'Editor degli elementi. Una circonferenza si quota come diametro o come raggio |
 
 - I **vincoli** sono quelli degli elementi, più **Fisso**, che tiene un punto dov'è. Per la simmetria scegli due punti e un asse.
 - Le quote possono partire dagli assi X e Y del foglio. Un punto messo su un asse ci resta.
@@ -82,7 +82,7 @@ Cambiano solo la vista. **Il calcolo comprende sempre tutto il foglio**, anche i
 - Gli elementi nuovi vanno nel livello evidenziato, che si cambia con **Disegna qui**. Deve essere visibile: se lo nascondi, passa a un altro.
 - Quello che è nascosto non si seleziona, non si aggancia e non compare in misure, risultati, grafici, SVG e DXF. Il CSV contiene tutto.
 - Con **Livelli nascosti in trasparenza** il resto del foglio si vede appena, senza poterlo toccare.
-- Se sposti un punto in comune con un elemento nascosto, cambia anche quello: un avviso dice quale. Per proteggerlo, bloccalo.
+- Se sposti un punto in comune con un elemento nascosto, cambia anche quello: un avviso dice quale. Per proteggerlo, vincolalo nell'Editor.
 - **Elimina** toglie il livello, non gli elementi: quelli che stavano solo lì passano a un altro livello.
 - Mostrare e nascondere non passa da Annulla. I livelli si salvano nel progetto e valgono per tutte le varianti.
 
@@ -97,9 +97,17 @@ per il perno. Con Forma l'asola diventa un arco centrato in un altro punto dello
 Il perno non può uscire: se arriva in fondo, il meccanismo si ferma lì e il motore inverte. In Simula i Risultati riportano la corsa del perno e il
 margine rimasto ai due estremi. Per togliere il perno dall'asola, cambia il suo Vincolo.
 
-## Quotare e bloccare un elemento
+## Editor: quote e vincoli di un elemento
 
-Doppio clic su un'asta, oppure **Quota** (Q): l'elemento si apre da solo in un ambiente a parte.
+Quanto un elemento si può modificare dipende solo dalle sue quote e dai suoi vincoli:
+
+| Elemento | Sul foglio |
+|---|---|
+| Senza quote né vincoli | Si ridimensiona trascinandone i punti o scrivendo le misure nel pannello, che non diventano quote |
+| Vincolato in parte | Le quote restano ferme, cambia solo quello che è libero |
+| Vincolato del tutto | La forma non cambia. L'elemento può ancora spostarsi e ruotare, e in Simula si muove. Sul foglio compare un lucchetto |
+
+Quote e vincoli si mettono, si cambiano e si tolgono solo nell'**Editor**: doppio clic sull'elemento, oppure Q. A un'asta semplice basta la lunghezza.
 
 | Strumento | Tasto | Cosa fa |
 |---|---|---|
@@ -115,12 +123,14 @@ Doppio clic su un'asta, oppure **Quota** (Q): l'elemento si apre da solo in un a
 - L'origine è nel primo punto dell'elemento e l'asse X passa per il secondo. Orizzontale e verticale si intendono rispetto a quell'asse, non al foglio.
 - In alto si legge quante quote mancano. I punti cerchiati in blu si possono ancora muovere. Una quota già determinata dalle altre viene rifiutata, con il suo valore.
 
-**Blocca e chiudi** riporta l'elemento nel foglio con la forma fissata: compare un lucchetto e nessuna operazione sul foglio la cambia, nemmeno il trascinamento o
-l'eliminazione. L'elemento può ancora ruotare e spostarsi. Per modificarlo, riaprilo e premi Sblocca, oppure togli la spunta Blocca forma e misure.
-Anche una cerniera a telaio si può bloccare, dal suo pannello.
+**Fine, torna al foglio** riporta l'elemento nel meccanismo, anche se mancano quote. **Annulla** scarta le modifiche.
+Le geometrie di costruzione possono restare libere: contano solo i punti e le asole dell'elemento.
 
-Le altre aste restano uguali. Se con la nuova forma il meccanismo non si chiude, si adattano quelle non bloccate e un avviso dice quali.
-Se un elemento quotato ma non bloccato cambia sul foglio, alla riapertura le sue quote prendono i valori nuovi.
+- Nel pannello le misure determinate da quote e vincoli si leggono soltanto.
+- Un elemento vincolato si può eliminare intero. Punti e asole quotati si tolgono dall'Editor; se è vincolato del tutto, lì si aggiungono anche quelli nuovi.
+- Le altre aste restano uguali. Se con la nuova forma il meccanismo non si chiude, si adattano quelle che le loro quote lasciano libere, e un avviso dice quali.
+- Una cerniera a telaio si tiene ferma sul foglio con il vincolo **Fisso**, dal suo pannello.
+- Nei progetti salvati con le versioni precedenti gli elementi bloccati ricevono all'apertura le quote che mancano. Se le quote di un elemento non bloccato erano rimaste indietro, vale il disegno.
 
 ## Angoli e distanze tra elementi
 

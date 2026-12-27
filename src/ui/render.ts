@@ -1,6 +1,7 @@
 /** Disegno del meccanismo in SVG. Coordinate in mm con Y verso il basso (−y del modello); i simboli hanno misura costante sullo schermo. */
 import { corePoints, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf } from "../model/doc";
 import { features, onArc } from "../model/skeleton";
+import { isDefined } from "../sim/sketch";
 import { type SlotPath, slotPath } from "../model/slots";
 
 export interface Pt { x: number; y: number }
@@ -20,7 +21,7 @@ export interface RenderOptions {
   travel?: ReadonlyMap<string, readonly [number, number]>;
   /** frecce dei carichi */
   loads?: boolean;
-  /** lucchetto sugli elementi bloccati */
+  /** lucchetto sugli elementi vincolati del tutto */
   locks?: boolean;
   colors?: ReadonlyMap<string, string>;
 }
@@ -177,7 +178,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const x = (a.x + b.x) / 2 + nx * away, y = (a.y + b.y) / 2 + ny * away;
     out.push(`<text class="m-len" x="${f(x)}" y="${f(-y + 4 * k)}" font-size="${f(11.5 * k)}" stroke-width="${f(3 * k)}">${fmt(L, 1)}</text>`);
   }
-  if (o.locks) for (const l of shown(doc.links)) if (l.locked) {
+  if (o.locks) for (const l of shown(doc.links)) if (isDefined(doc, l.id)) {
     // sul lato opposto a quello della quota
     const [a, b] = corePoints(doc, l).map(pos) as [Pt, Pt], L = Math.hypot(a.x - b.x, a.y - b.y) || 1;
     let nx = -(b.y - a.y) / L, ny = (b.x - a.x) / L;

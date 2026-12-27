@@ -1,5 +1,15 @@
 # Novità
 
+## 0.8.0 (27 dicembre 2026)
+
+- Via Blocca e Sblocca: contano solo quote e vincoli. Un elemento senza quote si ridimensiona sul foglio, uno vincolato del tutto non cambia forma, uno vincolato in parte cambia solo dove è libero.
+- L'ambiente per quotare un elemento si chiama **Editor** (Q o doppio clic). Quote e vincoli si mettono, si cambiano e si tolgono solo lì.
+- Trascinando sul foglio le quote non cambiano più valore: si muove quello che resta libero, e la costruzione segue.
+- Nel pannello le misure libere si scrivono e ridimensionano, senza diventare quote. Quelle determinate da quote e vincoli si leggono soltanto.
+- Un elemento vincolato si può eliminare intero. I suoi punti e le sue asole quotati si tolgono dall'Editor.
+- Per le cerniere a telaio il vincolo **Fisso** sostituisce Blocca posizione.
+- I progetti di prima si aprono uguali: gli elementi bloccati ricevono le quote che mancano.
+
 ## 0.6.1 (27 dicembre 2026)
 
 - Le traiettorie stanno sempre in primo piano: aste, cilindri, guide, nomi e quote non le coprono più, sul foglio e nell'SVG. Sopra restano solo il punto che le percorre e la sua velocità.

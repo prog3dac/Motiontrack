@@ -10,7 +10,7 @@ Online: <https://prog3dac.github.io/Motiontrack/> (la versione su `main`, aggior
 - Forze, coppie e reazioni; angolo di trasmissione; confronto tra varianti.
 - Ricerca del meccanismo da una traiettoria disegnata.
 - Scheletro di riferimento quotato, a cui si agganciano gli elementi.
-- Asole nelle leve; ambiente per quotare e bloccare un elemento, con vincoli e geometrie di costruzione.
+- Asole nelle leve; Editor con quote, vincoli e geometrie di costruzione per ogni elemento.
 - Tredici meccanismi pronti, quote modificabili, immagine di sfondo, esportazione SVG, DXF e CSV.
 - App installabile, anche senza rete.
 
