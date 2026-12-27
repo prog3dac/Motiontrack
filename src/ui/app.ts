@@ -4,11 +4,11 @@ import calcoliText from "../../docs/manuale/calcoli.md?raw";
 import { EXAMPLES } from "../examples";
 import {
   addCam, addCamBody, addCylinder, addMotion, addSlide, AXIS_LIMITS, defaultSteps, driverIds, driverName, type MAxis, type MMotion, type MotionStep, motionOf, sourceIds, sameTarget, isDriving, motionDrivers, releaseDriver, slideAt, targetId, targetName, camOf, defaultLaw, isCamBody, type CamType, type MCam, type MCamStep, addGroundGuide, addLink, addPoint, addSlot, corePoints, cylinderOf, defaultProgram, dist, emptyDoc, freePoints, guideLink, guideOf, heldPoints, isEmptySketch, linkOf, linksAt, loadOf, mergePoints, type MCylinder,
-  type MechDoc, mergeDoc, type MGuide, type MLink, type MPoint, mirrorSketch, type MSlot, newId, pointOf, type Profile, type Program, prune, putInSlot, reframeSketch, removeItems, setLoad, slotEnds, slotOf, slotsOf, usedPoints,
+  type MechDoc, mergeDoc, type MGuide, type MLayer, type MLink, type MPoint, mirrorSketch, type MSlot, newId, pointOf, type Profile, type Program, prune, putInSlot, reframeSketch, removeItems, setLoad, slotEnds, slotOf, slotsOf, usedPoints,
 } from "../model/doc";
 import { toDxf } from "../model/dxf";
 import { disconnect, type Joint, jointsOf, sharedPoints, splitAll } from "../model/joints";
-import { addLayer, layerIds, layersOf, ownersOf, putInLayer, removeLayer, settleLayers, splitLayer, taggedOf, visibleIds } from "../model/layers";
+import { addLayer, LAYER_COLORS, layerIds, layersOf, layerTints, ownersOf, putInLayer, removeLayer, settleLayers, splitLayer, taggedOf, visibleIds } from "../model/layers";
 import { lineAngleAt, skeletonExtent, type Snap, snapTo } from "../model/skeleton";
 import { nearestInSlot, slotPath } from "../model/slots";
 import { type Analysis, analyse, describe, family, transmission } from "../sim/analysis";
@@ -47,7 +47,7 @@ const parseNum = (s: string) => { const t = s.trim().replace("−", "-").replace
 const show = (n: number, dec = 3) => fmt(n, dec).replace(/,?0+$/, (m) => (m.startsWith(",") ? "" : m.replace(/0+$/, ""))).replace(/^$/, "0");
 
 type Tool = "select" | "link" | "slot" | "cylinder" | "actuator" | "cam" | "ground" | "guide" | "motor" | "trace" | "curve" | "image" | "calibrate";
-type Rail = "draw" | "layers" | "skeleton" | "ready" | "synth" | "variants" | "image";
+type Rail = "draw" | "skeleton" | "ready" | "synth" | "variants" | "image";
 type Hit = { type: "point"; p: MPoint } | { type: "link"; l: MLink } | { type: "cylinder"; c: MCylinder } | { type: "slot"; s: MSlot } | { type: "cam"; k: MCam } | null;
 
 const TOOLS: { id: Tool; name: string; key: string; icon: string; hint: string }[] = [
@@ -91,7 +91,7 @@ export function start() {
   let undo: string[] = [], redo: string[] = [];
   let info: Analysis = analyse(doc), cycle: Cycle | null = null;
   const view = { x: 0, y: 0, k: 2 };
-  const opts = { grid: true, snap: true, traces: true, names: true, lengths: true, vectors: true, loads: true, image: true, skeleton: true, ghost: false };
+  const opts = { grid: true, snap: true, traces: true, names: true, lengths: true, vectors: true, loads: true, image: true, ghost: false, tints: true };
   let pending: { from: Pt; id: string | null; link: string | null; slot?: string; to: Pt; downAt: Pt } | null = null;
   let forcesCache: { c: Cycle | null; f: Forces | null } = { c: null, f: null };
   /** variante con cui si confronta: è solo una scelta di vista, non entra nel file */
@@ -104,7 +104,7 @@ export function start() {
   let lastW = 0;
   let marquee: { a: Pt; b: Pt } | null = null;
   /** riscrive le spunte di «Mostra» */
-  let syncView = () => {};
+  let syncView = () => {}, bonesKey = "";
   type Drag = { kind: "pan"; x: number; y: number } | { kind: "move"; ids: string[]; grab: string | null; start: Pt; before: string; orig: Map<string, Pt>; was: MechDoc; moved: boolean; /** perché non si può spostare */ no?: string; /** elemento da scegliere da solo se era un semplice clic */ only?: string }
     | { kind: "marquee"; keep: Set<string> } | { kind: "curve"; pts: Pt[] } | { kind: "image"; from: Pt; x: number; y: number; before: string } | { kind: "scrub"; id: string } | null;
   let drag: Drag = null, hoverSnap = false;
@@ -126,7 +126,9 @@ export function start() {
   const shown = <T extends { id: string }>(list: T[]) => (seen ? list.filter((e) => seen!.has(e.id)) : list);
   /** i nuovi elementi vanno sempre in un livello visibile, altrimenti sparirebbero appena disegnati */
   const activeLayer = () => { const y = layersOf(doc).filter((l) => !l.hidden); return y.find((l) => l.id === current) ?? y[0]!; };
-  function look() { seen = visibleIds(doc); sel = new Set([...sel].filter(sees)); }
+  /** colori dei livelli per il disegno */
+  let tints = new Map<string, string[]>();
+  function look() { seen = visibleIds(doc); tints = layerTints(doc); sel = new Set([...sel].filter(sees)); }
   /** mostra i livelli indicati e nasconde gli altri. È solo vista: non passa da Annulla e non ricalcola niente */
   function showLayers(on: (id: string) => boolean) {
     if (!doc.layers || !doc.layers.some((y) => on(y.id))) { toast("Almeno un livello resta visibile"); syncLayers(); return; }
@@ -136,8 +138,20 @@ export function start() {
     look();
     saveDraft({ id: project.id, dirty: project.dirty, doc: pack(doc) });
     refresh();
-    if (rail === "layers" || rail === "draw") renderPalette();
+    if (rail === "draw") renderPalette();
   }
+  /** come per i livelli: non passa da Annulla e si salva nel progetto */
+  function viewSkeleton(key: "skeletonOff" | "skeletonFront", on: boolean) {
+    if (!doc.skeleton || on === !!doc[key]) return;
+    if (on) doc[key] = true; else delete doc[key];
+    project.dirty = true;
+    saveDraft({ id: project.id, dirty: project.dirty, doc: pack(doc) });
+    if (rail === "skeleton") renderPalette();
+    refresh();
+  }
+  const showSkeleton = (on: boolean) => viewSkeleton("skeletonOff", !on);
+  /** portarlo davanti lo mostra anche, altrimenti il comando sembrerebbe non fare niente */
+  function raiseSkeleton(on: boolean) { if (on) showSkeleton(true); viewSkeleton("skeletonFront", on); }
   const isOff = (id: string) => !!layersOf(doc).find((y) => y.id === id)?.hidden;
   const toggleLayer = (id: string) => showLayers((y) => (y === id ? isOff(y) : !isOff(y)));
   const onlyLayer = (id: string) => { current = id; showLayers((y) => y === id); };
@@ -249,10 +263,11 @@ export function start() {
     to.push(JSON.stringify(doc));
     run = null;
     // annullare una modifica non accende e non spegne i livelli
-    const off = new Map(doc.layers?.map((y) => [y.id, y.hidden]));
+    const off = new Map(doc.layers?.map((y) => [y.id, y.hidden])), { skeleton: had, skeletonOff, skeletonFront } = doc;
     doc = JSON.parse(s) as MechDoc;
     for (const y of doc.layers ?? []) if (off.has(y.id)) { if (off.get(y.id)) y.hidden = true; else delete y.hidden; }
     if (doc.layers?.every((y) => y.hidden)) delete doc.layers[0]!.hidden;
+    if (doc.skeleton && had) { delete doc.skeletonOff; delete doc.skeletonFront; Object.assign(doc, skeletonOff && { skeletonOff }, skeletonFront && { skeletonFront }); }
     project.dirty = true;
     afterChange();
     if (rail !== "synth" && rail !== "ready") renderPalette();
@@ -280,14 +295,18 @@ export function start() {
     render();
   }
   function fit() {
-    const pts: Pt[] = [...shown(doc.points), ...camExtent({ ...doc, cams: shown(doc.cams) }), ...goal.pts, ...(doc.skeleton && opts.skeleton ? skeletonExtent(doc.skeleton) : [])];
+    const pts: Pt[] = [...shown(doc.points), ...camExtent({ ...doc, cams: shown(doc.cams) }), ...goal.pts, ...(doc.skeleton && !doc.skeletonOff ? skeletonExtent(doc.skeleton) : [])];
     if (!pts.length && doc.background) { const g = doc.background; pts.push({ x: g.x, y: g.y }, { x: g.x + g.width, y: g.y - g.width * g.ratio }); }
     if (cycle) { const at = shown(doc.points).map((p) => cycle!.index.get(p.id)! * 2); for (const s of cycle.samples) for (const i of at) pts.push({ x: s.q[i]!, y: s.q[i + 1]! }); }
-    const b = bounds(pts), W = canvas.clientWidth, H = canvas.clientHeight;
-    if (!b || !W || !H) { view.k = 2; view.x = W / 2; view.y = H / 2; render(); return; }
+    const b = bounds(pts), H = canvas.clientHeight, box = $("#layers-window");
+    // con la finestra dei livelli aperta si usa il lato più largo che lascia libero, se il disegno non rimpicciolisce troppo
+    const all = canvas.clientWidth, right = all - box.offsetLeft - box.offsetWidth, free = Math.max(box.offsetLeft, right);
+    if (!b || !all || !H) { view.k = 2; view.x = all / 2; view.y = H / 2; render(); return; }
     const w = Math.max(20, b.x1 - b.x0), h = Math.max(20, b.y1 - b.y0);
-    view.k = Math.min(6, Math.max(0.05, Math.min((W - 130) / w, (H - 150) / h)));
-    view.x = W / 2 - ((b.x0 + b.x1) / 2) * view.k;
+    const scale = (px: number) => Math.min(6, Math.max(0.05, Math.min(px / w, (H - 150) / h)));
+    const aside = !box.hidden && scale(free - 70) >= scale(all - 130) / 2, W = aside ? free : all, X0 = aside && free === right ? all - right : 0;
+    view.k = aside ? scale(free - 70) : scale(all - 130);
+    view.x = X0 + W / 2 - ((b.x0 + b.x1) / 2) * view.k;
     view.y = H / 2 + ((b.y0 + b.y1) / 2) * view.k - 6;
     render();
   }
@@ -298,7 +317,7 @@ export function start() {
   let caught: Snap | null = null;
   /** aggancio di una posizione: prima lo scheletro, poi la griglia. Alt li sospende tutti e due */
   const snapPt = (p: Pt, e?: { altKey: boolean }): Pt => {
-    caught = doc.skeleton && opts.skeleton && !e?.altKey ? snapTo(doc.skeleton, p, 11 / view.k, 7 / view.k) : null;
+    caught = doc.skeleton && !doc.skeletonOff && !e?.altKey ? snapTo(doc.skeleton, p, 11 / view.k, 7 / view.k) : null;
     return caught ? { ...caught.p } : gridPt(p, e);
   };
 
@@ -403,11 +422,11 @@ export function start() {
   }
   function mechanism(s: Sample | null, forFile = false) {
     const bad = new Set(info.issues.filter((i) => i.level === "error").flatMap((i) => i.ids));
-    const faint = seen && opts.ghost && !forFile ? `<g class="m-unseen">${drawMechanism(doc, posAt(s), { k: 1 / view.k, names: false, travel: travels(),
+    const faint = seen && opts.ghost && !forFile ? `<g class="m-unseen">${drawMechanism(doc, posAt(s), { k: 1 / view.k, names: false, travel: travels(), tints: opts.tints ? tints : undefined,
       show: new Set([...doc.points, ...doc.links, ...doc.cylinders, ...doc.cams, ...doc.guides, ...doc.motors, ...doc.slides, ...doc.motions].map((e) => e.id).filter((id) => !sees(id))) })}</g>` : "";
     return faint + drawMechanism(doc, posAt(s), {
       k: 1 / view.k, show: seen, sel: forFile ? undefined : spot ? new Set([...sel, ...(spot.type === "hinge" ? [spot.element, ...spot.others] : spot.type === "motor" ? [spot.link] : [])]) : sel, bad: forFile ? undefined : bad, names: opts.names, lengths: opts.lengths && !s,
-      traces: traces(), vectors: vectors(s), travel: travels(), loads: opts.loads, locks: !s && !forFile, motions: !forFile,
+      traces: traces(), vectors: vectors(s), travel: travels(), loads: opts.loads, locks: !s && !forFile, motions: !forFile, over: doc.skeletonFront ? `<g class="m-skel-front">${skeletonTag()}</g>` : "", tints: opts.tints ? tints : undefined,
       colors: new Map(doc.points.filter((p) => p.trace).map((p) => [p.id, colorOf(p.id)])),
     });
   }
@@ -429,7 +448,7 @@ export function start() {
     if (spot) { const p = posAt(s)(spot.at); extra += `<circle class="m-spot" stroke-width="${3 / view.k}" cx="${p.x}" cy="${-p.y}" r="${12 / view.k}"/>`; }
     drawBackdrop();
     viewport.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.k})`);
-    viewport.innerHTML = skeletonTag() + mechanism(s) + extra;
+    viewport.innerHTML = (doc.skeletonFront ? "" : skeletonTag()) + mechanism(s) + extra;
     const g = $("#grid-pattern"), step = gridStep() * view.k * (gridStep() * view.k < 14 ? 2 : 1);
     for (const a of ["width", "height"]) g.setAttribute(a, String(step));
     g.setAttribute("x", String((view.x % step) - 1.2)); g.setAttribute("y", String((view.y % step) - 1.2));
@@ -446,7 +465,7 @@ export function start() {
     const g = doc.background, data = g && imageData(g.image);
     return g && data && opts.image ? `<image href="${data}" x="${g.x}" y="${-g.y}" width="${g.width}" height="${g.width * g.ratio}" opacity="${g.opacity}" preserveAspectRatio="none"/>` : "";
   };
-  const skeletonTag = () => (doc.skeleton && opts.skeleton ? drawSkeleton(doc.skeleton, 1 / view.k) : "");
+  const skeletonTag = () => (doc.skeleton && !doc.skeletonOff ? drawSkeleton(doc.skeleton, 1 / view.k) : "");
   let backdropKey = "";
   /** l'immagine può essere grande: si riscrive solo quando cambia, non a ogni fotogramma */
   function drawBackdrop() {
@@ -475,6 +494,9 @@ export function start() {
     status.textContent = blank ? "Foglio vuoto" : errors.length ? (errors.length === 1 ? "1 problema" : `${errors.length} problemi`) : info.ok ? `Si muove · ${info.dof} GDL` : "Da completare";
     renderIssues();
     syncLayers();
+    // il menu «Mostra» si rifà solo se cambia lo scheletro, per non perdere il fuoco
+    const bones = JSON.stringify([!!doc.skeleton, doc.skeletonOff, doc.skeletonFront]);
+    if (bones !== bonesKey) { bonesKey = bones; syncView(); }
     const hint = $("#hint"), tip = TOOLS.find((x) => x.id === tool)?.hint ?? HINTS[tool] ?? "", choosing = pick && "Posizione voluta: fai clic sul foglio dove deve arrivare l'elemento.";
     hint.hidden = sim ? !cycle?.limits && cycle?.stop == null : !tip && !choosing;
     const ended = sim && cycle?.slotEnd.length ? ` Il perno ${cycle.slotEnd.map((p) => pointOf(doc, p)!.name).join(", ")} arriva in fondo all'asola.` : "";
@@ -717,7 +739,7 @@ export function start() {
       Object.assign(p, nearestInSlot(pathOfSlot(k), p));
     }
     // su una linea dello scheletro la guida ne prende la direzione
-    if (v === "guide") addGroundGuide(doc, id, (doc.skeleton && opts.skeleton && lineAngleAt(doc.skeleton, pointOf(doc, id)!)) || 0);
+    if (v === "guide") addGroundGuide(doc, id, (doc.skeleton && !doc.skeletonOff && lineAngleAt(doc.skeleton, pointOf(doc, id)!)) || 0);
     if (v.includes("/")) { const [link, a, b] = v.split("/") as [string, string, string]; doc.guides.push({ id: newId(doc, "g"), point: id, on: { type: "link", link, a, b } }); }
     prune(doc);
   }
@@ -1170,7 +1192,7 @@ export function start() {
     const still = { ...doc, loads: [] }, show = seen;
     openSkeleton({ ...doc, points: shown(doc.points) }, (k) => imageTag() + drawMechanism(still, (id) => pointOf(still, id)!, { k, show, names: true }), (shape) => {
       edit(() => { if (isEmptySketch(shape.sketch)) delete doc.skeleton; else doc.skeleton = shape.sketch; }, true);
-      if (doc.skeleton) opts.skeleton = true;
+      showSkeleton(true);
       syncView(); renderPalette(); refresh(); fit();
       return null;
     });
@@ -1307,9 +1329,9 @@ export function start() {
         edit(() => { kept = putInLayer(doc, sel, y.id, v); }, true);
         if (kept) toast("Un elemento sta sempre in almeno un livello: prima spunta quello in cui metterlo");
         else if (!sel.size) toast(`${items.length === 1 ? "L'elemento ora è" : "Gli elementi ora sono"} solo in livelli nascosti`);
-        if (rail === "layers") renderPalette();
       });
       row.querySelector("input")!.indeterminate = n > 0 && n < items.length;
+      row.querySelector("input")!.after(swatch(y));
       return row;
     });
     return [h3("Livelli"), ...rows, button("Sposta in un livello nuovo", moveToNewLayer)];
@@ -1323,47 +1345,118 @@ export function start() {
       putInLayer(doc, ids, y.id, true);
       for (const o of layersOf(doc)) if (o.id !== y.id) putInLayer(doc, ids, o.id, false);
     }, true);
-    rail = "layers"; renderPalette(); refresh();
+    showLayerWindow(true);
     toast(`Spostati in «${name}»`);
   }
-  function layerPalette(): Node[] {
-    const all = layersOf(doc), act = activeLayer().id, body = (id: string) => { const l = linkOf(doc, id); return !!l && isCamBody(doc, l); };
-    const items = [...[...doc.links, ...doc.cylinders].filter((e) => !body(e.id)).map((e) => layerIds(doc, e)), ...doc.cams.map((c) => layerIds(doc, linkOf(doc, c.link)!))];
-    const again = (fn: () => boolean | void) => { edit(fn, true); renderPalette(); };
-    const rows = all.map((y) => {
-      const n = items.filter((ids) => ids.includes(y.id)).length, here = y.id === act && all.length > 1;
-      const eye = button("", () => toggleLayer(y.id), "icon eye"), name = el("input", { type: "text", value: y.name, maxLength: 60 });
+  // --- finestra dei livelli: resta sul foglio, che intanto si può usare --------------------------
+  const swatch = (y: MLayer) => { const c = el("span", { className: "layer-dot" }); c.style.background = y.color ?? "var(--muted)"; return c; };
+  /** livello di cui si sta scegliendo il colore */
+  let picking: string | null = null;
+  /** mentre si conferma un nome la finestra non si rifà, o il clic che ha chiuso il campo andrebbe perso */
+  let naming = false;
+  function showLayerWindow(on: boolean) {
+    const box = $("#layers-window");
+    box.hidden = !on;
+    picking = null;
+    refresh();
+    if (on) placeLayerWindow(box.offsetLeft, box.offsetTop);
+  }
+  /** la tiene dentro il foglio */
+  function placeLayerWindow(x: number, y: number) {
+    const box = $("#layers-window");
+    box.style.left = `${Math.max(4, Math.min(x, stage.clientWidth - box.offsetWidth - 4))}px`;
+    box.style.top = `${Math.max(4, Math.min(y, stage.clientHeight - 48))}px`;
+  }
+  {
+    const head = $("#layers-window header");
+    let grab: { x: number; y: number } | null = null;
+    head.onpointerdown = (e) => {
+      if ((e.target as Element).closest("button")) return;
+      const box = $("#layers-window");
+      grab = { x: e.clientX - box.offsetLeft, y: e.clientY - box.offsetTop };
+      head.setPointerCapture(e.pointerId);
+    };
+    head.onpointermove = (e) => { if (grab) placeLayerWindow(e.clientX - grab.x, e.clientY - grab.y); };
+    head.onpointerup = head.onpointercancel = () => { grab = null; };
+  }
+  function renderLayerWindow() {
+    const open = !$("#layers-window").hidden, body = $("#layers-body");
+    $("#rail-layers").classList.toggle("on", open);
+    $("#rail-layers").setAttribute("aria-expanded", String(open));
+    if (!open || naming) return;
+    const all = layersOf(doc), act = activeLayer().id, many = all.length > 1, bodies = new Set(doc.cams.map((c) => c.link)), used = usedPoints(doc);
+    /** aste, cilindri, camme e punti isolati di un livello */
+    const inside = (id: string) => [...[...doc.links, ...doc.cylinders].filter((e) => !bodies.has(e.id)), ...doc.points.filter((p) => !used.has(p.id))].filter((e) => layerIds(doc, e).includes(id)).map((e) => e.id)
+      .concat(doc.cams.filter((c) => layerIds(doc, linkOf(doc, c.link)!).includes(id)).map((c) => c.id));
+    const own = (id: string) => { doc.layers ??= layersOf(doc); return doc.layers.find((x) => x.id === id)!; };
+    const again = (fn: () => boolean | void) => { edit(fn, true); if (rail === "draw") renderPalette(); };
+    /** pulsante che ritrova il fuoco quando la finestra si rifà */
+    const tap = (key: string, text: string, label: string, run: () => void, cls = "") => { const b = button(text, run, cls); b.dataset.key = key; b.title = label; b.setAttribute("aria-label", label); return b; };
+    const focus = body.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : undefined;
+
+    const rows = all.flatMap((y) => {
+      const ids = inside(y.id), here = y.id === act && many;
+      const draw = tap(`draw-${y.id}`, "", `${y.name}: disegna qui i nuovi elementi`, () => { current = y.id; showLayers((x) => x === y.id || !isOff(x)); }, "icon eye");
+      draw.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 L5 12.5 L13.5 4 L16 6.5 L7.5 15 Z"/></svg>`;
+      draw.setAttribute("aria-pressed", String(here || !many));
+      const eye = tap(`eye-${y.id}`, "", `${y.name}: visibile`, () => toggleLayer(y.id), "icon eye");
       eye.innerHTML = eyeIcon(!y.hidden);
       eye.title = y.hidden ? "Mostra il livello" : "Nascondi il livello";
-      eye.setAttribute("aria-label", `${y.name}: visibile`);
       eye.setAttribute("aria-pressed", String(!y.hidden));
-      eye.disabled = all.length < 2;
+      draw.disabled = eye.disabled = !many;
+      const color = tap(`color-${y.id}`, "", `${y.name}: colore`, () => { picking = picking === y.id ? null : y.id; renderLayerWindow(); }, "icon eye");
+      color.append(swatch(y));
+      color.setAttribute("aria-expanded", String(picking === y.id));
+      const name = el("input", { type: "text", value: y.name, maxLength: 60 });
       name.setAttribute("aria-label", "Nome del livello");
-      name.onchange = () => again(() => { const t = name.value.trim(); if (!t) return false; doc.layers ??= layersOf(doc); doc.layers.find((x) => x.id === y.id)!.name = t; });
-      const row = el("div", { className: `variant layer${here ? " on" : ""}${y.hidden ? " off" : ""}` }, el("div", { className: "layer-head" }, eye, name),
-        el("small", { textContent: `${n} ${n === 1 ? "elemento" : "elementi"}${here ? " · qui vanno i nuovi" : ""}` }));
-      if (all.length > 1) row.append(el("div", { className: "row" }, button("Solo questo", () => onlyLayer(y.id)),
-        ...(here ? [] : [button("Disegna qui", () => { current = y.id; showLayers((x) => x === y.id || !isOff(x)); })]),
-        button("Elimina", () => {
-          const into = here ? all.find((x) => x.id !== y.id && !x.hidden) ?? all.find((x) => x.id !== y.id)! : activeLayer();
-          let moved = 0;
-          again(() => { moved = removeLayer(doc, y.id, into.id); });
-          toast(`Livello «${y.name}» tolto${moved ? `: ${moved === 1 ? "un elemento passa" : `${moved} elementi passano`} a «${into.name}»` : ""}`);
-        }, "danger")));
-      return row;
+      name.dataset.key = `name-${y.id}`;
+      name.onkeydown = (e) => { if (e.key === "Enter") name.blur(); };
+      name.onchange = () => {
+        const t = name.value.trim();
+        if (!t) { name.value = own(y.id).name; return; }
+        naming = true;
+        try { again(() => { own(y.id).name = t; }); } finally { naming = false; }
+      };
+      const count = tap(`count-${y.id}`, String(ids.length), `${y.name}: seleziona i suoi elementi (${ids.length})`, () => { setTool("select"); sel = new Set(ids); refresh(); }, "link");
+      count.disabled = sim || !!y.hidden || !ids.length;
+      const only = tap(`only-${y.id}`, "Solo", `Solo ${y.name}`, () => onlyLayer(y.id));
+      const into = here ? all.find((x) => x.id !== y.id && !x.hidden) ?? all.find((x) => x.id !== y.id)! : activeLayer();
+      const drop = tap(`drop-${y.id}`, "✕", many ? `Elimina ${y.name}. Gli elementi restano: quelli che stanno solo qui passano a ${into.name}` : "L'ultimo livello non si elimina", () => {
+        let moved = 0;
+        again(() => { moved = removeLayer(doc, y.id, into.id); });
+        toast(`Livello «${y.name}» tolto${moved ? `: ${moved === 1 ? "un elemento passa" : `${moved} elementi passano`} a «${into.name}»` : ""}`);
+      }, "icon danger");
+      only.disabled = drop.disabled = !many;
+      const row = el("div", { className: `layer${here ? " on" : ""}${y.hidden ? " off" : ""}` }, draw, eye, color, name, count, only, drop);
+      return picking === y.id ? [row, colorRow(y, (c) => { picking = null; again(() => { own(y.id).color = c; }); })] : [row];
     });
-    const stack = el("div", { className: "stack" }, button("Nuovo livello", () => again(() => { current = addLayer(doc).id; }), "primary"),
+    const foot = el("div", { className: "layers-foot" }, button("Nuovo livello", () => again(() => { current = addLayer(doc).id; }), "primary"),
       button("Un livello per meccanismo", () => {
         const y = activeLayer();
         let made = 0;
         again(() => { made = splitLayer(doc, y.id).length; if (!made) return false; });
         toast(made ? `«${y.name}» diviso in ${made + 1} livelli` : `In «${y.name}» c'è un solo meccanismo: per dividerlo seleziona gli elementi e usa il pannello a destra`);
-      }), ...rows);
-    if (all.some((y) => y.hidden)) stack.append(button("Mostra tutti", () => showLayers(() => true)));
-    if (all.length > 1) stack.append(check("Livelli nascosti in trasparenza", opts.ghost, (v) => { opts.ghost = v; syncView(); render(); }));
-    return [title("Livelli"), note("Nascondi quello che non ti serve per lavorare sul resto. Cambia solo la vista: il calcolo comprende sempre tutto."), stack,
-      note("Per assegnare gli elementi selezionali: le spunte sono nel pannello a destra. Un elemento può stare in più livelli e si vede se almeno uno è visibile."),
-      note("Eliminare un livello non elimina i suoi elementi.")];
+      }));
+    if (many) foot.append(button("Mostra tutti", () => showLayers(() => true)));
+    const views = many ? [check("Colori dei livelli sul foglio", opts.tints, (v) => { opts.tints = v; syncView(); render(); }), check("Livelli nascosti in trasparenza", opts.ghost, (v) => { opts.ghost = v; syncView(); render(); })] : [];
+    body.replaceChildren(el("div", { className: "layer layers-names" }, ...["Disegna", "Vedi", "Colore", "Nome", "Elementi"].map((t) => el("span", { textContent: t }))), ...rows, foot, ...views,
+      note(many ? "Per assegnare gli elementi, selezionali e usa le spunte nel pannello a destra. Chi sta in più livelli visibili ne alterna i colori." : "Con un livello solo il disegno resta com'è: i colori compaiono dal secondo livello."));
+    if (focus) body.querySelector<HTMLElement>(`[data-key="${focus}"]`)?.focus();
+  }
+  function colorRow(y: MLayer, set: (c: string) => void): Node {
+    const box = el("div", { className: "layer-colors" }), others = layersOf(doc).filter((x) => x.id !== y.id);
+    for (const [c, name] of LAYER_COLORS) {
+      const b = button("", () => set(c), "icon"), by = others.find((x) => x.color === c);
+      b.append(swatch({ ...y, color: c }));
+      b.title = name + (by ? `, già di «${by.name}»` : "");
+      b.setAttribute("aria-label", b.title);
+      b.setAttribute("aria-pressed", String(y.color === c));
+      box.append(b);
+    }
+    const free = el("input", { type: "color", value: y.color ?? LAYER_COLORS[0]![0] });
+    free.onchange = () => set(free.value);
+    box.append(el("label", { className: "layer-free" }, free, "Altro"));
+    return box;
   }
   const eyeIcon = (on: boolean) => `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10 C5 5 15 5 18 10 C15 15 5 15 2 10 Z"/><circle cx="10" cy="10" r="2.4"/>${on ? "" : `<path d="M4 17 L16 3"/>`}</svg>`;
   /** menu dei livelli in basso, che resta anche in Simula */
@@ -1372,11 +1465,14 @@ export function start() {
     box.hidden = all.length < 2;
     box.classList.toggle("partial", on < all.length);
     box.querySelector("summary")!.textContent = `${on < all.length ? `Livelli ${on} di ${all.length}` : "Livelli"} ▾`;
+    renderLayerWindow();
     $("#layer-menu-body").replaceChildren(...all.map((y) => {
       const b = button("Solo", () => onlyLayer(y.id), "link");
       b.setAttribute("aria-label", `Solo ${y.name}`);
-      return el("div", { className: "layer-row" }, check(y.name, !y.hidden, () => toggleLayer(y.id)), b);
-    }), button("Mostra tutti", () => showLayers(() => true)));
+      const c = check(y.name, !y.hidden, () => toggleLayer(y.id));
+      c.querySelector("input")!.after(swatch(y));
+      return el("div", { className: "layer-row" }, c, b);
+    }), button("Mostra tutti", () => showLayers(() => true)), button("Gestisci livelli…", () => showLayerWindow(true)));
   }
   /** cerniere «Fisso» nella selezione: la tengono ferma, quindi si possono liberare tutte da qui */
   function fixedFields(): HTMLElement[] {
@@ -1445,7 +1541,7 @@ export function start() {
         note("Scheletro (K): linee, archi e circonferenze quotate a cui agganciare gli elementi."),
         note("Doppio clic su un'asta: si apre nell'Editor, dove la quoti e la vincoli."));
       if (layersOf(doc).length > 1) box.insertBefore(note(`Gli elementi nuovi vanno in «${activeLayer().name}».`), grid.nextSibling);
-    } else if (rail === "layers") box.replaceChildren(...layerPalette());
+    }
     else if (rail === "skeleton") box.replaceChildren(...skeletonPalette());
     else if (rail === "synth") box.replaceChildren(...synthPalette());
     else if (rail === "variants") box.replaceChildren(...variantPalette());
@@ -1534,7 +1630,7 @@ export function start() {
 
   // --- varianti --------------------------------------------------------------------------
   /** sfondo, scheletro ed elenco dei livelli appartengono al foglio, non alla variante */
-  const plain = (d: MechDoc): MechDoc => { const { background: _, skeleton: __, layers: ___, ...rest } = structuredClone(d); return { ...rest, variants: [] }; };
+  const plain = (d: MechDoc): MechDoc => { const { background: _, skeleton: __, skeletonOff: ____, skeletonFront: _____, layers: ___, ...rest } = structuredClone(d); return { ...rest, variants: [] }; };
   function variantPalette(): Node[] {
     const add = button("Salva come variante", () => {
       edit(() => { let n = 1; while (doc.variants.some((v) => v.name === `Variante ${n}`)) n++; doc.variants.push({ id: newId(doc, "v"), name: `Variante ${n}`, doc: plain(doc) }); });
@@ -1547,7 +1643,7 @@ export function start() {
       const on = compare === v.id;
       return el("div", { className: `variant${on ? " on" : ""}` }, name, el("div", { className: "row" },
         button(on ? "Togli confronto" : "Confronta", () => { compare = on ? null : v.id; if (compare && !reference()) { compare = null; toast("Questa variante non si muove: non si può confrontare"); } renderPalette(); refresh(); }),
-        button("Apri", () => { edit(() => { const { variants, background, skeleton, layers } = doc; doc = { ...structuredClone(v.doc), name: doc.name, variants, ...(background ? { background } : {}), ...(skeleton ? { skeleton } : {}), ...(layers ? { layers } : {}) }; sel.clear(); }, false, true); renderPalette(); fit(); }),
+        button("Apri", () => { edit(() => { const { variants, background, skeleton, skeletonOff, skeletonFront, layers } = doc; doc = { ...structuredClone(v.doc), name: doc.name, variants, ...(background ? { background } : {}), ...(skeleton ? { skeleton } : {}), ...(skeletonOff ? { skeletonOff } : {}), ...(skeletonFront ? { skeletonFront } : {}), ...(layers ? { layers } : {}) }; sel.clear(); }, false, true); renderPalette(); fit(); }),
         button("Elimina", () => { edit(() => { doc.variants = doc.variants.filter((x) => x.id !== v.id); }); renderPalette(); }, "danger")));
     });
     return [title("Varianti"), el("div", { className: "stack" }, add, ...list),
@@ -1562,7 +1658,7 @@ export function start() {
     out.push(stack);
     if (!k) return out;
     const n = freedom({ points: [], slots: [], sketch: k, world: true }).dof, count = (v: number, one: string, many: string): string[] => (v ? [`${v} ${v === 1 ? one : many}`] : []);
-    stack.append(check("Mostra sul foglio", opts.skeleton, (v) => { opts.skeleton = v; syncView(); refresh(); }));
+    stack.append(check("Mostra sul foglio", !doc.skeletonOff, showSkeleton), check("In primo piano", !!doc.skeletonFront, raiseSkeleton));
     const rm = button("Elimina scheletro", () => { edit(() => { delete doc.skeleton; }); renderPalette(); }, "danger");
     stack.append(rm);
     out.push(note(`${[...count(k.lines.length, "linea", "linee"), ...count(k.circles.length, "circonferenza", "circonferenze"), ...count(k.arcs.length, "arco", "archi"), ...count(k.nodes.filter((x) => x.mark).length, "punto", "punti")].join(", ")}. ${n ? `${n === 1 ? "Manca 1 quota" : `Mancano ${n} quote`} per definirlo del tutto.` : "Definito del tutto."}`),
@@ -2170,7 +2266,7 @@ export function start() {
     act("join", "Unisci", "Unisci aste e punti selezionati in un solo corpo rigido", JOIN, join, { keys: [{ key: "u" }], enabled: () => !sim && sel.size > 1 }),
     act("element", "Editor", "Apri l'elemento selezionato nell'Editor: quote e vincoli", `<path d="M3 15 L17 15M3 12v5M17 12v5"/><path d="M5 9 L15 4" stroke-width="4"/>`, () => { const l = pickedLink(); if (l) editElement(l); }, { keys: [{ key: "q" }], enabled: () => !sim && !!pickedLink() }),
     act("skeleton", "Scheletro", "Disegna o modifica lo scheletro di riferimento", `<path d="M3 17 L10 3 L17 17 Z" stroke-dasharray="3 2"/><circle cx="10" cy="12" r="3.4"/>`, editSkeleton, { keys: [{ key: "k" }] }),
-    act("layers", "Livelli", "Mostra o nascondi parti del foglio", `<path d="M10 3 L18 7.5 L10 12 L2 7.5 Z"/><path d="M2 11 L10 15.5 L18 11M2 14 L10 18.5 L18 14"/>`, () => { rail = "layers"; setPaletteHidden(false); if (!TOOLS.some((x) => x.id === tool)) setTool("select"); renderPalette(); refresh(); }, { keys: [{ key: "l" }] }),
+    act("layers", "Livelli", "Apri o chiudi la finestra dei livelli: nomi, colori, cosa si vede", `<path d="M10 3 L18 7.5 L10 12 L2 7.5 Z"/><path d="M2 11 L10 15.5 L18 11M2 14 L10 18.5 L18 14"/>`, () => showLayerWindow($("#layers-window").hidden), { keys: [{ key: "l" }], enabled: () => true }),
     act("rotate", "Ruota", "Ruota di 90° (la selezione o tutto)", ICON.rotate90, () => transform((p) => ({ x: p.y, y: -p.x }), (a) => a - 90), { keys: [{ key: "r" }], enabled: any }),
     act("mirror-h", "Specchia ↔", "Specchia sinistra ↔ destra (la selezione o tutto)", ICON.mirrorH, () => transform((p) => ({ x: -p.x, y: p.y }), (a) => -a, true), { keys: [{ key: "h" }], enabled: any }),
     act("mirror-v", "Specchia ↕", "Specchia alto ↕ basso (la selezione o tutto)", ICON.mirrorV, () => transform((p) => ({ x: p.x, y: -p.y }), (a) => -a, true), { enabled: any }),
@@ -2330,7 +2426,7 @@ export function start() {
     if (anchor) box.querySelector(`[id="${CSS.escape(anchor)}"]`)?.scrollIntoView();
   }
   function exportSvg() {
-    const pts: Pt[] = [...shown(doc.points), ...traces().flatMap((t) => t.points)], s = sample(), pos = posAt(s), b = bounds([...pts, ...camExtent({ ...doc, cams: shown(doc.cams) }), ...shown(doc.points).map((p) => pos(p.id)), ...(doc.skeleton && opts.skeleton ? skeletonExtent(doc.skeleton) : [])]);
+    const pts: Pt[] = [...shown(doc.points), ...traces().flatMap((t) => t.points)], s = sample(), pos = posAt(s), b = bounds([...pts, ...camExtent({ ...doc, cams: shown(doc.cams) }), ...shown(doc.points).map((p) => pos(p.id)), ...(doc.skeleton && !doc.skeletonOff ? skeletonExtent(doc.skeleton) : [])]);
     if (!b) return;
     const m = 50 / view.k, w = b.x1 - b.x0 + 2 * m, h = b.y1 - b.y0 + 2 * m;
     // il file non ha il foglio di stile: si scrivono i colori effettivi del tema chiaro
@@ -2338,7 +2434,7 @@ export function start() {
       "--sel": "#ea580c", "--error": "#d92d20", "--s1": "#257de0", "--s2": "#f47230", "--s3": "#00b894", "--s4": "#f2a600", "--s5": "#ee7fac", "--s6": "#008a17", "--s7": "#6a4ce2", "--s8": "#ec4647" };
     const flat = (t: string) => t.replace(/var\((--[\w-]+)\)/g, (_, v: string) => colors[v] ?? "#000000");
     const css = [...document.styleSheets].flatMap((x) => { try { return [...x.cssRules]; } catch { return []; } }).map((r) => r.cssText).filter((t) => /^\.m-/.test(t)).join("\n");
-    send("svg", `<svg xmlns="http://www.w3.org/2000/svg" width="${w.toFixed(2)}mm" height="${h.toFixed(2)}mm" viewBox="${b.x0 - m} ${-b.y1 - m} ${w} ${h}"><style>${flat(css)}</style>${imageTag()}${flat(skeletonTag() + mechanism(s, true))}</svg>\n`, "image/svg+xml");
+    send("svg", `<svg xmlns="http://www.w3.org/2000/svg" width="${w.toFixed(2)}mm" height="${h.toFixed(2)}mm" viewBox="${b.x0 - m} ${-b.y1 - m} ${w} ${h}"><style>${flat(css)}</style>${imageTag()}${flat((doc.skeletonFront ? "" : skeletonTag()) + mechanism(s, true))}</svg>\n`, "image/svg+xml");
   }
   /** profili delle camme nella posizione mostrata */
   function camOutlines() {
@@ -2360,7 +2456,7 @@ export function start() {
     "import": () => $<HTMLInputElement>("#file-input").click(),
     "export": () => send("motiontrack", JSON.stringify(pack(doc), null, 1), "application/json"),
     "export-svg": exportSvg,
-    "export-dxf": () => { if (doc.points.length) send("dxf", toDxf({ ...doc, points: shown(doc.points), links: shown(doc.links), cylinders: shown(doc.cylinders), slots: shown(doc.slots) }, posAt(sample()), cycle && opts.traces ? tracesOf(doc, cycle, false).map((t) => (t.closed ? [...t.points, t.points[0]!] : t.points)) : [], travels(), camOutlines()), "application/dxf"); else toast("Il foglio è vuoto"); },
+    "export-dxf": () => { if (doc.points.length) send("dxf", toDxf({ ...doc, skeleton: doc.skeletonOff ? undefined : doc.skeleton, points: shown(doc.points), links: shown(doc.links), cylinders: shown(doc.cylinders), slots: shown(doc.slots) }, posAt(sample()), cycle && opts.traces ? tracesOf(doc, cycle, false).map((t) => (t.closed ? [...t.points, t.points[0]!] : t.points)) : [], travels(), camOutlines()), "application/dxf"); else toast("Il foglio è vuoto"); },
     "export-csv": () => { if (cycle) send("csv", csv(doc, cycle, forces()), "text/csv"); else toast("Prima completa il meccanismo: i dati vengono dalla simulazione"); },
     "manual": () => showManual(),
     "news": () => void openNews(),
@@ -2458,8 +2554,8 @@ export function start() {
   initNews();
   $("#cmdbar").innerHTML = barHtml(commands, LAYOUT);
   for (const [id, icon] of [["zoom-out", ICON.zoomOut], ["zoom-in", ICON.zoomIn], ["fit", ICON.fit]] as const) $(`#view-tools [data-act="${id}"]`).innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${icon}</svg>`;
-  const labels: [keyof typeof opts, string][] = [["grid", "Griglia"], ["snap", "Aggancio alla griglia (Alt lo sospende)"], ["traces", "Traiettorie"], ["names", "Nomi dei punti"], ["lengths", "Lunghezze delle aste"], ["vectors", "Vettori velocità in Simula"], ["loads", "Carichi"], ["image", "Immagine di sfondo"], ["skeleton", "Scheletro di riferimento"], ["ghost", "Livelli nascosti in trasparenza"]];
-  syncView = () => $("#view-filter-body").replaceChildren(...labels.map(([k, t]) => check(t, opts[k], (v) => { opts[k] = v; if (k === rail || (k === "ghost" && rail === "layers")) renderPalette(); refresh(); })));
+  const labels: [keyof typeof opts, string][] = [["grid", "Griglia"], ["snap", "Aggancio alla griglia (Alt lo sospende)"], ["traces", "Traiettorie"], ["names", "Nomi dei punti"], ["lengths", "Lunghezze delle aste"], ["vectors", "Vettori velocità in Simula"], ["loads", "Carichi"], ["image", "Immagine di sfondo"], ["tints", "Colori dei livelli"], ["ghost", "Livelli nascosti in trasparenza"]];
+  syncView = () => $("#view-filter-body").replaceChildren(...labels.map(([k, t]) => check(t, opts[k], (v) => { opts[k] = v; if (k === rail) renderPalette(); refresh(); })), ...(doc.skeleton ? [check("Scheletro di riferimento", !doc.skeletonOff, showSkeleton), check("Scheletro in primo piano", !!doc.skeletonFront, raiseSkeleton)] : []));
   syncView();
   const d = loadDraft();
   if (d && (d.doc.points.length || d.doc.background || d.doc.skeleton)) { doc = unpack(d.doc); project = { id: d.id, dirty: d.dirty }; } else doc = EXAMPLES[0]!.build();

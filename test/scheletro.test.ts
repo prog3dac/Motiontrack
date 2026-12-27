@@ -136,3 +136,13 @@ describe("scheletro e foglio", () => {
     expect(t.match(/\nLINE\n8\nSCHELETRO/g)!.length).toBe(1); expect(t.match(/\nCIRCLE\n8\nSCHELETRO/g)!.length).toBe(1); expect(t.match(/\nARC\n8\nSCHELETRO/g)!.length).toBe(1);
   });
 });
+
+it("vista dello scheletro: si salva nel file e sparisce con lui", () => {
+  const d = emptyDoc();
+  d.skeleton = circle(blank(), pt(0, 0), pt(30, 0))!.shape.sketch;
+  d.skeletonOff = d.skeletonFront = true;
+  const again = parseDoc(JSON.stringify(d));
+  expect([again.skeletonOff, again.skeletonFront]).toEqual([true, true]);
+  delete d.skeleton;
+  expect(JSON.stringify(parseDoc(JSON.stringify(d)))).not.toContain("skeleton");
+});

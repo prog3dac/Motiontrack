@@ -7,8 +7,30 @@ import { camOf, cylinderOf, guideLink, linkOf, linksAt, cylindersAt, type MechDo
 
 type Tagged = { id: string; layers?: string[] };
 
+/** colori proposti. Mancano il blu della selezione e il rosso degli errori, che sul foglio hanno già un significato */
+export const LAYER_COLORS: [string, string][] = [["#0f9d8a", "Verde acqua"], ["#e07b00", "Arancio"], ["#8b5cf6", "Viola"], ["#6f9a12", "Verde oliva"], ["#d6489a", "Rosa"], ["#9a5b34", "Marrone"], ["#c29a00", "Ocra"], ["#7a8699", "Grigio"]];
+/** il colore proposto meno usato, nell'ordine dell'elenco */
+export function nextColor(layers: MLayer[]): string {
+  const n = (c: string) => layers.filter((y) => y.color === c).length;
+  return LAYER_COLORS.reduce((a, [c]) => (n(c) < n(a) ? c : a), LAYER_COLORS[0]![0]);
+}
+/**
+ * Colori con cui si disegna ogni asta, cilindro, camma e punto isolato: uno per livello, nell'ordine dell'elenco.
+ * Contano solo i livelli visibili; quello che sta solo in livelli nascosti tiene i loro, per la vista in trasparenza. Con un livello solo non ce ne sono.
+ */
+export function layerTints(d: MechDoc): Map<string, string[]> {
+  const out = new Map<string, string[]>(), all = layersOf(d);
+  if (all.length < 2) return out;
+  for (const e of carriers(d)) {
+    const mine = layerIds(d, e).map((id) => all.find((y) => y.id === id)!), on = mine.filter((y) => !y.hidden);
+    out.set(e.id, [...new Set((on.length ? on : mine).map((y) => y.color ?? LAYER_COLORS[0]![0]))]);
+  }
+  for (const c of d.cams) out.set(c.id, out.get(c.link)!);
+  return out;
+}
+
 /** livelli del foglio: ce n'è sempre almeno uno, anche se il file non ne ha */
-export const layersOf = (d: MechDoc): MLayer[] => (d.layers?.length ? d.layers : [{ id: "y1", name: "Livello 1" }]);
+export const layersOf = (d: MechDoc): MLayer[] => (d.layers?.length ? d.layers : [{ id: "y1", name: "Livello 1", color: LAYER_COLORS[0]![0] }]);
 /** elementi che portano i loro livelli: aste, cilindri e punti che non appartengono a nessuno */
 function carriers(d: MechDoc): Tagged[] {
   const used = usedPoints(d);
@@ -51,7 +73,7 @@ export function addLayer(d: MechDoc, name?: string): MLayer {
   for (const x of [d, ...d.variants.map((v) => v.doc)]) for (const e of carriers(x)) if (!e.layers?.length) e.layers = [first];
   let n = d.layers.length + 1;
   while (d.layers.some((y) => y.name === `Livello ${n}`)) n++;
-  const y: MLayer = { id: newId(d, "y"), name: name ?? `Livello ${n}` };
+  const y: MLayer = { id: newId(d, "y"), name: name ?? `Livello ${n}`, color: nextColor(d.layers) };
   d.layers.push(y);
   return y;
 }

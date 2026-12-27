@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EXAMPLES } from "../src/examples";
 import { addCylinder, addLink, addPoint, emptyDoc, type MechDoc, mergeDoc, parseDoc, pointOf, removeItems } from "../src/model/doc";
-import { addLayer, layerIds, layersOf, mechanisms, putInLayer, removeLayer, settleLayers, splitLayer, taggedOf, visibleIds } from "../src/model/layers";
+import { addLayer, LAYER_COLORS, layerIds, layersOf, layerTints, mechanisms, putInLayer, removeLayer, settleLayers, splitLayer, taggedOf, visibleIds } from "../src/model/layers";
 import { computeCycle } from "../src/sim/cycle";
 
 const example = (id: string) => EXAMPLES.find((x) => x.id === id)!.build();
@@ -102,6 +102,33 @@ describe("livelli", () => {
     removeItems(d, new Set([ab.id, n.id]));
     settleLayers(was, d, first);
     expect(pointOf(d, a.id)!.layers).toEqual([y.id]);
+  });
+
+  it("ogni livello nuovo ha un colore diverso, e i file senza colori li ricevono", () => {
+    const { d } = pair();
+    while ((d.layers?.length ?? 1) < LAYER_COLORS.length) addLayer(d);
+    expect(d.layers!.map((y) => y.color)).toEqual(LAYER_COLORS.map(([c]) => c));
+    d.layers![2]!.color = "#123abc";
+    expect(again(d).layers![2]!.color).toBe("#123abc");
+    for (const y of d.layers!) delete y.color;
+    (d.layers![1] as { color: string }).color = "red;}";
+    expect(new Set(again(d).layers!.map((y) => y.color))).toEqual(new Set(LAYER_COLORS.map(([c]) => c)));
+  });
+
+  it("i colori sul foglio sono quelli dei livelli visibili; con un livello solo non ce ne sono", () => {
+    const { d, b, ab, bc } = pair();
+    expect(layerTints(d).size).toBe(0);
+    const y = addLayer(d), [one, two] = d.layers!.map((x) => x.color);
+    putInLayer(d, [bc.id], y.id, true);
+    expect(layerTints(d).get(ab.id)).toEqual([one]);
+    expect(layerTints(d).get(bc.id)).toEqual([one, two]);
+    expect(layerTints(d).has(b.id)).toBe(false);
+    d.layers![0]!.hidden = true;
+    expect(layerTints(d).get(bc.id)).toEqual([two]);
+    expect(layerTints(d).get(ab.id)).toEqual([one]);
+    const k = EXAMPLES.map((x) => x.build()).find((x) => x.cams.length)!;
+    addLayer(k);
+    expect(layerTints(k).get(k.cams[0]!.id)).toEqual([k.layers![0]!.color]);
   });
 
   it("il file conserva i livelli e ripara quelli sbagliati", () => {

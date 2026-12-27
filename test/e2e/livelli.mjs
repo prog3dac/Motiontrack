@@ -17,7 +17,7 @@ const px = (x, y) => page.evaluate(([x, y]) => { const m = document.querySelecto
 const at = async (id) => { const p = (await draft()).points.find((q) => q.id === id); return px(p.x, p.y); };
 const mid = async (l) => { const [p, q] = [await at(l.points[0]), await at(l.points[1])]; return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; };
 const links = () => page.locator("#viewport > .m-link").count();
-const card = (n) => page.locator(".layer").nth(n);
+const win = page.locator("#layers-window"), card = (n) => win.locator(".layer:not(.layers-names)").nth(n), eyeOf = (n) => card(n).getByRole("button", { name: /visibile$/ });
 const status = () => page.textContent("#status");
 const toast = () => page.textContent("#toast");
 
@@ -35,17 +35,42 @@ await page.locator(".palette-item", { hasText: "Quadrilatero" }).first().click()
 let d = await draft();
 const first = d.links.slice(0, 2), total = d.links.length;
 assert.ok(total > 2);
-await page.click('[data-rail="layers"]');
 await page.getByRole("button", { name: "Un livello per meccanismo" }).click();
 d = await draft();
 assert.equal(d.layers.length, 2);
 assert.equal(await links(), total);
 const second = d.links.filter((l) => l.layers[0] !== first[0].layers?.[0] && l.layers[0] === d.layers[1].id);
+// ogni livello ha il suo colore, sulla finestra e sul foglio
+const edges = () => page.locator("#viewport > .m-link > .m-edge:first-child").evaluateAll((e) => e.map((x) => x.style.stroke));
+assert.equal(new Set(await edges()).size, 2);
+await card(1).getByRole("button", { name: /colore$/ }).click();
+await win.getByRole("button", { name: "Viola" }).click();
+assert.equal((await draft()).layers[1].color, "#8b5cf6");
+assert.ok((await edges()).includes("rgb(139, 92, 246)"));
+await win.getByLabel("Colori dei livelli sul foglio").uncheck();
+assert.deepEqual([...new Set(await edges())], [""]);
+await win.getByLabel("Colori dei livelli sul foglio").check();
+// il nome si conferma anche facendo subito clic su un altro pulsante della finestra
+await card(1).getByLabel("Nome del livello").fill("Pressa");
+await eyeOf(0).click();
+assert.equal((await draft()).layers[1].name, "Pressa");
+assert.equal(await links(), second.length);
+await win.getByRole("button", { name: "Mostra tutti" }).click();
+await card(1).getByRole("button", { name: /seleziona/ }).click();
+assert.equal(await page.locator(".m-link.sel").count(), second.length);
+await page.keyboard.press("Escape");
+await card(1).getByLabel("Nome del livello").fill("Livello 2"); await page.keyboard.press("Enter");
+// si sposta dalla sua barra e resta dentro il foglio
+const bar = await win.locator("h2").boundingBox(), sheet = await page.locator("#stage").boundingBox();
+await page.mouse.move(bar.x + 5, bar.y + 5); await page.mouse.down(); await page.mouse.move(sheet.x + sheet.width + 300, bar.y + 40, { steps: 4 }); await page.mouse.up();
+const now = await win.boundingBox();
+assert.ok(now.x > bar.x + 50 && now.x + now.width <= sheet.x + sheet.width);
+await page.mouse.move(now.x + 20, now.y + 15); await page.mouse.down(); await page.mouse.move(sheet.x + 20, sheet.y + 20, { steps: 4 }); await page.mouse.up(); // «Adatta» ha messo il disegno a destra
 await shot("livelli-tutti");
 
 // solo il primo: il secondo sparisce, il calcolo no
 const was = await status();
-await card(0).getByRole("button", { name: "Solo questo" }).click();
+await card(0).getByRole("button", { name: /^Solo/ }).click();
 assert.equal(await links(), 2);
 assert.equal(await status(), was);
 assert.match(await page.textContent("#layer-menu summary"), /1 di 2/);
@@ -54,10 +79,10 @@ assert.equal(await page.locator(".m-link.sel").count(), 0, "quello che è nascos
 await page.keyboard.press("Control+a");
 assert.equal(await page.locator(".m-link.sel").count(), 2);
 await page.keyboard.press("Escape");
-await page.locator("#palette").getByLabel("Livelli nascosti in trasparenza").check();
+await win.getByLabel("Livelli nascosti in trasparenza").check();
 assert.equal(await page.locator(".m-unseen .m-link").count(), total - 2);
 await shot("livelli-trasparenza");
-await page.locator("#palette").getByLabel("Livelli nascosti in trasparenza").uncheck();
+await win.getByLabel("Livelli nascosti in trasparenza").uncheck();
 
 // un'asta in tutti e due i livelli
 await page.mouse.click(...await mid(first[1]));
@@ -65,7 +90,7 @@ await page.locator("#properties").getByLabel("Livello 2 (nascosto)").check();
 d = await draft();
 assert.equal(d.links[1].layers.length, 2);
 await shot("livelli-pannello");
-await card(1).getByRole("button", { name: "Solo questo" }).click();
+await card(1).getByRole("button", { name: /^Solo/ }).click();
 assert.equal(await links(), total - 1, "l'asta in comune si vede anche qui");
 
 // un punto in comune con un'asta nascosta: spostarlo avvisa, Canc su tutto lo lascia
@@ -88,8 +113,7 @@ assert.deepEqual(d.links.at(-1).layers, [d.layers[1].id]);
 await page.keyboard.press("Control+z");
 
 // anche le copie vanno nel livello attivo, e gli originali tengono i loro
-await page.click('[data-rail="layers"]');
-const eye = card(0).locator(".eye"); await eye.click(); // si vedono tutti e due i livelli, si disegna nel secondo
+const eye = eyeOf(0); await eye.click(); // si vedono tutti e due i livelli, si disegna nel secondo
 await page.keyboard.press("Control+a"); await page.keyboard.press("Control+d");
 const copied = await draft();
 assert.equal(copied.links.length, 2 * total);
@@ -98,16 +122,15 @@ assert.deepEqual(copied.links.slice(0, total).map((l) => l.layers), d.links.slic
 await page.keyboard.press("Control+z"); await eye.click();
 
 // l'ultimo livello visibile non si spegne; in Simula il menu resta
-await card(1).locator(".eye").click();
+await eyeOf(1).click();
 assert.match(await toast(), /Almeno un livello/);
-await card(1).getByRole("button", { name: "Elimina" }).click();
+await card(1).getByRole("button", { name: /^Elimina/ }).click();
 d = await draft();
 assert.equal(d.layers.length, 1); assert.equal(d.links.length, total, "gli elementi restano");
 await page.keyboard.press("Control+z");
 
 await page.selectOption("#examples", "biella");
 await page.mouse.click(...await mid((await draft()).links[1]));
-await page.keyboard.press("l");
 await page.getByRole("button", { name: "Nuovo livello" }).click();
 await page.locator("#properties").getByRole("button", { name: "Sposta in un livello nuovo" }).click();
 assert.equal((await draft()).layers.length, 3);

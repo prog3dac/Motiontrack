@@ -3,6 +3,13 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.19.0 · 2026-12-27
+
+- **Finestra Livelli** (L) al posto della sezione nella palette: resta sul foglio mentre lavori, si sposta trascinandone il titolo e si apre anche in Simula.
+- **Un colore per ogni livello**, sugli elementi del foglio e nell'SVG. Un elemento in più livelli visibili ne alterna i colori; con un livello solo il disegno resta com'era.
+- Il numero di elementi di un livello li seleziona tutti.
+- **Scheletro in primo piano**: dalla sezione Scheletro o dal menu Mostra passa sopra gli elementi, sotto le traiettorie. Questa scelta e quella di nasconderlo si salvano nel progetto. Da nascosto non entra più nel DXF.
+
 ## 0.18.1 · 2026-12-27
 
 - Spostando più elementi con una camma, anche solo dai suoi punti, si sposta tutta la camma. Prima il suo riferimento nascosto restava indietro.
