@@ -11,6 +11,7 @@ Online: <https://prog3dac.github.io/Motiontrack/> (la versione su `main`, aggior
 - Ricerca del meccanismo da una traiettoria disegnata.
 - Asole nelle leve; ambiente per quotare e bloccare un elemento, con vincoli e geometrie di costruzione.
 - Tredici meccanismi pronti, quote modificabili, immagine di sfondo, esportazione SVG, DXF e CSV.
+- App installabile, anche senza rete.
 
 Manuale: [uso](docs/manuale/README.md) e [calcoli](docs/manuale/calcoli.md).
 
