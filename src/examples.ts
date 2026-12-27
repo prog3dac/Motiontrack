@@ -214,6 +214,13 @@ function camRocker(): MechDoc {
   return m.doc;
 }
 
+/** il movimento voluto è quello della slitta, il profilo della camma si ricava */
+function wantedCam(): MechDoc {
+  const d = camRocker(), slide = d.guides[0]!.point;
+  d.name = "Camma ricavata dal movimento della slitta";
+  addMotion(d, { type: "slide", point: slide }).law = [[0.25, 12], [0.15, 12], [0.2, 20], [0.1, 20], [0.3, 0]].map(([time, to]) => ({ time: time!, to: to!, profile: "poly5" }));
+  return d;
+}
 /** leva mossa nei due versi: la massa in fondo al braccio cambia il lato che lavora */
 function camOnRocker(name: string, cam: Partial<MCam>, roller: number): MechDoc {
   const m = new Mech(name);
@@ -263,4 +270,5 @@ export const EXAMPLES: Example[] = [
   { id: "attuatore", name: "Leva con attuatore lineare", note: "Un carrello su guida muove la leva", build: actuatorLever },
   { id: "voluto-leva", name: "Sollevatore a posizioni", note: "Si impone la leva, si ricava l'attuatore", build: wantedLift },
   { id: "voluto-corsoio", name: "Corsoio a posizioni", note: "Si impone il corsoio, si ricava il motore", build: wantedSlider },
+  { id: "voluto-camma", name: "Camma dal movimento voluto", note: "Si impone la slitta, si ricava il profilo", build: wantedCam },
 ];

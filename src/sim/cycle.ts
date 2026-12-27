@@ -2,8 +2,9 @@
  * Calcolo del ciclo completo: posizioni, velocità e accelerazioni a passo costante di manovella.
  * Se il meccanismo arriva a fine corsa il motore inverte, e il ciclo va avanti e indietro.
  */
-import { cylinderOf, linkOf, type MechDoc, type MotionStep, motionOf, type MPoint, pointOf } from "../model/doc";
+import { activeMotions, cylinderOf, linkOf, type MCam, type MechDoc, type MotionStep, motionOf, type MPoint, pointOf } from "../model/doc";
 import { camDir, camPath } from "./cam";
+import { derivedCurve } from "./camlaw";
 import { isSteady, lawTime, mainMotor, programTime } from "./drive";
 import { basePair, buildSystem, localOf, type Override, solveMotion, solvePosition, type System, tangent } from "./system";
 
@@ -115,7 +116,7 @@ export function computeCycle(doc: MechDoc, degStep = 1): Cycle | null {
   // un azionamento ricavato segue i tempi del suo movimento, non quelli della sua legge
   const own = <T extends { id: string }>(list: T[]) => list.filter((x) => !motionOf(doc, x.id));
   const motors = own(doc.motors), cylinders = own(doc.cylinders), timed = motors.filter((m) => m.swing && !m.law).map((m) => m.swing!.program).concat(cylinders.filter((c) => !c.axis).map((c) => c.program));
-  const laws: MotionStep[][] = [...motors.flatMap((m) => (m.law ? [m.law] : [])), ...cylinders.flatMap((c) => (c.axis ? [c.axis.law] : [])), ...own(doc.slides).map((s) => s.axis.law), ...doc.motions.filter((m) => m.driver).map((m) => m.law)];
+  const laws: MotionStep[][] = [...motors.flatMap((m) => (m.law ? [m.law] : [])), ...cylinders.flatMap((c) => (c.axis ? [c.axis.law] : [])), ...own(doc.slides).map((s) => s.axis.law), ...activeMotions(doc).map((m) => m.law)];
   /** durata di ogni ciclo a programma e del suo movimento più rapido */
   const programs = [...timed.map((p) => ({ time: programTime(p), move: Math.min(p.out, p.back) })),
     ...laws.map((l) => ({ time: lawTime(l), move: Math.min(...l.filter((s, i) => s.to !== (i ? l[i - 1]!.to : 0)).map((s) => s.time)) }))];
@@ -241,8 +242,9 @@ export function withMeasure(doc: MechDoc, change: Override): Float64Array | null
   }));
 }
 
+const curveOf = (doc: MechDoc, c: MCam) => { const k = derivedCurve(doc, c.id); return typeof k === "string" ? undefined : k; };
 /** senza azionamenti, ma con le camme che conservano il verso dato dal loro motore */
-const undriven = (doc: MechDoc): MechDoc => ({ ...doc, motors: [], cylinders: [], slides: [], motions: [], cams: doc.cams.map((c) => ({ ...c, cw: camDir(doc, c) < 0 })) });
+const undriven = (doc: MechDoc): MechDoc => ({ ...doc, motors: [], cylinders: [], slides: [], motions: [], cams: doc.cams.map((c) => ({ ...c, cw: camDir(doc, c) < 0, ...(motionOf(doc, c.id) ? { curve: curveOf(doc, c) } : {}) })) });
 
 /** porta la camma `cam` al raggio base `base` spostando il cedente, con motori e altre camme fermi */
 export function withBase(doc: MechDoc, cam: string, base: number): Float64Array | null {

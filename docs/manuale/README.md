@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione 0.10.0.
+Aggiornato alla versione 0.11.0.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -256,7 +256,7 @@ Di solito l'azionamento muove quello che sta a valle. Qui si fa il contrario: si
 
 1. Scegli un corsoio su guida fissa, o un'asta con una sola cerniera a telaio, e premi **Imponi movimento**.
 2. Scrivi i tratti: tempo, posizione, legge. In millimetri per un corsoio, in gradi per una leva. Con **⌖** la posizione si prende con un clic sul foglio.
-3. In **Azionamento da ricavare** scegli motore, cilindro o attuatore. Sul foglio le posizioni volute sono segnate in arancione.
+3. In **Azionamento da ricavare** scegli motore, cilindro, attuatore o camma. Se c'è una camma a disco viene proposta per prima. Sul foglio le posizioni volute sono segnate in arancione.
 
 Sotto la tabella compaiono corsa, velocità e accelerazione massime dell'azionamento. La curva completa è nel CSV: posizione, velocità e accelerazione istante per istante.
 Ogni azionamento segue un solo movimento; dal suo pannello, **Comandato da** passa dalla legge propria al movimento voluto. Un movimento senza azionamento è sospeso: resta scritto, ma non comanda niente.
@@ -264,6 +264,7 @@ Ogni azionamento segue un solo movimento; dal suo pannello, **Comandato da** pas
 | Azionamento | Che cosa si ottiene |
 |---|---|
 | Motore, attuatore lineare | La curva esatta. Serve un asse controllato: un motore a giri costanti non può seguirla |
+| Camma a disco | Il profilo esatto. Il motore gira a velocità costante |
 | Cilindro pneumatico | Solo corsa e tempi, con lo scarto massimo dal movimento voluto. Se le posizioni sono più di due serve un attuatore |
 
 **Fissa** trasforma il risultato in una legge propria e toglie il movimento voluto. Tiene le posizioni a fine tratto e i tempi; lo scarto indicato dice quanto cambia nel mezzo.
@@ -273,9 +274,18 @@ Un movimento non sempre ha un azionamento che lo produce:
 - **posizione fuori portata**: il meccanismo si ferma e l'avviso dice dove. Riduci la corsa o cambia le misure;
 - **punto morto dell'azionamento**: si muove bene se guidato dall'uscita, ma l'azionamento da solo non decide da che parte prosegue. Riduci la corsa o ricavane un altro;
 - **punto morto dell'uscita**: vicino a un fine corsa del meccanismo velocità e accelerazione richieste crescono senza limite. Fermati poco prima;
-- **camma in sosta**: mentre il cedente è fermo, dal suo movimento non si risale all'albero.
+- **camma in sosta**: mentre il cedente è fermo, dal suo movimento non si risale all'albero. Se c'è una camma ricava quella, non il motore che la muove.
 
-Il profilo di una camma non si ricava ancora da un movimento voluto.
+### Ricavare una camma
+
+Disegna la camma, il suo cedente e quello che muove, poi imponi il movimento a un corsoio o a una leva a valle, anche dopo altre aste. Può essere anche il cedente stesso.
+
+- I tratti si scrivono in gradi di camma: insieme fanno 360°, e la durata la dà il motore. Allungando un tratto si accorcia il successivo.
+- Serve un motore a **rotazione continua** sull'albero, e tutto il meccanismo deve ripetersi a ogni giro. Le camme lineari non si ricavano.
+- Nel pannello della camma compaiono la legge di alzata che serve, l'angolo di pressione e il raggio di curvatura. Un profilo esatto può essere cattivo da costruire: guarda gli avvisi.
+- **Proponi il raggio base** cerca il più piccolo senza avvisi e sposta il cedente. Non conosce il diametro dell'albero né la durata del rullo: se servono, scrivi un raggio più grande.
+- **Fissa** trasforma il risultato in una legge a tratti da ritoccare a mano. Se tra camma e uscita ci sono altre aste il movimento si scosta un po', e il pannello dice quanto.
+- Con più camme sullo stesso albero, ognuna può avere il suo movimento voluto.
 
 ## Carichi e forze
 

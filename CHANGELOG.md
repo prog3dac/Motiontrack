@@ -1,5 +1,13 @@
 # Novità
 
+## 0.11.0 (27 dicembre 2026)
+
+- **Camma dal movimento voluto**: si impone il movimento di un corsoio o di una leva a valle e il profilo si ricava, anche attraverso altre aste. Vale per tutte le camme a disco mosse da un motore a rotazione continua.
+- I tratti si scrivono in gradi di camma, su 360°. Il profilo si aggiorna quando cambiano movimento o misure, e si rimette in moto per controllare che l'uscita sia quella chiesta.
+- «Proponi il raggio base» cerca il più piccolo che rispetta angolo di pressione e sottotaglio, per ogni camma a disco.
+- «Fissa» trasforma la camma ricavata in una legge a tratti modificabile, con lo scarto.
+- Un meccanismo pronto: camma dal movimento voluto.
+
 ## 0.10.0 (27 dicembre 2026)
 
 - **Movimento voluto**: si scrive il movimento di un corsoio o di una leva, a tratti di tempo e posizione, e si ricava il motore, il cilindro o l'attuatore che lo produce. Le posizioni si possono prendere dal foglio.
