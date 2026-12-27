@@ -1,7 +1,8 @@
 /** Gradi di libertà e controllo del meccanismo. */
-import { corePoints, type MechDoc, dist, driverIds, driverName, guideOf, linkOf, type MotionStep, motionOf, pointOf, slotOf, targetName, usedPoints } from "../model/doc";
+import { activeMotions, corePoints, type MechDoc, dist, driverIds, driverName, guideOf, linkOf, type MotionStep, motionOf, pointOf, slotOf, targetName, usedPoints } from "../model/doc";
 import { slotPath } from "../model/slots";
 import { camMotion, camReport, camTypes, followerOf, isPlate, pressLimit, ribRange } from "./cam";
+import { camLaw } from "./camlaw";
 import type { Cycle, Sample } from "./cycle";
 import { buildSystem, jacobian, rank } from "./system";
 
@@ -81,6 +82,8 @@ export function analyse(doc: MechDoc): Analysis {
   for (const c of doc.cams) {
     const roll = pointOf(doc, c.point)!.name, m = camMotion(doc, c), sum = c.law.reduce((a, s) => a + s.deg, 0), f = followerOf(doc, c);
     if (!f) { err(`Il rullo ${roll} della camma ${c.name} deve stare su una guida fissa o su un'asta con una cerniera a telaio.`, [c.point]); continue; }
+    const rule = camLaw(doc, c);
+    if (typeof rule === "string") { err(rule, [c.id]); continue; }
     if (!camTypes(c).includes(c.type)) { err(`La camma ${c.name} non può essere di questo tipo perché trasla: scegline un altro.`, [c.id]); continue; }
     if (!m) {
       err(c.linear && !isPlate(doc, c) ? `La camma lineare ${c.name} può girare: il suo corpo deve avere due punti su guide fisse parallele.`
@@ -115,7 +118,7 @@ export function analyse(doc: MechDoc): Analysis {
       err("Manca il telaio: fissa almeno una cerniera.");
     } else if (dof === 0) err("Il meccanismo è bloccato: ha 0 gradi di libertà. Togli un'asta, una cerniera a telaio o una guida.");
     else if (!drivers) err("Manca il motore: mettilo su una cerniera a telaio, oppure usa un cilindro o un attuatore lineare.");
-    else if (rAll - r < s.motorRows) err(doc.motions.length ? "Il movimento voluto non si può imporre: è già determinato dal resto del meccanismo, oppure la posizione disegnata è un punto morto." : "C'è un azionamento di troppo, oppure la posizione disegnata è un punto morto.",
+    else if (rAll - r < s.motorRows) err(activeMotions(doc).length ? "Il movimento voluto non si può imporre: è già determinato dal resto del meccanismo, oppure la posizione disegnata è un punto morto." : "C'è un azionamento di troppo, oppure la posizione disegnata è un punto morto.",
       [...doc.motions.map((w) => (w.on.type === "slide" ? w.on.point : w.on.link)), ...doc.motors.map((m) => m.pivot), ...doc.cylinders.map((c) => c.id), ...doc.slides.map((s) => s.point)]);
     else if (rAll < s.n) err(`I gradi di libertà sono ${dof} ma gli azionamenti sono ${drivers}: ${dof - drivers === 1 ? "manca un vincolo o un motore" : `mancano ${dof - drivers} vincoli o motori`}.`);
   }

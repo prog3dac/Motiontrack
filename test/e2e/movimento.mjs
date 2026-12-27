@@ -89,6 +89,28 @@ await page.waitForTimeout(300);
 assert.match(await page.locator("body").innerText(), /ATTUATORE C1[\s\S]*Accelerazione massima/i);
 await shot("voluto-leva-simula");
 
+// camma ricavata: tratti in gradi, raggio base proposto, legge fissata
+await page.getByRole("button", { name: /Disegno/ }).click();
+await page.selectOption("#examples", "voluto-camma");
+await page.getByRole("button", { name: "Posizioni e tempi…", exact: true }).click();
+assert.match(await page.locator("body").innerText(), /Un giro della camma, 360°/);
+d = await draft();
+const T = (x) => x.motions[0].law.reduce((a, s) => a + s.time, 0), before = T(d);
+await page.getByLabel(/^Gradi del tratto 1/).fill("100");
+await page.keyboard.press("Enter");
+d = await draft();
+assert.ok(Math.abs(d.motions[0].law[0].time / T(d) - 100 / 360) < 1e-6 && Math.abs(T(d) - before) < 1e-9, "il giro resta di 360°");
+await shot("voluto-camma-slitta");
+await press("Apri la camma…");
+await shot("voluto-camma");
+await press("Proponi il raggio base");
+assert.match(await page.locator("body").innerText(), /Raggio base .* mm: il più piccolo senza avvisi/);
+await shot("voluto-camma-raggio");
+await press("Fissa come legge propria");
+d = await draft();
+assert.equal(d.motions.length, 0);
+assert.equal(d.cams[0].law.length, 5);
+
 assert.deepEqual(errors, []);
 await browser.close();
 console.log("movimento: ok");

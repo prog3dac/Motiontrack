@@ -3,7 +3,7 @@ import readmeText from "../../docs/manuale/README.md?raw";
 import calcoliText from "../../docs/manuale/calcoli.md?raw";
 import { EXAMPLES } from "../examples";
 import {
-  addCam, addCamBody, addCylinder, addMotion, addSlide, AXIS_LIMITS, defaultSteps, driverIds, driverName, type MAxis, type MMotion, type MotionStep, motionOf, sameTarget, slideAt, targetName, camOf, defaultLaw, isCamBody, type CamType, type MCam, type MCamStep, addGroundGuide, addLink, addPoint, addSlot, corePoints, cylinderOf, defaultProgram, dist, emptyDoc, freePoints, guideLink, guideOf, heldPoints, isEmptySketch, linkOf, linksAt, loadOf, mergePoints, type MCylinder,
+  addCam, addCamBody, addCylinder, addMotion, addSlide, AXIS_LIMITS, defaultSteps, driverIds, driverName, type MAxis, type MMotion, type MotionStep, motionOf, sourceIds, sameTarget, slideAt, targetName, camOf, defaultLaw, isCamBody, type CamType, type MCam, type MCamStep, addGroundGuide, addLink, addPoint, addSlot, corePoints, cylinderOf, defaultProgram, dist, emptyDoc, freePoints, guideLink, guideOf, heldPoints, isEmptySketch, linkOf, linksAt, loadOf, mergePoints, type MCylinder,
   type MechDoc, mergeDoc, type MGuide, type MLink, type MPoint, mirrorSketch, type MSlot, newId, pointOf, type Profile, type Program, prune, putInSlot, reframeSketch, removeItems, setLoad, slotEnds, slotOf, slotsOf, usedPoints,
 } from "../model/doc";
 import { toDxf } from "../model/dxf";
@@ -12,10 +12,11 @@ import { addLayer, layerIds, layersOf, ownersOf, putInLayer, removeLayer, settle
 import { lineAngleAt, skeletonExtent, type Snap, snapTo } from "../model/skeleton";
 import { nearestInSlot, slotPath } from "../model/slots";
 import { type Analysis, analyse, describe, family, transmission } from "../sim/analysis";
-import { camDir, camMotion, camPlace, camReport, camSeries, camShape, camTypes, followerOf, isPlate, isPositive, lawAt, pressLimit, ribRange } from "../sim/cam";
+import { camDir, camMotion, camPlace, camReport, camSeries, camShape, camTypes, followerOf, isPlate, isPositive, pressLimit, ribRange } from "../sim/cam";
 import { type Cycle, computeCycle, linkAngle, withGround, withBase, type Sample, sampleAt, withMeasure, withPose, withRotation } from "../sim/cycle";
 import { isSteady, lawTime, mainMotor, programTime, runLaw } from "../sim/drive";
-import { checkDrives, type DriveSeries, driveSeries, type Fixed, fixDrive } from "../sim/inverse";
+import { camLaw } from "../sim/camlaw";
+import { checkDrives, type DriveSeries, driveSeries, type Fixed, fixDrive, proposeBase } from "../sim/inverse";
 import { computeForces, type Forces, hasLoads } from "../sim/forces";
 import { crankAngle, csv, cylinderLength, extremes, movingLinks, movingPoints, peak, slotUse, swingOf, travelOf } from "../sim/results";
 import { type GuideRail, rails, ranges } from "../sim/rails";
@@ -716,12 +717,12 @@ export function start() {
   }
   // --- movimenti voluti e attuatori ---------------------------------------------------------
   /** tratti di un movimento a posizioni: secondi, posizione a fine tratto, legge di moto. `choose` prende la posizione dal foglio */
-  function stepTable(law: MotionStep[], unit: "mm" | "°", get: () => MotionStep[], what: string, choose?: (i: number) => void): Node[] {
+  function stepTable(law: MotionStep[], unit: "mm" | "°", get: () => MotionStep[], what: string, choose?: (i: number) => void, cam = false): Node[] {
     const T = lawTime(law), at = (x: number) => runLaw(law, x * T * 0.999999).s, pts = Array.from({ length: 241 }, (_, i) => at(i / 240)), hi = Math.max(1e-9, ...pts), lo = Math.min(0, ...pts), y = (v: number) => (76 - ((v - lo) / (hi - lo)) * 72).toFixed(2);
     let sum = 0;
     const edges = law.slice(0, -1).map((s) => { sum += s.time; const x = ((sum / T) * 360).toFixed(2); return `<line class="edge" x1="${x}" x2="${x}" y1="0" y2="80"/>`; }).join(""), chart = el("div");
     chart.innerHTML = `<svg class="cam-chart" viewBox="0 0 360 80" preserveAspectRatio="none" role="img" aria-label="Posizione nel tempo">${edges}<line class="edge" x1="0" x2="360" y1="${y(0)}" y2="${y(0)}"/><path class="curve" d="${pts.map((v, i) => `${i ? "L" : "M"}${i * 1.5} ${y(v)}`).join("")}"/></svg>`;
-    const grid = el("div", { className: `cam-law${choose ? " steps" : ""}` }, ...["", "Tempo s", `Fino a ${unit}`, "Legge", ...(choose ? [""] : []), ""].map((t) => el("span", { textContent: t })));
+    const grid = el("div", { className: `cam-law${choose ? " steps" : ""}` }, ...["", cam ? "Gradi" : "Tempo s", `Fino a ${unit}`, "Legge", ...(choose ? [""] : []), ""].map((t) => el("span", { textContent: t })));
     const cell = (value: number, name: string, test: (v: number) => boolean, apply: (v: number) => void) => {
       const i = el("input", { type: "text", inputMode: "decimal", value: show(value) });
       i.setAttribute("aria-label", name);
@@ -734,10 +735,14 @@ export function start() {
       kind.value = s.profile; kind.disabled = still;
       kind.setAttribute("aria-label", `Legge del tratto ${i + 1}: ${what}`);
       kind.onchange = () => edit(() => { get()[i]!.profile = kind.value as Profile; });
-      const rm = button("×", () => edit(() => { get().splice(i, 1); })), aim = choose && button("⌖", () => choose(i), pick?.step === i ? "on" : "");
+      const rm = button("×", () => edit(() => { const l = get(), [x] = l.splice(i, 1) as [MotionStep]; if (cam) l[Math.max(0, i - 1)]!.time += x.time; })), aim = choose && button("⌖", () => choose(i), pick?.step === i ? "on" : "");
       rm.title = "Togli il tratto"; rm.setAttribute("aria-label", `Togli il tratto ${i + 1}: ${what}`); rm.disabled = law.length < 2;
       if (aim) { aim.title = "Prendi la posizione dal foglio"; aim.setAttribute("aria-label", `Prendi dal foglio la posizione del tratto ${i + 1}`); }
-      grid.append(el("span", { textContent: String(i + 1) }), cell(s.time, `Tempo del tratto ${i + 1}: ${what}`, (v) => v > 0 && v <= 3600, (v) => { get()[i]!.time = v; }),
+      grid.append(el("span", { textContent: String(i + 1) }), cam ? cell((s.time / T) * 360, `Gradi del tratto ${i + 1}: ${what}`, (v) => v > 0 && v < ((s.time + law[(i + 1) % law.length]!.time) / T) * 360 - 1e-6, (v) => {
+          // il giro resta di 360°: i gradi si prendono dal tratto successivo
+          const l = get(), next = l[(i + 1) % l.length]!, t = (v * T) / 360;
+          next.time += s.time - t; l[i]!.time = t;
+        }) : cell(s.time, `Tempo del tratto ${i + 1}: ${what}`, (v) => v > 0 && v <= 3600, (v) => { get()[i]!.time = v; }),
         cell(s.to, `Posizione a fine tratto ${i + 1}: ${what}`, () => true, (v) => { get()[i]!.to = v; }), kind, ...(aim ? [aim] : []), rm);
     });
     const add = button("Aggiungi tratto", () => edit(() => {
@@ -747,7 +752,7 @@ export function start() {
       l.splice(i, 0, { ...s, to: tidy((from(i) + s.to) / 2) });
     }));
     add.disabled = law.length >= 36;
-    return [chart.firstElementChild!, grid, el("div", { className: "actions" }, add), note(`Ciclo di ${show(T)} s. Le posizioni si misurano da quella disegnata, che è la partenza: l'ultima deve essere 0${unit === "°" ? " o un numero intero di giri" : ""}. Un tratto che lascia uguale la posizione è una sosta.`)];
+    return [chart.firstElementChild!, grid, el("div", { className: "actions" }, add), note(`${cam ? "Un giro della camma, 360°: allungando un tratto si accorcia il successivo. La durata la dà il motore" : `Ciclo di ${show(T)} s`}. Le posizioni si misurano da quella disegnata, che è la partenza: l'ultima deve essere 0${unit === "°" ? " o un numero intero di giri" : ""}. Un tratto che lascia uguale la posizione è una sosta.`)];
   }
   /** da che cosa dipende un azionamento: dalla sua legge o da un movimento voluto. La scelta compare quando c'è un movimento */
   function sourceField(id: string): Node[] {
@@ -774,6 +779,11 @@ export function start() {
   }
   /** pannello di un azionamento ricavato: che cosa deve fare, e la legge semplice che gli somiglia di più */
   function derivedFields(id: string): Node[] {
+    const k = camOf(doc, id);
+    if (k) {
+      const m = camMotion(doc, k), r = m && camReport(k, m);
+      return [...sourceField(id), ...(m && r ? [table([["Raggio base", `${show(m.base, 2)} mm`], ["Alzata", `${fmt(m.law.top, 2)} ${CAM_LIFT[m.type]}`], ["Angolo di pressione", `${fmt(r.press, 1)}°`]])] : [note("La camma non si può ricavare: il motivo è negli avvisi in alto.")]), button("Apri la camma…", () => { sel = new Set([id]); refresh(); }, "link")];
+    }
     const m = motionOf(doc, id)!, y = cylinderOf(doc, id), air = !!y && !y.axis, out: Node[] = sourceField(id), name = targetName(doc, m.on), unit = m.on.type === "slide" ? " mm" : "°";
     if (!cycle) return [...out, note("Il comando si ricava quando il meccanismo è calcolabile: guarda gli avvisi in alto.")];
     const d = driveSeries(doc, cycle, id), f = fixedOf(m);
@@ -790,11 +800,11 @@ export function start() {
     const m = doc.motions.find((x) => sameTarget(x.on, on)), name = targetName(doc, on);
     if (!m) return [button("Imponi movimento", () => {
       edit(() => { addMotion(doc, on); });
-      if (!doc.motions.some((x) => sameTarget(x.on, on) && x.driver)) toast("Aggiungi un motore, un cilindro o un attuatore: si ricaverà da questo movimento");
+      if (!doc.motions.some((x) => sameTarget(x.on, on) && x.driver)) toast("Aggiungi un motore, un cilindro, un attuatore o una camma: si ricaverà da questo movimento");
     }, "link")];
     const get = () => doc.motions.find((x) => x.id === m.id)!, d = m.driver;
-    return [h3("Movimento voluto"), choice("Azionamento da ricavare", d, [["", "Nessuno (sospeso)"], ...driverIds(doc).map((x): [string, string] => [x, driverName(doc, x)])], (v) => { for (const x of doc.motions) if (x.driver === v) x.driver = ""; get().driver = v; }),
-      ...stepTable(m.law, on.type === "slide" ? "mm" : "°", () => get().law, name, (i) => { pick = pick?.motion === m.id && pick.step === i ? null : { motion: m.id, step: i }; refresh(); }),
+    return [h3("Movimento voluto"), choice("Azionamento da ricavare", d, [["", "Nessuno (sospeso)"], ...sourceIds(doc).map((x): [string, string] => [x, driverName(doc, x)])], (v) => { for (const x of doc.motions) if (x.driver === v) x.driver = ""; get().driver = v; }),
+      ...stepTable(m.law, on.type === "slide" ? "mm" : "°", () => get().law, name, (i) => { pick = pick?.motion === m.id && pick.step === i ? null : { motion: m.id, step: i }; refresh(); }, !!d && !!camOf(doc, d)),
       ...(d ? [h3(driverName(doc, d)), ...derivedFields(d).slice(1)] : []),
       el("div", { className: "actions" }, button("Togli movimento voluto", () => { meant = true; edit(() => { doc.motions = doc.motions.filter((x) => x.id !== m.id); }); }))];
   }
@@ -867,9 +877,14 @@ export function start() {
     if (!was) return true;
     const want = base ?? was.base, now = camMotion(doc, c);
     if (now && Math.abs(now.base - want) < 1e-9) return true;
-    const q = withBase(doc, id, want);
-    if (!q || !place(q, "questi valori")) { if (!q) toast("Con questi valori il cedente non arriva sulla camma: misura non cambiata"); return false; }
-    if (!camMotion(doc, c)) { toast("Con questi valori la camma non si può costruire: misura non cambiata"); return false; }
+    // una legge ricavata cambia un po' con la posizione del cedente: si ripete finché il raggio è quello chiesto
+    for (let i = 0; i < (motionOf(doc, id) ? 6 : 1); i++) {
+      const q = withBase(doc, id, want);
+      if (!q || !place(q, "questi valori")) { if (!q) toast("Con questi valori il cedente non arriva sulla camma: misura non cambiata"); return false; }
+      const m = camMotion(doc, c);
+      if (!m) { toast("Con questi valori la camma non si può costruire: misura non cambiata"); return false; }
+      if (Math.abs(m.base - want) < 1e-6) break;
+    }
     return true;
   }
   /** cambia tipo lasciando il cedente dov'è */
@@ -909,12 +924,14 @@ export function start() {
     if (load) toast(`Il carico in ${end!.name} è passato al rullo ${Q.name}`);
     return true;
   }
-  function lawChart(c: MCam, now = c.phase): Node {
-    const total = c.law.reduce((a, s) => a + s.deg, 0), X = (v: number) => ((v * 360) / total).toFixed(2);
-    const top = Math.max(1e-9, ...c.law.map((s) => s.to)) * 1.08, y = (v: number) => (78 - (v / top) * 74).toFixed(2), box = el("div");
+  function lawChart(c: MCam): Node {
+    const law = camLaw(doc, c);
+    if (typeof law === "string") return note(law);
+    const total = law.steps.reduce((a, s) => a + s, 0), now = law.phase, X = (v: number) => ((v * 360) / total).toFixed(2);
+    const top = Math.max(1e-9, law.top) * 1.08, y = (v: number) => (78 - (v / top) * 74).toFixed(2), box = el("div");
     let at = 0, s = "";
-    for (const t of c.law) { at += t.deg; if (at < total * 0.9999) s += `<line class="edge" x1="${X(at)}" x2="${X(at)}" y1="0" y2="80"/>`; }
-    const curve = Array.from({ length: 361 }, (_, i) => `${i ? "L" : "M"}${i} ${y(lawAt(c.law, (Math.min(i, 359.9999) * total) / 360, !!c.linear)[0])}`).join("");
+    for (const t of law.steps) { at += t; if (at < total * 0.9999) s += `<line class="edge" x1="${X(at)}" x2="${X(at)}" y1="0" y2="80"/>`; }
+    const curve = Array.from({ length: 361 }, (_, i) => `${i ? "L" : "M"}${i} ${y(law.at((Math.min(i, 359.9999) * total) / 360)[0])}`).join("");
     box.innerHTML = `<svg class="cam-chart" viewBox="0 0 360 80" preserveAspectRatio="none" role="img" aria-label="Legge di alzata della camma">${s}<line class="edge" x1="0" x2="360" y1="78" y2="78"/><path class="curve" d="${curve}"/><line class="now" x1="${X(now)}" x2="${X(now)}" y1="0" y2="80"/></svg>`;
     return box.firstElementChild!;
   }
@@ -967,8 +984,17 @@ export function start() {
     t.querySelectorAll("td:last-child").forEach((x, i) => x.classList.toggle("warn", !!rows[i]![2]));
     return t;
   }
+  /** camma ricavata: che alzata serve, e la legge a tratti che le somiglia di più */
+  function wantedCam(c: MCam, m: NonNullable<ReturnType<typeof camMotion>>, w: MMotion): Node[] {
+    const name = targetName(doc, w.on), out: Node[] = [table([["Alzata", `${fmt(m.law.top, 2)} ${CAM_LIFT[m.type]}`], ["Un giro", `${show(60 / Math.abs(doc.motors.find((x) => x.link === c.link)!.rpm), 2)} s`]]),
+      note(`Il profilo è quello esatto per il movimento voluto di ${name}. Si aggiorna quando cambi il movimento o le misure.`), button(`Movimento di ${name}…`, () => { sel = new Set([w.on.type === "slide" ? w.on.point : w.on.link]); refresh(); }, "link")];
+    const f = cycle && fixedOf(w), u = w.on.type === "slide" ? " mm" : "°";
+    if (f && typeof f !== "string" && f.gap) out.push(note(`«Fissa» la trasforma in una legge a tratti modificabile: ${name} si scosta al massimo di ${fmt(f.gap.value, 2)}${u}.`),
+      el("div", { className: "actions" }, button("Fissa come legge propria", () => { meant = true; edit(() => { doc = structuredClone(f.doc); }); toast(`Camma ${c.name}: legge propria. Il movimento voluto di ${name} non c'è più`); })));
+    return out;
+  }
   function camPanel(c: MCam): Node[] {
-    const m = camMotion(doc, c), f = followerOf(doc, c), roll = pointOf(doc, c.point)!.name, types = camTypes(c), at = c.linear ? "mm" : "°";
+    const wanted = c.linear ? undefined : motionOf(doc, c.id), m = camMotion(doc, c), f = followerOf(doc, c), roll = pointOf(doc, c.point)!.name, types = camTypes(c), at = c.linear ? "mm" : "°";
     const out: Node[] = [h2(`Camma ${c.name}`), textField("Nome", c.name, (s) => { camOf(doc, c.id)!.name = s; }),
       choice("Tipo", c.type, (types.includes(c.type) ? types : [c.type, ...types]).map((t): [string, string] => [t, (c.linear && PLATE_NAMES[t]) || CAM_NAMES[t]]), (v) => setCamType(c.id, v as CamType))];
     if (f) out.push(choice("Cedente", f.type, [["slide", "Punteria"], ["rocker", "Leva oscillante"]], (v) => setFollower(c.id, v === "rocker")));
@@ -983,14 +1009,21 @@ export function start() {
         ...(c.type === "twin" ? [field("Raggio base 2", c.base2 ?? m.base, "mm", (n) => camEdit(c.id, (k) => { k.base2 = n; }), (n) => n > 0)] : []),
         ...(c.type === "rib" ? [field("Spessore", c.rib!, "mm", (n) => { camOf(doc, c.id)!.rib = n; }, (n) => n > 0, "Spessore della nervatura")] : []),
         field("Raggio rullo", c.roller, "mm", (n) => camEdit(c.id, (k) => { k.roller = n; }), (n) => n >= 0),
-        field("Parte da", c.phase, at, (n) => {
+        ...(c.linear ? [] : [button("Proponi il raggio base", () => {
+          const b = proposeBase(doc, c.id);
+          if (b === null) toast("Nessun raggio base rispetta l'angolo di pressione: allunga i tratti o riduci la corsa");
+          else if (Math.abs(b - m.base) < 1e-6) toast("È già il più piccolo che rispetta angolo di pressione e sottotaglio");
+          else edit(() => { if (!camEdit(c.id, () => {}, b)) return false; toast(`Raggio base ${show(b)} mm: il più piccolo senza avvisi. Il cedente si è spostato`); });
+        }, "link")]),
+        ...(wanted ? [] : [field("Parte da", c.phase, at, (n) => {
           if (c.linear) return camEdit(c.id, (k) => { k.phase = n; });
           let d = (n - c.phase) % 360; if (d > 180) d -= 360; else if (d < -180) d += 360;
           return place(withRotation(doc, c.link, c.pivot, d * m.dir), `la camma a ${show(n)}°`) && void (camOf(doc, c.id)!.phase = tidyTurn(n));
-        }, Number.isFinite, c.linear ? "Punto di partenza della camma" : "Angolo di partenza della camma"),
+        }, Number.isFinite, c.linear ? "Punto di partenza della camma" : "Angolo di partenza della camma")]),
         ...(c.linear ? [choice("Avanza verso", c.cw ? "cw" : "ccw", [["ccw", towards(m.along, !!c.cw)], ["cw", towards(m.along, !c.cw)]], (v) => { const k = camOf(doc, c.id)!; if (v === "cw") k.cw = true; else delete k.cw; })] : []),
-        h3("Legge di alzata"), lawChart(c), ...lawTable(c, CAM_LIFT[m.type]));
+        h3("Legge di alzata"), ...sourceField(c.id), lawChart(c), ...(wanted ? wantedCam(c, m, wanted) : lawTable(c, CAM_LIFT[m.type])));
     }
+    if (!m && wanted) out.push(...sourceField(c.id));
     const motor = doc.motors.find((x) => x.link === c.link);
     if (!c.linear) out.push(h3("Motore"), check("Mossa da un motore", !!motor, (v) => edit(() => { if (v) putMotor(c.pivot, c.link); else doc.motors = doc.motors.filter((x) => x.link !== c.link); })), ...(motor ? motorFields(motor) : []));
     out.push(el("div", { className: "actions" }, button("Elimina camma", () => runCommand("delete"), "danger")));

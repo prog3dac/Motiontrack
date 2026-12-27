@@ -8,6 +8,7 @@
 import { corePoints, guideOf, type MechDoc, linkOf, type MMotion, motionOf, slotOf, usedPoints } from "../model/doc";
 import { slotPath } from "../model/slots";
 import { type CamContact, camMotion } from "./cam";
+import { looseMotions } from "./camlaw";
 import { cylinderDrive, type Motion, motorDrive, runLaw } from "./drive";
 
 type Vec = Float64Array;
@@ -202,7 +203,7 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
     const o = at(c.pivot), p = at(c.point), w = at(m.mark), b = m.body ? at(m.body.point) : p, { dir, phase, along } = m;
     const ox = q0[o]!, oy = q0[o + 1]!, ux = q0[w]! - ox, uy = q0[w + 1]! - oy, U2 = ux * ux + uy * uy;
     size = Math.max(size, m.pitch);
-    kinks ||= c.law.some((s) => s.profile === "const");
+    kinks ||= m.law.kinks;
     /** quanto è avanzata la camma, e il contatto corrispondente */
     const place = (q: Vec, k: CamContact) => {
       const dx = q[w]! - q[o]!, dy = q[w + 1]! - q[o + 1]!, turn = m.linear ? (q[o]! - ox) * along.x + (q[o + 1]! - oy) * along.y : dir * Math.atan2(ux * dy - uy * dx, ux * dx + uy * dy);
@@ -309,6 +310,11 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
     });
   }
   for (const y of doc.slides) drive(y.id, "slide", () => 1, along(y.point, null, (t) => runLaw(y.axis.law, t)));
+  // una camma da ricavare non c'è ancora: al suo posto comanda direttamente il movimento
+  for (const w of looseMotions(doc)) {
+    const row = motionRow(w);
+    if (row) { drivers.push({ id: w.driver, type: w.on.type === "slide" ? "slide" : "motor", arm: () => 1, jac: row.jac, motion: w.id }); rows.push(row); }
+  }
   return { q0, col, n, rows, motorRows: drivers.length, size, index, drivers, stops, kinks };
 }
 
