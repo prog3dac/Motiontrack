@@ -1,5 +1,10 @@
 # Novità
 
+## 0.18.0 (27 dicembre 2026)
+
+- **Palette a scomparsa**, come in Pneutrack: un clic sulla sezione già aperta della barra a sinistra la nasconde, un clic su una sezione qualsiasi la riapre. La scelta resta salvata nel browser.
+- Nascondendo o riaprendo la palette il disegno resta fermo sullo schermo, con lo stesso ingrandimento.
+
 ## 0.15.0 (27 dicembre 2026)
 
 - **Traiettoria voluta**: un punto libero segue un percorso nel piano e si ricavano insieme due azionamenti, motori, cilindri o attuatori, oppure due camme sullo stesso albero.
