@@ -3,6 +3,8 @@
 Disegno e simulazione cinematica di manovellismi piani, nel browser. Impostazione e grafica vengono da
 [Pneutrack](https://github.com/prog3dac/pneutrack).
 
+Online: <https://prog3dac.github.io/Motiontrack/> (la versione su `main`, aggiornata quando i test sono verdi).
+
 - Aste, corpi rigidi, cerniere a telaio, corsoi su guide fisse o lungo un'asta, motori e cilindri con leggi di moto.
 - Traiettorie, velocità, accelerazioni, corse, punti morti e gradi di libertà.
 - Forze, coppie e reazioni; angolo di trasmissione; confronto tra varianti.
