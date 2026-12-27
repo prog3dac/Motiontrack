@@ -2,7 +2,7 @@
  * Forze nel ciclo (dinamica inversa): dati i carichi e il moto, le forze dei vincoli λ risolvono
  * Jᵀλ = M·q̈ − F. Da λ si ricavano coppia dei motori, spinta dei cilindri e reazioni nelle cerniere.
  */
-import { corePoints, driverName, loadOf, type MechDoc } from "../model/doc";
+import { corePoints, driverName, loadOf, type MechDoc, motorMates } from "../model/doc";
 import type { Cycle } from "./cycle";
 import { buildSystem, type DriverType, Factor, jacobian } from "./system";
 
@@ -16,6 +16,19 @@ export interface Forces {
   cams: { id: string; force: number[] }[];
   /** reazione della guida fissa, N */
   guides: { point: string; force: number[] }[];
+}
+
+/** sforzi degli azionamenti, con coppie e potenze sommate per i motori che muovono più alberi. La coppia di un albero al contrario cambia segno */
+export function driverTotals(doc: MechDoc, F: Forces): (Forces["drivers"][number] & { shafts: string[] })[] {
+  const seen = new Set<string>();
+  return F.drivers.flatMap((d) => {
+    if (seen.has(d.id)) return [];
+    const mates = motorMates(doc, d.id), all = [d.id, ...mates.map((m) => m.id)];
+    all.forEach((id) => seen.add(id));
+    if (!mates.length) return [{ ...d, shafts: all }];
+    const parts = all.map((id) => ({ x: F.drivers.find((o) => o.id === id)!, k: doc.motors.find((m) => m.id === id)!.rev ? -1 : 1 })), sum = (f: (p: (typeof parts)[number], i: number) => number) => d.effort.map((_, i) => parts.reduce((t, p) => t + f(p, i), 0));
+    return [{ ...d, name: `Motore ${doc.motors.find((m) => m.id === d.id)!.name}`, effort: sum((p, i) => p.k * p.x.effort[i]!), power: sum((p, i) => p.x.power[i]!), shafts: all }];
+  });
 }
 
 export const hasLoads = (doc: MechDoc) => doc.loads.length > 0 || doc.links.some((l) => !!l.mass);

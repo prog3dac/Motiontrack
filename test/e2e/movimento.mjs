@@ -41,7 +41,7 @@ await page.keyboard.press("Control+z");
 // legge propria e ritorno
 await pickOption("Azionamento da ricavare", "Nessuno (sospeso)");
 assert.equal((await draft()).motions[0].driver, "");
-await pickOption("Azionamento da ricavare", "Motore in A");
+await pickOption("Azionamento da ricavare", "Motore M1 in A");
 await press("Fissa come legge propria");
 d = await draft();
 assert.equal(d.motions.length, 0, "il movimento è diventato la legge del motore");
@@ -131,7 +131,7 @@ await shot("traiettoria-curva");
 await pickOption("Percorso", "Tratti dritti");
 await pickOption("Secondo azionamento", "Da scegliere");
 assert.equal((await draft()).motions[0].second, undefined);
-await pickOption("Secondo azionamento", "Motore in B");
+await pickOption("Secondo azionamento", "Motore M2 in B");
 await press("Fissa come leggi proprie");
 d = await draft();
 assert.ok(d.motions.length === 0 && d.motors.every((m) => m.law), "due leggi proprie");
