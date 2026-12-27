@@ -1,5 +1,11 @@
 # Novità
 
+## 0.4.0 (27 dicembre 2026)
+
+- App installabile da Chrome, Edge e Safari: si apre in una finestra sua e funziona anche senza rete.
+- I file .motiontrack si aprono con doppio clic nell'app installata, dove il browser lo consente.
+- Icona propria e avviso quando è pronta una versione nuova.
+
 ## 0.3.0 (27 dicembre 2026)
 
 - Asole nelle leve, diritte o ad arco, con il perno che scorre e si ferma agli estremi.

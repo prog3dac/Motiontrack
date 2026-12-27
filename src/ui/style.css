@@ -169,3 +169,12 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
 .e-mark.sel { fill: var(--sel); }
 @media (max-width: 1100px) { #element { grid-template-columns: 190px minmax(0, 1fr) 270px; } }
 @media (max-width: 860px) { #element { grid-template: "bar bar" auto "tools stage" minmax(0, 1fr) "side side" 240px / 170px minmax(0, 1fr); } .el-side { border-left: 0; border-top: 1px solid var(--border); } }
+
+/* app installabile: istruzioni e avviso di versione nuova */
+.install-steps { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.5; }
+.install-steps li { margin-bottom: 6px; }
+.update-bar {
+  position: fixed; right: 16px; bottom: 68px; z-index: 35; display: flex; align-items: center; gap: 10px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .16); padding: 8px 8px 8px 14px; font-size: 13px;
+}

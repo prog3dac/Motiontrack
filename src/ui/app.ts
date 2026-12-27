@@ -19,6 +19,7 @@ import { resample, type Solution, solutionCurve, synthesize } from "../sim/synth
 import { basePair, localOf } from "../sim/system";
 import { barHtml, canRun, type Command, commandForKey, ICON } from "./commands";
 import { elementOpen, openElement } from "./element";
+import { initPwa } from "./pwa";
 import { Graph, QUANTITIES, type Quantity, type Series, valuesOf } from "./graph";
 import { imageData, loadImage, pack, unpack } from "./images";
 import { MANUAL_PARTS, renderManual } from "./manual";
@@ -1385,11 +1386,14 @@ export function start() {
   });
   document.addEventListener("keyup", (e) => { if (e.key === " ") space = false; });
 
+  async function openFile(f: File) {
+    if (elementOpen()) { toast("Prima chiudi l'ambiente Quota elemento, poi riapri il file"); return; }
+    try { open(parseDoc(await f.text()), null, true); closeDialogs(); } catch (err) { toast(`File non aperto: ${(err as Error).message}`); }
+  }
   $<HTMLInputElement>("#file-input").onchange = async (e) => {
     const input = e.target as HTMLInputElement, f = input.files?.[0];
     input.value = "";
-    if (!f) return;
-    try { open(parseDoc(await f.text()), null, true); } catch (err) { toast(`File non aperto: ${(err as Error).message}`); }
+    if (f) await openFile(f);
   };
   $<HTMLInputElement>("#image-input").onchange = async (e) => {
     const input = e.target as HTMLInputElement, f = input.files?.[0];
@@ -1428,5 +1432,6 @@ export function start() {
   let lastW = canvas.clientWidth;
   new ResizeObserver(() => { if (sim) drawGraph(); if (Math.abs(canvas.clientWidth - lastW) > 1) { lastW = canvas.clientWidth; fit(); } else render(); }).observe(stage);
   requestAnimationFrame((t) => { last = t; frame(t); });
+  initPwa({ toast, openFile, busy: () => (elementOpen() ? "Prima chiudi l'ambiente Quota elemento: le modifiche non applicate andrebbero perse" : null) });
   document.body.dataset.ready = "1";
 }

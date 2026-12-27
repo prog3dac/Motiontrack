@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- biella-manovella: disco con perno, biella e corsoio; stesso blu di Pneutrack -->
+  <rect id="fondo" width="512" height="512" rx="112" fill="#2563eb"/>
+  <g id="segno">
+    <circle cx="182" cy="270" r="106" fill="none" stroke="#fff" stroke-width="34"/>
+    <circle cx="182" cy="270" r="22" fill="#fff"/>
+    <path d="M250 189 L398 270" stroke="#fff" stroke-width="36" stroke-linecap="round"/>
+    <circle cx="250" cy="189" r="40" fill="#fff"/>
+    <circle cx="250" cy="189" r="16" fill="#2563eb"/>
+    <rect x="344" y="222" width="110" height="96" rx="20" fill="#fff"/>
+    <circle cx="399" cy="270" r="16" fill="#2563eb"/>
+  </g>
+</svg>

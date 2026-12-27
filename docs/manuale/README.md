@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione 0.3.0.
+Aggiornato alla versione 0.4.0.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -144,3 +144,11 @@ Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori man
 - **Esporta disegno SVG** è in scala: un millimetro del meccanismo è un millimetro sul foglio.
 - **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, cerniere, guide, traiettorie, quote e nomi. Contiene gli assi delle aste, non i contorni; le asole hanno il contorno vero.
 - **Esporta dati CSV** contiene tutto il ciclo, forze comprese se ci sono carichi, con punto e virgola e virgola decimale, da aprire con Excel.
+
+## Installare l'app
+
+- **File → Installa l'app…** mette Motiontrack tra le app del computer o del tablet. Se il browser non apre la richiesta, compaiono le istruzioni.
+- Dopo la prima apertura funziona anche senza rete, pure nella scheda del browser.
+- Con Chrome ed Edge su computer, l'app installata apre i file `.motiontrack` con doppio clic. Il file prende il posto del foglio aperto; Ctrl+Z lo riporta.
+- Quando esce una versione nuova compare un avviso in basso a destra: **Aggiorna** ricarica la pagina e ritrova il lavoro aperto.
+- I progetti restano quelli salvati nel browser da cui si installa.
