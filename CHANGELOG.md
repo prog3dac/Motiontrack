@@ -1,6 +1,6 @@
 # Novità
 
-## 0.13.0 (27 dicembre 2026)
+## 0.14.0 (27 dicembre 2026)
 
 - **Frecce della tastiera** in Disegno: spostano gli elementi selezionati di 1 mm, con Maiusc di 10 mm, con Alt di 0,1 mm. Quote, vincoli e cerniere con il vincolo Fisso valgono come nel trascinamento.
 - Più passi di seguito si annullano con un solo Ctrl+Z.
