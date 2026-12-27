@@ -5,6 +5,7 @@ import { nearestInSlot, slotPath } from "../model/slots";
 import { type Anchor, arc as arcFigure, circle, circumcenter, freeId as free, line, type Made, mark, polygon, rectangle } from "../sim/figures";
 import { addConstraint, dimAnchor, entity, freedom, isDim, newDimension, removeFromShape, setValue, type Shape, missing, shapeOf, skeletonShape, solveShape, type XY } from "../sim/sketch";
 import { ICON } from "./commands";
+import { closeMenu, isRight, listing, type MenuItem, openMenu } from "./menu";
 import { bounds, drawMechanism, fmt } from "./render";
 
 type Tool = "select" | "hole" | "slot" | "point" | "line" | "poly" | "axis" | "circle" | "arc" | "rect" | "polygon" | "dim" | "angle";
@@ -387,15 +388,16 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     input.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") input.blur(); };
     return el("label", { className: "field" }, el("span", { textContent: label }), unit ? el("span", { className: "unit" }, input, el("span", { textContent: unit })) : input);
   }
+  function setAux(on: boolean) {
+    const set = <T extends { id: string; aux?: boolean }>(l: T[]) => l.map((x) => { if (!sel.has(x.id)) return x; const { aux: _, ...y } = x; return (on ? { ...y, aux: true } : y) as T; });
+    commit({ ...S, sketch: { ...S.sketch, lines: set(S.sketch.lines), circles: set(S.sketch.circles), arcs: set(S.sketch.arcs) } });
+  }
   /** asse o geometria piena, per le geometrie scelte */
   function auxBox(): Node[] {
     const all = [...S.sketch.lines, ...S.sketch.circles, ...S.sketch.arcs].filter((x) => sel.has(x.id));
     if (!world || !all.length) return [];
     const c = el("input", { type: "checkbox", checked: all.every((x) => x.aux) });
-    c.onchange = () => {
-      const set = <T extends { id: string; aux?: boolean }>(l: T[]) => l.map((x) => { if (!sel.has(x.id)) return x; const { aux: _, ...y } = x; return (c.checked ? { ...y, aux: true } : y) as T; });
-      commit({ ...S, sketch: { ...S.sketch, lines: set(S.sketch.lines), circles: set(S.sketch.circles), arcs: set(S.sketch.arcs) } });
-    };
+    c.onchange = () => setAux(c.checked);
     return [el("label", { className: "check" }, c, "Asse o costruzione (tratto e punto)")];
   }
   function picked(): Node[] {
@@ -484,19 +486,21 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     if (err) { toast(err); return; }
     close();
   }
-  function close() { open = false; root.hidden = true; root.replaceChildren(); document.removeEventListener("keydown", keys); seen.disconnect(); }
+  function close() { closeMenu(); open = false; root.hidden = true; root.replaceChildren(); document.removeEventListener("keydown", keys); seen.disconnect(); }
 
   // --- puntatore -----------------------------------------------------------------------------
   let drag: { kind: "pan"; x: number; y: number; moved: boolean } | { kind: "move"; id: string; before: string; start: XY; moved: boolean } | { kind: "label"; id: string; before: string; start: XY; off: [number, number]; moved: boolean } | null = null, downAt: XY = { x: 0, y: 0 }, last: { id: string | null; t: number } = { id: null, t: 0 };
   // il clic che crea una quota apre la sua casella: non deve toglierle subito il fuoco
   svg.addEventListener("mousedown", (e) => e.preventDefault());
+  let right = false, held = false;
   svg.addEventListener("pointerdown", (e) => {
+    right = isRight(e); held = !right && e.button === 0;
     if (editing) { (document.activeElement as HTMLElement | null)?.blur(); }
     svg.setPointerCapture(e.pointerId);
     downAt = { x: e.clientX, y: e.clientY };
     const w = toWorld(e);
     if (e.button === 1) { e.preventDefault(); drag = { kind: "pan", x: e.clientX, y: e.clientY, moved: false }; return; }
-    if (e.button !== 0) return;
+    if (right || e.button !== 0) return;
     if (tool === "select") {
       const point = nearPoint(w), label = point ? null : labelAt(e), id = label ?? pick(w), twice = !!label && last.id === label && e.timeStamp - last.t < 400;
       last = { id: label, t: e.timeStamp };
@@ -570,6 +574,8 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     draw();
   });
   const up = (e: PointerEvent) => {
+    held = false;
+    if (right) return;
     const d = drag;
     drag = null;
     if (first && e.type === "pointerup" && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 6) { second(anchor(toWorld(e), e), e.altKey); return; }
@@ -578,6 +584,39 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
   };
   svg.addEventListener("pointerup", up);
   svg.addEventListener("pointercancel", up);
+  /** voce Elimina: dice prima quali altre geometrie, quote e vincoli vanno via */
+  function removeItem(): MenuItem {
+    const next = removeFromShape(S, sel), frame = S.points.slice(0, 2), one = sel.size === 1 ? [...sel][0]! : "", con = S.sketch.cons.find((c) => c.id === one);
+    const all = (s: Shape) => [...s.points, ...s.slots, ...s.sketch.nodes, ...s.sketch.lines, ...s.sketch.circles, ...s.sketch.arcs], left = new Set([...all(next), ...next.sketch.cons].map((x) => x.id));
+    // gli estremi di linee e asole vanno via con loro: non serve nominarli
+    const ends = new Set([...S.sketch.nodes.filter((x) => !x.mark).map((x) => x.id), ...S.slots.flatMap((k) => [k.a, k.b])]), shapes = all(S).filter((x) => !left.has(x.id) && !sel.has(x.id) && !ends.has(x.id)).map((x) => nameOf(x.id));
+    const n = S.sketch.cons.filter((c) => !left.has(c.id) && !sel.has(c.id) && c.type !== "coincident").length, extra = [...shapes, ...(n ? [n === 1 ? "1 quota o vincolo" : `${n} quote o vincoli`] : [])];
+    const what = !one ? "la selezione" : con ? (isDim(con) ? "la quota" : "il vincolo") : S.points.some((p) => p.id === one) ? `punto ${nameOf(one)}` : nameOf(one);
+    return { label: `Elimina ${what}${extra.length ? ` (toglie ${listing(extra)})` : ""}`, icon: ICON.delete, key: "Canc", danger: true, run: () => remove(),
+      off: frame.some((p) => sel.has(p.id)) ? `${frame[0]!.name} e ${frame[1]!.name} danno il riferimento dell'elemento: si eliminano dal foglio` : (one === "X" || one === "Y") && "Gli assi del foglio non si eliminano" };
+  }
+  svg.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const touch = (e as PointerEvent).pointerType === "touch";
+    if (touch ? tool !== "select" || !!drag?.moved : held || drag) return;
+    drag = null;
+    // come Esc: interrompe la figura o la quota che si stava disegnando
+    if (picks.length || first) { picks = []; first = null; second0 = null; cursor = null; refresh(); return; }
+    if (tool !== "select") setTool("select");
+    const w = toWorld(e), point = nearPoint(w), id = (point ? null : labelAt(e)) ?? pick(w);
+    if (!id) sel.clear(); else if (!sel.has(id)) sel = new Set([id]);
+    refresh();
+    const undos: MenuItem[] = [{ label: "Annulla l'ultima modifica", icon: ICON.undo, key: "Ctrl+Z", off: !undo.length && "Niente da annullare", run: () => step(undo, redo) }, { label: "Ripeti", icon: ICON.redo, key: "Ctrl+Y", off: !redo.length && "Niente da ripetere", run: () => step(redo, undo) }];
+    if (!id) { openMenu(e.clientX, e.clientY, world ? "Scheletro" : "Editor", [undos, [{ label: "Adatta la vista", icon: ICON.fit, run: fit }], [{ label: "Fine, torna al foglio", run: finish }]]); return; }
+    const ids = [...sel], con = ids.length === 1 ? S.sketch.cons.find((c) => c.id === ids[0]) : undefined, geo = ids.every((x) => !S.sketch.cons.some((c) => c.id === x)), [a, b] = ids as [string, string | undefined];
+    const arc = ids.length === 1 && S.slots.some((k) => k.id === a && k.c), aux = [...S.sketch.lines, ...S.sketch.circles, ...S.sketch.arcs].filter((x) => sel.has(x.id));
+    openMenu(e.clientX, e.clientY, ids.length > 1 ? `${ids.length} elementi scelti` : con ? conName(con) : S.points.some((p) => p.id === a) ? `Punto ${nameOf(a)}` : nameOf(a).replace(/^./, (c) => c.toUpperCase()), [
+      [con && isDim(con) && { label: "Cambia valore", run: () => openInput(con.id) }, geo && ids.length < 3 && (arc || !!newDimension(S, a, b)) && { label: ids.length > 1 ? "Quota tra i due" : "Quota", run: () => dimension(a, b, null) }],
+      geo ? rules0.filter((x) => rulesFor(x.type).length).map((x) => ({ label: x.name, run: () => applyRule(x.type) })) : [],
+      [world && aux.length > 0 && { label: "Asse o costruzione", checked: aux.every((x) => x.aux), run: () => setAux(!aux.every((x) => x.aux)) }],
+      [removeItem()],
+    ]);
+  });
   svg.addEventListener("wheel", (e) => { e.preventDefault(); const r = svg.getBoundingClientRect(); zoom(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
   const [out, into, all] = root.querySelectorAll<HTMLButtonElement>(".el-zoom button");
   out!.onclick = () => zoom(0.8); into!.onclick = () => zoom(1.25); all!.onclick = fit;

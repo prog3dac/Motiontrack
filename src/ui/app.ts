@@ -25,12 +25,13 @@ import { applyShape } from "../sim/apply";
 import { follow, freedom, holds, isDefined, isSet, missing, resize, type Shape, shapeOf } from "../sim/sketch";
 import { resample, type Solution, solutionCurve, synthesize } from "../sim/synthesis";
 import { basePair, localOf } from "../sim/system";
-import { barHtml, canRun, type Command, commandForKey, ICON } from "./commands";
+import { barHtml, canRun, type Command, commandForKey, ICON, keyLabel } from "./commands";
 import { elementOpen, openElement, openSkeleton } from "./element";
 import { initPwa } from "./pwa";
 import { Graph, QUANTITIES, type Quantity, type Series, valuesOf } from "./graph";
 import { imageData, loadImage, pack, unpack } from "./images";
 import { MANUAL_PARTS, renderManual } from "./manual";
+import { closeMenu, isRight, listing, type MenuGroups, type MenuItem, openMenu } from "./menu";
 import { bounds, camExtent, drawMechanism, followerShape, drawSkeleton, fmt, hull, type Pt, thumbnail } from "./render";
 import { deleteProject, download, listProjects, loadDraft, loadProject, newProjectId, persistent, readFile, saveDraft, saveProject } from "./storage";
 
@@ -1557,6 +1558,16 @@ export function start() {
     doc.motors = doc.motors.filter((m) => m.link !== link);
     doc.motors.push({ id: newId(doc, "m"), pivot, link, rpm: 30 });
   }
+  function toggleMotor(pivot: string, link: string) {
+    if (doc.motors.some((m) => m.pivot === pivot && m.link === link)) doc.motors = doc.motors.filter((m) => !(m.pivot === pivot && m.link === link));
+    else putMotor(pivot, link);
+  }
+  /** su che cosa scorrerebbe il punto dov'è adesso, come valore per `setKind`: l'asola o l'asta che ha sotto, altrimenti una guida fissa */
+  function railUnder(p: MPoint): string {
+    const slot = hitSlot({ x: p.x, y: p.y }, p.id), under = hitLinks({ x: p.x, y: p.y }).find((l) => !l.points.includes(p.id));
+    if (slot) return `slot:${slot.id}`;
+    return under ? `${under.id}/${basePair(doc, under.id).join("/")}` : "guide";
+  }
   /** per gli strumenti che lavorano sulle aste, una camma vale come il corpo su cui è calettata */
   const asLink = (h: Hit): Exclude<Hit, { type: "cam" }> => (h?.type === "cam" ? { type: "link", l: linkOf(doc, h.k.link)! } : h);
   function clickTool(w: Pt, e: PointerEvent) {
@@ -1571,12 +1582,7 @@ export function start() {
       if (h?.type !== "point") { toast("Fai clic su un punto da far scorrere"); return; }
       const p = h.p;
       edit(() => {
-        const slot = hitSlot({ x: p.x, y: p.y }, p.id);
-        const under = hitLinks({ x: p.x, y: p.y }).find((l) => !l.points.includes(p.id));
-        if (guideOf(doc, p.id)) setKind(p.id, "free");
-        else if (slot) setKind(p.id, `slot:${slot.id}`);
-        else if (under) { const [a, b] = basePair(doc, under.id); setKind(p.id, `${under.id}/${a}/${b}`); }
-        else setKind(p.id, "guide");
+        setKind(p.id, guideOf(doc, p.id) ? "free" : railUnder(p));
         sel = new Set([p.id]);
       });
     } else if (tool === "motor") {
@@ -1584,11 +1590,7 @@ export function start() {
       const link = h?.type === "link" ? h.l : h?.type === "point" ? linksAt(doc, h.p.id)[0] : undefined;
       const pivot = h?.type === "point" ? (h.p.kind === "ground" ? h.p.id : undefined) : link && pivotOf(link);
       if (!link || !pivot) { toast("Il motore va su una cerniera a telaio con un'asta collegata"); return; }
-      edit(() => {
-        if (doc.motors.some((m) => m.pivot === pivot && m.link === link.id)) doc.motors = doc.motors.filter((m) => !(m.pivot === pivot && m.link === link.id));
-        else putMotor(pivot, link.id);
-        sel = new Set([link.id]);
-      });
+      edit(() => { toggleMotor(pivot, link.id); sel = new Set([link.id]); });
     } else if (tool === "trace") {
       if (!h || h.type === "cylinder" || h.type === "slot") { toast("Fai clic su un'asta o su un punto"); return; }
       edit(() => {
@@ -1722,7 +1724,10 @@ export function start() {
     const own = doc.cams.find((x) => x.point === id), rail = own && guideOf(doc, id)?.on;
     if (rail?.type === "ground") return [id, ...linksAt(doc, id).filter((l) => l.points.every((p) => { const o = guideOf(doc, p)?.on; return o?.type === "ground" && o.angle === rail.angle; })).flatMap((l) => l.points)]; const c = cylinderOf(doc, id), k = slotOf(doc, id); if (k) return [k.a, k.b]; return c ? [c.a, c.b] : linkOf(doc, id)?.points ?? [id]; }));
 
+  /** ultima pressione: col tasto destro non si disegna e non si trascina; `held` finché è premuto il sinistro */
+  let right = false, held = false;
   canvas.addEventListener("pointerdown", (e) => {
+    right = isRight(e); held = !right && e.button === 0;
     (document.activeElement as HTMLElement | null)?.blur?.();
     $("#issues-panel").hidden = true;
     for (const d of document.querySelectorAll<HTMLDetailsElement>("details.menu[open]")) d.open = false;
@@ -1738,7 +1743,7 @@ export function start() {
     }
     const w = toWorld(e);
     if (e.button === 1 || space) { e.preventDefault(); drag = { kind: "pan", x: e.clientX, y: e.clientY }; canvas.classList.add("panning"); return; }
-    if (e.button !== 0) return;
+    if (right || e.button !== 0) return;
     if (sim) {
       const p = hitPoint(w);
       if (p && p.kind !== "ground") { playing = false; drag = { kind: "scrub", id: p.id }; refresh(); } else drag = { kind: "pan", x: e.clientX, y: e.clientY };
@@ -1763,8 +1768,7 @@ export function start() {
     }
     if (tool === "link" || tool === "cylinder" || tool === "actuator" || tool === "cam") {
       if (pending) return; // secondo clic: si conclude al rilascio
-      const h = asLink(tool === "cam" && hit(w)?.type !== "point" ? null : hit(w)), from = h?.type === "point" ? { x: h.p.x, y: h.p.y } : h ? w : snapPt(w, e);
-      pending = { from, id: h?.type === "point" ? h.p.id : null, link: h?.type === "link" ? h.l.id : null, ...(h?.type === "slot" ? { slot: h.s.id } : {}), to: from, downAt: { x: e.clientX, y: e.clientY } };
+      begin(tool === "cam" && hit(w)?.type !== "point" ? null : hit(w), w, e);
       render();
       return;
     }
@@ -1792,6 +1796,11 @@ export function start() {
     drag = { kind: "move", ...(part ? { only: id } : {}), ids, grab: ids.includes(id) ? id : ids[0]!, start: w, before: JSON.stringify(doc), was: structuredClone(doc), orig: new Map(ids.map((i) => { const p = pointOf(doc, i)!; return [i, { x: p.x, y: p.y }]; })), moved: false };
     refresh();
   });
+  /** primo estremo di un'asta, di un cilindro o di una camma */
+  function begin(on: Hit, w: Pt, e: MouseEvent) {
+    const h = asLink(on), from = h?.type === "point" ? { x: h.p.x, y: h.p.y } : h ? w : snapPt(w, e);
+    pending = { from, id: h?.type === "point" ? h.p.id : null, link: h?.type === "link" ? h.l.id : null, ...(h?.type === "slot" ? { slot: h.s.id } : {}), to: from, downAt: { x: e.clientX, y: e.clientY } };
+  }
   /** ultimo spostamento con le frecce: finché si continua, Annulla lo toglie in un colpo solo */
   let run: { undo: string; sel: string; t: number } | null = null;
   function nudgeSelection(dx: number, dy: number) {
@@ -1864,6 +1873,8 @@ export function start() {
   });
   function endPointer(e: PointerEvent) {
     touches.delete(e.pointerId);
+    held = false;
+    if (right) return;
     if (pinch) { if (touches.size < 2) pinch = null; return; }
     canvas.classList.remove("panning");
     if (pending && e.type === "pointerup") {
@@ -1935,6 +1946,7 @@ export function start() {
 
   // --- simulazione -------------------------------------------------------------------------
   function setMode(on: boolean) {
+    closeMenu();
     if (on && !cycle) { $("#issues-panel").hidden = false; toast("Il meccanismo non è ancora simulabile"); refresh(); return; }
     if (on !== sim) { sim = on; playing = on; time = 0; pending = null; if (on) { setTool("select"); sel.clear(); } }
     refresh();
@@ -2093,6 +2105,108 @@ export function start() {
     act("mirror-h", "Specchia ↔", "Specchia sinistra ↔ destra (la selezione o tutto)", ICON.mirrorH, () => transform((p) => ({ x: -p.x, y: p.y }), (a) => -a, true), { keys: [{ key: "h" }], enabled: any }),
     act("mirror-v", "Specchia ↕", "Specchia alto ↕ basso (la selezione o tutto)", ICON.mirrorV, () => transform((p) => ({ x: p.x, y: -p.y }), (a) => -a, true), { enabled: any }),
   ];
+  // --- tasto destro ---------------------------------------------------------------------------
+  /** che cos'altro sparirebbe con questa modifica, oltre a `named`: si prova su una copia */
+  function losses(fn: () => void, named: Iterable<string> = []): string[] {
+    const was = doc, skip = new Set(named);
+    let next = was;
+    doc = structuredClone(was);
+    try { fn(); next = doc; } finally { doc = was; }
+    const gone = <T extends { id: string }>(a: T[], b: T[], name: (x: T) => string) => a.filter((x) => !skip.has(x.id) && !b.some((y) => y.id === x.id)).map(name);
+    return [...gone(was.links.filter((l) => !isCamBody(was, l)), next.links, (l) => nameOf(l.id)), ...gone(was.cylinders, next.cylinders, (c) => `${c.axis ? "attuatore" : "cilindro"} ${c.name}`),
+      ...gone(was.cams, next.cams, (c) => `camma ${c.name}`), ...gone(was.slots, next.slots, (k) => `asola ${k.name}`), ...gone(was.motors, next.motors, (m) => `motore in ${pointOf(was, m.pivot)!.name}`),
+      ...gone(was.slides, next.slides, (s) => `attuatore ${s.name}`), ...gone(was.motions, next.motions, (m) => `movimento voluto di ${targetName(was, m.on)}`),
+      ...gone(was.guides.filter((g) => !skip.has(g.point) && pointOf(next, g.point)), next.guides, (g) => `guida di ${pointOf(was, g.point)!.name}`)];
+  }
+  /** voce che porta via qualcosa: il nome lo dice prima */
+  const taking = (label: string, fn: () => void, named: Iterable<string>) => { const l = losses(fn, named); return l.length ? `${label} (toglie ${listing(l)})` : label; };
+  const cmdItem = (id: string, more: Partial<MenuItem> = {}): MenuItem | false => {
+    const c = commands.find((x) => x.id === id)!;
+    return canRun(c, undefined) && { label: c.label, icon: c.icon, ...(c.keys ? { key: keyLabel(c.keys[0]!) } : {}), ...(c.danger ? { danger: true } : {}), run: c.run, ...more };
+  };
+  /** icone 20×20 degli elementi che si aggiungono dal menu */
+  const ADD = { link: `<path d="M5 15 L15 5"/><circle cx="3.8" cy="16.2" r="1.8"/><circle cx="16.2" cy="3.8" r="1.8"/>`, cylinder: `<path d="M2 18 L4 16M3 13 L9 7 L13 11 L7 17 Z M11 9 L17 3"/><circle cx="17.5" cy="2.5" r="1.3"/>`,
+    ground: `<circle cx="10" cy="5" r="2.2"/><path d="M9 7 L5.5 14 H14.5 L11 7M3.5 14 H16.5M6 14l-2 3M10 14l-2 3M14 14l-2 3"/>`, point: `<circle cx="10" cy="10" r="2.5"/><path d="M10 2.5v3M10 14.5v3M2.5 10h3M14.5 10h3"/>` };
+  /** «Asta da qui»: il primo estremo è dove si è aperto il menu, il secondo si sceglie con un clic */
+  const fromHere = (t: "link" | "cylinder", h: Hit, w: Pt, e: MouseEvent): MenuItem => ({ label: `${t === "link" ? "Asta" : "Cilindro"} da ${h?.type === "point" ? h.p.name : "qui"}`, icon: ADD[t], run: () => {
+    setTool(t); if (rail !== "draw") { rail = "draw"; renderPalette(); }
+    begin(h, w, e); refresh();
+  } });
+  const motorItem = (pivot: string, link: string, label = "Motore"): MenuItem => ({ checked: doc.motors.some((m) => m.pivot === pivot && m.link === link), run: () => edit(() => toggleMotor(pivot, link)),
+    label: taking(label, () => toggleMotor(pivot, link), doc.motors.filter((m) => m.link === link).map((m) => m.id)) });
+
+  function pointMenu(p: MPoint, w: Pt, e: MouseEvent): MenuGroups {
+    const id = p.id, on = guideOf(doc, id)?.on, still = !!p.locked && "Prima togli «Fisso»";
+    const kindNow = p.kind === "ground" ? "ground" : on ? "rail" : "free", rail0 = on ? "" : railUnder(p);
+    const slotName = on?.type === "slot" ? on.slot : rail0.startsWith("slot:") ? rail0.slice(5) : "", [, a, b] = on?.type === "link" ? ["", on.a, on.b] : rail0.split("/");
+    const railName = slotName ? `Perno nell'asola ${slotOf(doc, slotName)!.name}` : a && b ? `Corsoio lungo ${pointOf(doc, a)!.name}–${pointOf(doc, b)!.name}` : "Corsoio su guida fissa";
+    const kind = (k: "free" | "ground" | "rail", label: string): MenuItem => {
+      const set = () => setKind(id, k === "rail" ? rail0 : k), now = k === kindNow;
+      return { label: now ? label : taking(label, set, [id, ...doc.guides.filter((g) => g.point === id).map((g) => g.id)]), radio: true, checked: now, off: !now && still, run: () => { if (!now) edit(set); } };
+    };
+    const links = p.kind === "ground" ? linksAt(doc, id) : [], shared = sharedPoints(doc, new Set([id])).length > 0, slide = slideAt(doc, id);
+    const seenAll = !seen || ownersOf(doc, id).every((o) => sees(o.id)), drop = () => removeItems(doc, new Set([id]));
+    return [
+      [fromHere("link", { type: "point", p }, w, e), fromHere("cylinder", { type: "point", p }, w, e)],
+      [kind("free", "Mobile"), kind("ground", "Cerniera a telaio"), kind("rail", railName)],
+      [...links.map((l) => motorItem(id, l.id, links.length > 1 ? `Motore su ${nameOf(l.id)}` : "Motore")),
+        on?.type === "ground" && { label: "Attuatore lineare", checked: !!slide, run: () => toggleSlide(id) },
+        p.kind === "ground" && { label: "Fisso: non si sposta sul foglio", checked: !!p.locked, run: () => edit(() => { const q = pointOf(doc, id)!; if (q.locked) delete q.locked; else q.locked = true; }, true) },
+        p.kind !== "ground" && { label: "Mostra traiettoria e grafico", checked: p.trace, run: () => edit(() => { const q = pointOf(doc, id)!; q.trace = !q.trace; }) }],
+      [shared && { label: taking("Separa gli elementi uniti qui", () => splitAll(doc, id), [id]), icon: ICON.split, run: () => { edit(() => splitAll(doc, id), true); toast(`Separati gli elementi uniti in ${p.name}. Restano dove sono finché non li trascini`); } },
+        { label: taking(`Elimina punto ${p.name}`, drop, [id, ...doc.guides.filter((g) => g.point === id).map((g) => g.id)]), icon: ICON.delete, danger: true, off: still || (!seenAll && "Serve anche a un elemento in un livello nascosto"), run: () => edit(drop) }],
+    ];
+  }
+  /** aste, cilindri, asole e camme: `under` sono le aste coperte da quello su cui si è fatto clic */
+  function itemMenu(h: Exclude<Hit, null | { type: "point" }>, id: string, w: Pt, e: MouseEvent): MenuGroups {
+    const l = h.type === "link" ? h.l : null, pivots = l ? l.points.filter((x) => pointOf(doc, x)!.kind === "ground") : [];
+    const under = hitLinks(w).filter((x) => x.id !== id).slice(0, 4);
+    const host = h.type === "slot" ? h.s.link : l?.id, full = !!host && isDefined(doc, host);
+    return [
+      [cmdItem("element", { label: "Apri nell'Editor" }), l && fromHere("link", h, w, e), l && fromHere("cylinder", h, w, e),
+        l && { label: "Aggiungi un punto qui", icon: ADD.point, off: full && "L'elemento è vincolato del tutto: aggiungi il punto nell'Editor", run: () => edit(() => { sel = new Set([addOnLink(linkOf(doc, l.id)!, w, e).id]); }) }],
+      [l && pivots.length === 1 && motorItem(pivots[0]!, l.id), h.type === "cam" && !h.k.linear && motorItem(h.k.pivot, h.k.link),
+        h.type === "cylinder" && { label: "Inverti attacchi", run: () => edit(() => { const g = cylinderOf(doc, id)!; [g.a, g.b] = [g.b, g.a]; }) }],
+      under.map((x) => ({ label: `Scegli ${nameOf(x.id)}, che sta sotto`, run: () => { sel = new Set([x.id]); refresh(); } })),
+      [h.type !== "slot" && cmdItem("duplicate"),
+        cmdItem("delete", { label: taking(`Elimina ${h.type === "slot" ? `asola ${h.s.name}` : nameOf(id)}`, () => removeItems(doc, new Set([id])), [id]), off: h.type === "slot" && full && "L'elemento è vincolato del tutto: togli l'asola nell'Editor" })],
+    ];
+  }
+  function selectionMenu(): MenuGroups {
+    // Canc procede un passo alla volta: la voce dice quale sarà il prossimo
+    const next = heldPoints(doc, sel).length ? "Togli telai e guide dai punti scelti" : sharedPoints(doc, sel).length ? "Separa gli elementi uniti nei punti scelti" : "";
+    const drop = () => removeItems(doc, sel);
+    return [[cmdItem("join", { label: "Unisci in un corpo rigido" }), cmdItem("duplicate")], [cmdItem("rotate", { label: "Ruota di 90°" }), cmdItem("mirror-h"), cmdItem("mirror-v")],
+      [{ label: "Sposta in un livello nuovo", run: moveToNewLayer }],
+      [cmdItem("delete", { label: next ? taking(next, () => (heldPoints(doc, sel).length ? freePoints(doc, new Set(heldPoints(doc, sel).map((p) => p.id))) : sharedPoints(doc, sel).forEach((x) => splitAll(doc, x))), [...doc.guides.filter((g) => sel.has(g.point)).map((g) => g.id)]) : taking("Elimina la selezione", drop, sel) })]];
+  }
+  const viewItem: MenuItem = { label: "Adatta la vista", icon: ICON.fit, key: "F", run: fit };
+  function sheetMenu(w: Pt, e: MouseEvent): MenuGroups {
+    return [[fromHere("link", null, w, e), fromHere("cylinder", null, w, e),
+      { label: "Cerniera a telaio qui", icon: ADD.ground, run: () => edit(() => { const s = snapPt(w, e); sel = new Set([addPoint(doc, s.x, s.y, "ground").id]); }) }],
+    [cmdItem("undo"), cmdItem("redo")], [cmdItem("select-all"), viewItem], [{ label: "Simula", off: !cycle && "Il meccanismo non è ancora simulabile", run: () => setMode(true) }]];
+  }
+  const simMenu = (): MenuGroups => [[{ label: playing ? "Pausa" : "Avvia", key: "Spazio", run: () => runCommand("play") }, { label: "Riparti dall'inizio", run: () => runCommand("restart") }], [viewItem], [{ label: "Torna a Disegna", run: () => setMode(false) }]];
+
+  canvas.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const touch = (e as PointerEvent).pointerType === "touch";
+    // a metà di un trascinamento il menu non si apre; tenendo premuto col dito sì, se non si è mosso niente
+    if (touch ? touches.size > 1 || (!sim && tool !== "select") || (drag?.kind === "move" && drag.moved) : held || drag) return;
+    drag = null; marquee = null;
+    if (sim) { refresh(); openMenu(e.clientX, e.clientY, "Simulazione", simMenu()); return; }
+    // come Esc: prima si interrompe quello che si stava facendo
+    if (pick) { pick = null; refresh(); return; }
+    if (pending) { pending = null; caught = null; render(); return; }
+    if (tool !== "select") setTool("select");
+    const w = toWorld(e), h = hit(w), id = !h ? "" : h.type === "point" ? h.p.id : h.type === "link" ? h.l.id : h.type === "cylinder" ? h.c.id : h.type === "slot" ? h.s.id : h.k.id;
+    const all = selPoints(), many = !!id && sel.size > 1 && (sel.has(id) || [...selPoints([id])].every((i) => all.has(i)));
+    if (!many) sel = new Set(id ? [id] : []);
+    refresh();
+    const name = !h ? "Foglio" : many ? `${sel.size} elementi selezionati` : h.type === "point" ? `Punto ${h.p.name}` : h.type === "slot" ? `Asola ${h.s.name}` : nameOf(id).replace(/^./, (c) => c.toUpperCase());
+    openMenu(e.clientX, e.clientY, name, !h ? sheetMenu(w, e) : many ? selectionMenu() : h.type === "point" ? pointMenu(h.p, w, e) : itemMenu(h, id, w, e));
+  });
+
   const LAYOUT = [{ name: "Cronologia", ids: ["undo", "redo"] }, { name: "Modifica", ids: ["duplicate", "delete"] }, { name: "Selezione", ids: ["select-all", "join", "element"] }, { name: "Riferimento", ids: ["skeleton", "layers"] }, { name: "Trasforma", ids: ["rotate", "mirror-h", "mirror-v"] }];
 
   let toastTimer = 0, said = "";

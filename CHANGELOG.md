@@ -1,5 +1,12 @@
 # Novità
 
+## 0.17.0 (27 dicembre 2026)
+
+- **Menu del tasto destro**: sul foglio apre i comandi adatti a punto, asta, cilindro, asola, camma, selezione di più elementi o foglio vuoto. C'è anche in Simula, nell'Editor e nello scheletro.
+- Dal menu si comincia un'asta o un cilindro nel punto scelto, e si prendono le aste coperte da altri elementi.
+- Le voci che portano via anche altro lo dicono prima.
+- Mentre si disegna, il clic destro interrompe come Esc. Prima poteva concludere l'asta in corso.
+
 ## 0.14.0 (27 dicembre 2026)
 
 - **Frecce della tastiera** in Disegno: spostano gli elementi selezionati di 1 mm, con Maiusc di 10 mm, con Alt di 0,1 mm. Quote, vincoli e cerniere con il vincolo Fisso valgono come nel trascinamento.
