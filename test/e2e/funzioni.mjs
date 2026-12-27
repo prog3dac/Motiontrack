@@ -104,7 +104,6 @@ assert.ok(Math.abs((await draft()).points.length - n1) <= 1, "il secondo risulta
 assert.match(await status(), /1 GDL/);
 // a punti, con clic
 await menu("new");
-await page.click('[data-rail="synth"]');
 await page.click("text=Disegna la traiettoria");
 for (const p of [[250, 300], [350, 250], [450, 240], [550, 260]]) await page.mouse.click(...(await at(...p)));
 assert.equal(await page.locator(".m-vertex").count(), 4);

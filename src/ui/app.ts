@@ -34,7 +34,7 @@ import { MANUAL_PARTS, renderManual } from "./manual";
 import { closeMenu, isRight, listing, type MenuGroups, type MenuItem, openMenu } from "./menu";
 import { initNews, openNews } from "./news";
 import { bounds, camExtent, drawMechanism, followerShape, drawSkeleton, fmt, hull, type Pt, thumbnail } from "./render";
-import { deleteProject, download, listProjects, loadDraft, loadProject, newProjectId, persistent, readFile, saveDraft, saveProject } from "./storage";
+import { deleteProject, download, listProjects, loadDraft, loadPaletteHidden, loadProject, newProjectId, persistent, readFile, saveDraft, savePaletteHidden, saveProject } from "./storage";
 
 const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector(s) as T;
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, string | number | boolean> = {}, ...kids: (Node | string)[]) => {
@@ -100,6 +100,8 @@ export function start() {
   /** traiettoria voluta per la ricerca */
   const goal = { pts: [] as Pt[], free: true, closed: true, busy: false, done: 0, found: null as Solution[] | null, run: 0, placed: new Set<string>() };
   let calib: Pt[] = [];
+  /** larghezza del foglio all'ultimo disegno: se cambia, la vista si adatta */
+  let lastW = 0;
   let marquee: { a: Pt; b: Pt } | null = null;
   /** riscrive le spunte di «Mostra» */
   let syncView = () => {};
@@ -1397,8 +1399,29 @@ export function start() {
   }
 
   // --- palette --------------------------------------------------------------------------
+  const paletteHidden = () => app.classList.contains("palette-hidden");
+  /** nasconde o riapre la palette: resta la barra delle sezioni e il disegno non si muove sullo schermo */
+  function setPaletteHidden(hidden: boolean) {
+    if (hidden === paletteHidden()) return;
+    const x = canvas.getBoundingClientRect().left;
+    app.classList.toggle("palette-hidden", hidden);
+    view.x += x - canvas.getBoundingClientRect().left;
+    lastW = canvas.clientWidth; // la larghezza cambia per scelta: niente adattamento della vista
+    savePaletteHidden(hidden);
+    syncRail();
+    render();
+  }
+  function syncRail() {
+    const hidden = paletteHidden();
+    for (const b of document.querySelectorAll<HTMLElement>("[data-rail]")) {
+      const on = b.dataset.rail === rail;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-expanded", String(on && !hidden));
+      b.title = b.title.split(" · ")[0]! + (hidden ? " · clic per aprire la palette" : on ? " · clic di nuovo per nascondere la palette" : "");
+    }
+  }
   function renderPalette() {
-    for (const b of document.querySelectorAll<HTMLElement>("[data-rail]")) b.classList.toggle("on", b.dataset.rail === rail);
+    syncRail();
     const box = $("#palette");
     const grid = el("div", { className: "palette-grid" });
     if (rail === "draw") {
@@ -1796,7 +1819,7 @@ export function start() {
     if (pick) { pickAt(w); return; }
     if (tool === "curve") { drag = { kind: "curve", pts: [w] }; return; }
     if (tool === "image") { if (doc.background) drag = { kind: "image", from: w, x: doc.background.x, y: doc.background.y, before: JSON.stringify(doc) }; return; }
-    if (tool === "calibrate") { if (calib.length > 1) calib = []; calib.push(w); renderPalette(); render(); if (calib.length === 2) $<HTMLInputElement>('[aria-label="Distanza reale"]').select(); return; }
+    if (tool === "calibrate") { if (calib.length > 1) calib = []; calib.push(w); renderPalette(); render(); if (calib.length === 2) { setPaletteHidden(false); $<HTMLInputElement>('[aria-label="Distanza reale"]').select(); } return; }
     if (tool === "slot") {
       if (pending) return;
       const l = hitLinks(w)[0];
@@ -2147,7 +2170,7 @@ export function start() {
     act("join", "Unisci", "Unisci aste e punti selezionati in un solo corpo rigido", JOIN, join, { keys: [{ key: "u" }], enabled: () => !sim && sel.size > 1 }),
     act("element", "Editor", "Apri l'elemento selezionato nell'Editor: quote e vincoli", `<path d="M3 15 L17 15M3 12v5M17 12v5"/><path d="M5 9 L15 4" stroke-width="4"/>`, () => { const l = pickedLink(); if (l) editElement(l); }, { keys: [{ key: "q" }], enabled: () => !sim && !!pickedLink() }),
     act("skeleton", "Scheletro", "Disegna o modifica lo scheletro di riferimento", `<path d="M3 17 L10 3 L17 17 Z" stroke-dasharray="3 2"/><circle cx="10" cy="12" r="3.4"/>`, editSkeleton, { keys: [{ key: "k" }] }),
-    act("layers", "Livelli", "Mostra o nascondi parti del foglio", `<path d="M10 3 L18 7.5 L10 12 L2 7.5 Z"/><path d="M2 11 L10 15.5 L18 11M2 14 L10 18.5 L18 14"/>`, () => { rail = "layers"; if (!TOOLS.some((x) => x.id === tool)) setTool("select"); renderPalette(); refresh(); }, { keys: [{ key: "l" }] }),
+    act("layers", "Livelli", "Mostra o nascondi parti del foglio", `<path d="M10 3 L18 7.5 L10 12 L2 7.5 Z"/><path d="M2 11 L10 15.5 L18 11M2 14 L10 18.5 L18 14"/>`, () => { rail = "layers"; setPaletteHidden(false); if (!TOOLS.some((x) => x.id === tool)) setTool("select"); renderPalette(); refresh(); }, { keys: [{ key: "l" }] }),
     act("rotate", "Ruota", "Ruota di 90° (la selezione o tutto)", ICON.rotate90, () => transform((p) => ({ x: p.y, y: -p.x }), (a) => a - 90), { keys: [{ key: "r" }], enabled: any }),
     act("mirror-h", "Specchia ↔", "Specchia sinistra ↔ destra (la selezione o tutto)", ICON.mirrorH, () => transform((p) => ({ x: -p.x, y: p.y }), (a) => -a, true), { keys: [{ key: "h" }], enabled: any }),
     act("mirror-v", "Specchia ↕", "Specchia alto ↕ basso (la selezione o tutto)", ICON.mirrorV, () => transform((p) => ({ x: p.x, y: -p.y }), (a) => -a, true), { enabled: any }),
@@ -2353,7 +2376,9 @@ export function start() {
     for (const d of document.querySelectorAll<HTMLDetailsElement>("details.menu[open]")) if ((t.isConnected && !d.contains(t)) || (b && d.id === "file-menu")) d.open = false;
     if (t.classList.contains("overlay")) closeDialogs();
     const r = t.closest<HTMLElement>("[data-rail]");
-    if (r) { rail = r.dataset.rail as Rail; if (!TOOLS.some((x) => x.id === tool)) setTool("select"); renderPalette(); refresh(); }
+    // clic sulla sezione già aperta: la palette si nasconde e lo strumento resta quello scelto
+    if (r && r.dataset.rail === rail && !paletteHidden()) setPaletteHidden(true);
+    else if (r) { rail = r.dataset.rail as Rail; setPaletteHidden(false); if (!TOOLS.some((x) => x.id === tool)) setTool("select"); renderPalette(); refresh(); }
     const m = t.closest<HTMLElement>("[data-manual-anchor]");
     if (m) { e.preventDefault(); const cur = document.querySelector("#manual-tabs [aria-selected=true]")?.textContent; showManual(m.dataset.manualPart || MANUAL_PARTS.find((p) => p.title === cur)?.file, m.dataset.manualAnchor); }
     if (b) runCommand(b.dataset.act!);
@@ -2439,10 +2464,11 @@ export function start() {
   const d = loadDraft();
   if (d && (d.doc.points.length || d.doc.background || d.doc.skeleton)) { doc = unpack(d.doc); project = { id: d.id, dirty: d.dirty }; } else doc = EXAMPLES[0]!.build();
   recompute();
+  app.classList.toggle("palette-hidden", loadPaletteHidden());
   renderPalette();
   refresh();
   fit();
-  let lastW = canvas.clientWidth;
+  lastW = canvas.clientWidth;
   new ResizeObserver(() => { if (sim) drawGraph(); if (Math.abs(canvas.clientWidth - lastW) > 1) { lastW = canvas.clientWidth; fit(); } else render(); }).observe(stage);
   requestAnimationFrame((t) => { last = t; frame(t); });
   initPwa({ toast, openFile, busy: () => (elementOpen() ? "Prima chiudi l'ambiente di modifica: le modifiche non applicate andrebbero perse" : null) });

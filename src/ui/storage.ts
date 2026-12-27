@@ -46,6 +46,11 @@ export function loadDraft(): Draft | null {
   } catch { return null; }
 }
 
+/** palette a sinistra nascosta: scelta di questo browser, non del progetto */
+const PALETTE_HIDDEN = "motiontrack.palette-hidden";
+export const loadPaletteHidden = () => get(PALETTE_HIDDEN) === "1";
+export function savePaletteHidden(hidden: boolean) { try { set(PALETTE_HIDDEN, hidden ? "1" : "0"); } catch { /* memoria piena: vale fino alla chiusura */ } }
+
 /* sulle pagine pubblicate su claude.ai i file si scaricano con la funzione della pagina */
 interface Downloads { save(f: { filename: string; data: Blob }): Promise<unknown> }
 interface Host { use(name: string): Promise<Downloads | null> }

@@ -15,6 +15,10 @@ Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti 
 
 ## Disegnare
 
+La barra a sinistra sceglie la sezione della palette. Un clic sulla sezione già aperta **nasconde la palette** e lascia più spazio al foglio;
+un clic su una sezione qualsiasi la riapre. Il disegno resta fermo sullo schermo, i tasti degli strumenti funzionano anche a palette nascosta
+e la scelta resta in questo browser. Con il tasto L, o quando serve scrivere la distanza per la scala dello sfondo, la palette si riapre da sola.
+
 La sezione **Pronti** contiene meccanismi già fatti: si aggiungono al foglio con un clic. Il menu Esempi apre gli stessi in un foglio nuovo.
 La sezione **Disegna** contiene gli elementi:
 
