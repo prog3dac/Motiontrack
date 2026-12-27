@@ -7,6 +7,8 @@ export interface Pt { x: number; y: number }
 export interface RenderOptions {
   /** mm per pixel: 1 / zoom */
   k: number;
+  /** id di quello che si disegna; senza, tutto */
+  show?: ReadonlySet<string> | null;
   sel?: ReadonlySet<string>;
   bad?: ReadonlySet<string>;
   names?: boolean;
@@ -64,8 +66,9 @@ function hatched(x0: number, x1: number, y: number, k: number): string {
 export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOptions): string {
   const { k } = o, sel = o.sel ?? new Set<string>();
   const out: string[] = [];
+  const shown = <T extends { id: string }>(list: T[]) => (o.show ? list.filter((e) => o.show!.has(e.id)) : list);
 
-  for (const g of doc.guides) if (g.on.type === "ground") {
+  for (const g of shown(doc.guides)) if (g.on.type === "ground") {
     const p0 = pointOf(doc, g.point)!, [t0, t1] = o.travel?.get(g.point) ?? [0, 0];
     // la guida arriva sempre almeno fino al corsoio
     const q = pos(g.point), th = (g.on.angle * Math.PI) / 180, at = (q.x - p0.x) * Math.cos(th) + (q.y - p0.y) * Math.sin(th), lo = Math.min(t0, at), hi = Math.max(t1, at);
@@ -76,7 +79,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
   const drivers = new Set(doc.motors.map((m) => m.link)), ends = slotEnds(doc);
   const pathIn = (s: MechDoc["slots"][number]) => slotPath(pos(s.a), pos(s.b), s.c ? pos(s.c) : undefined);
   // i corpi grandi sotto, le aste sopra
-  for (const l of [...doc.links].sort((a, b) => b.points.length - a.points.length)) {
+  for (const l of [...shown(doc.links)].sort((a, b) => b.points.length - a.points.length)) {
     const d = pathOf(hull(l.points.map(pos)), l.points.length > 2);
     const bad = o.bad?.has(l.id) ? " m-bad" : "";
     // attorno a un'asola il corpo si allarga: prima tutti i contorni, poi i pieni, poi i vuoti
@@ -85,7 +88,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     let s = stroke(`m-edge${bad}`, 13 * k, d) + cuts.map((c) => stroke(`m-edge${bad}`, c.x.width + 13 * k, c.d)).join("") +
       stroke("m-body", 10.6 * k, d) + cuts.map((c) => stroke("m-body", c.x.width + 10.6 * k, c.d)).join("") +
       cuts.map((c) => stroke(`m-edge m-cut${sel.has(c.x.id) ? " sel" : ""}${o.bad?.has(c.x.id) ? " m-bad" : ""}`, c.x.width + 1.2 * k, c.d) + stroke("m-slot", Math.max(0.1 * k, c.x.width - 1.2 * k), c.d)).join("");
-    for (const g of doc.guides) if (g.on.type === "link" && g.on.link === l.id) {
+    for (const g of shown(doc.guides)) if (g.on.type === "link" && g.on.link === l.id) {
       const [A, B, P] = [g.on.a, g.on.b, g.point].map(pos) as [Pt, Pt, Pt], L = Math.hypot(B.x - A.x, B.y - A.y) || 1, ux = (B.x - A.x) / L, uy = (B.y - A.y) / L;
       // la guida passa per il corsoio e copre la sua corsa: fuori dal corpo ha un contorno proprio
       const u = (P.x - A.x) * ux + (P.y - A.y) * uy, h = (P.y - A.y) * ux - (P.x - A.x) * uy, [t0, t1] = o.travel?.get(g.point) ?? [u, u];
@@ -97,7 +100,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     out.push(`<g class="m-link${drivers.has(l.id) ? " driver" : ""}${sel.has(l.id) ? " sel" : ""}">${s}</g>`);
   }
 
-  for (const c of doc.cylinders) {
+  for (const c of shown(doc.cylinders)) {
     const a = pos(c.a), b = pos(c.b), L = Math.hypot(b.x - a.x, b.y - a.y);
     const p = pointOf(doc, c.a)!, q = pointOf(doc, c.b)!, L0 = Math.hypot(q.x - p.x, q.y - p.y);
     const closed = c.from === "in" ? L0 : L0 - c.stroke, ear = Math.min(12 * k, closed * 0.1), end = Math.max(ear * 2, closed - ear * 1.6);
@@ -114,7 +117,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
       out.push(`<text class="m-len" x="${f(a.x + (b.x - a.x) * m + ux * up * 21 * k)}" y="${f(-(a.y + (b.y - a.y) * m + uy * up * 21 * k) + 4 * k)}" font-size="${f(12 * k)}" stroke-width="${f(3 * k)}">${esc(c.name)}</text>`);
     }
   }
-  for (const g of doc.guides) {
+  for (const g of shown(doc.guides)) {
     const p = pos(g.point);
     if (g.on.type === "slot") {
       out.push(`<circle class="m-block" stroke-width="${f(1.4 * k)}" cx="${f(p.x)}" cy="${f(-p.y)}" r="${f(Math.max(4.2 * k, slotOf(doc, g.on.slot)!.width / 2 - 1.4 * k))}"/>`);
@@ -126,19 +129,19 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const h = g.on.type === "ground" ? 9 : 5.5, w = g.on.type === "ground" ? 15 : 9;
     out.push(`<rect class="m-block" stroke-width="${f(1.4 * k)}" x="${f(-w * k)}" y="${f(-h * k)}" width="${f(2 * w * k)}" height="${f(2 * h * k)}" rx="${f(1.5 * k)}" transform="translate(${f(p.x)} ${f(-p.y)}) rotate(${f(-deg)})"/>`);
   }
-  for (const p of doc.points) {
+  for (const p of shown(doc.points)) {
     const q = pos(p.id);
     if (p.kind === "ground") {
       out.push(`<g transform="translate(${f(q.x)} ${f(-q.y)})"><path class="m-block" stroke-linejoin="round" stroke-width="${f(1.4 * k)}" d="M0 0L${f(-9 * k)} ${f(15 * k)}H${f(9 * k)}Z"/>${hatched(-14 * k, 14 * k, 15 * k, k)}</g>`);
     }
   }
-  for (const m of doc.motors) {
+  for (const m of shown(doc.motors)) {
     const q = pos(m.pivot), r = 17 * k, c = Math.cos(0.6) * r, s = Math.sin(0.6) * r, ccw = m.rpm >= 0 ? 1 : -1;
     // arco da −34° a 214° con la freccia dalla parte del verso di rotazione
     out.push(`<g transform="translate(${f(q.x)} ${f(-q.y)}) scale(${ccw} 1)"><path class="m-motor" stroke-width="${f(2.2 * k)}" d="M${f(c)} ${f(s)}A${f(r)} ${f(r)} 0 1 0 ${f(-c)} ${f(s)}"/>` +
       `<path class="m-motor-tip" d="M${f(-c + 5 * k)} ${f(s + 6.5 * k)}L${f(-c - 6 * k)} ${f(s + 1 * k)}L${f(-c + 3.5 * k)} ${f(s - 4 * k)}Z"/></g>`);
   }
-  for (const p of doc.points) {
+  for (const p of shown(doc.points)) {
     const q = pos(p.id), color = o.colors?.get(p.id);
     if (ends.has(p.id) && !color && linksAt(doc, p.id).length < 2) {
       out.push(`<path class="m-mark${sel.has(p.id) ? " sel" : ""}" stroke-width="${f(1.4 * k)}" d="M${f(q.x - 4 * k)} ${f(-q.y)}h${f(8 * k)}M${f(q.x)} ${f(-q.y - 4 * k)}v${f(8 * k)}"/>`);
@@ -147,7 +150,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const tracer = color && p.kind !== "ground" && !guideOf(doc, p.id) && linksAt(doc, p.id).length + doc.cylinders.filter((c) => c.a === p.id || c.b === p.id).length < 2;
     out.push(`<circle class="m-pin${sel.has(p.id) ? " sel" : ""}${o.bad?.has(p.id) ? " m-bad" : ""}" cx="${f(q.x)}" cy="${f(-q.y)}" r="${f(4.2 * k)}" stroke-width="${f(1.6 * k)}"${tracer && !sel.has(p.id) ? ` style="fill:${color}"` : ""}/>`);
   }
-  if (o.loads) for (const l of doc.loads) {
+  if (o.loads) for (const l of doc.loads) if (!o.show || o.show.has(l.point)) {
     const q = pos(l.point), F = Math.hypot(l.fx, l.fy);
     if (F) {
       // la punta tocca il punto: la forza «spinge» sul perno
@@ -163,7 +166,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const ux = v.v.x / len, uy = -v.v.y / len, x = v.at.x + v.v.x, y = -v.at.y - v.v.y, s = 7 * k;
     out.push(`<path class="m-vec" stroke="${v.color}" stroke-width="${f(2 * k)}" d="M${f(v.at.x)} ${f(-v.at.y)}L${f(x)} ${f(y)}"/><path fill="${v.color}" d="M${f(x + ux * s)} ${f(y + uy * s)}L${f(x - uy * s * 0.5)} ${f(y + ux * s * 0.5)}L${f(x + uy * s * 0.5)} ${f(y - ux * s * 0.5)}Z"/>`);
   }
-  if (o.lengths) for (const l of doc.links) if (corePoints(doc, l).length === 2) {
+  if (o.lengths) for (const l of shown(doc.links)) if (corePoints(doc, l).length === 2) {
     const [a, b] = corePoints(doc, l).map(pos) as [Pt, Pt], L = Math.hypot(a.x - b.x, a.y - b.y) || 1;
     // accanto all'asta, dal lato che sta in alto
     let nx = -(b.y - a.y) / L, ny = (b.x - a.x) / L;
@@ -172,7 +175,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const x = (a.x + b.x) / 2 + nx * away, y = (a.y + b.y) / 2 + ny * away;
     out.push(`<text class="m-len" x="${f(x)}" y="${f(-y + 4 * k)}" font-size="${f(11.5 * k)}" stroke-width="${f(3 * k)}">${fmt(L, 1)}</text>`);
   }
-  if (o.locks) for (const l of doc.links) if (l.locked) {
+  if (o.locks) for (const l of shown(doc.links)) if (l.locked) {
     // sul lato opposto a quello della quota
     const [a, b] = corePoints(doc, l).map(pos) as [Pt, Pt], L = Math.hypot(a.x - b.x, a.y - b.y) || 1;
     let nx = -(b.y - a.y) / L, ny = (b.x - a.x) / L;
@@ -181,7 +184,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     out.push(`<g class="m-lock" transform="translate(${f((a.x + b.x) / 2 - nx * d)} ${f(-((a.y + b.y) / 2 - ny * d))}) scale(${f(k)})"><rect x="-4.5" y="-1.5" width="9" height="7" rx="1"/><path d="M-2.8 -1.5V-4A2.8 2.8 0 0 1 2.8 -4V-1.5"/></g>`);
   }
   const stacked = new Map<string, number>();
-  if (o.names !== false) for (const p of doc.points) {
+  if (o.names !== false) for (const p of shown(doc.points)) {
     if (ends.has(p.id) && !sel.has(p.id) && !doc.slots.some((s) => sel.has(s.id) && (s.a === p.id || s.b === p.id))) continue;
     // due punti scollegati ma ancora sovrapposti: i nomi vanno uno sopra l'altro
     const q = pos(p.id), key = `${f(q.x)} ${f(q.y)}`, over = stacked.get(key) ?? 0;

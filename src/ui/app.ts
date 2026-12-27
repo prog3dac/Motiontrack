@@ -4,10 +4,11 @@ import calcoliText from "../../docs/manuale/calcoli.md?raw";
 import { EXAMPLES } from "../examples";
 import {
   addCylinder, addGroundGuide, addLink, addPoint, addSlot, corePoints, cylinderOf, defaultProgram, dist, emptyDoc, freePoints, guideLink, guideOf, heldPoints, isEmptySketch, linkOf, linksAt, loadOf, mergePoints, type MCylinder,
-  type MechDoc, mergeDoc, type MGuide, type MLink, type MPoint, mirrorSketch, type MSlot, newId, parseDoc, pointOf, type Profile, type Program, prune, putInSlot, reframeSketch, removeItems, setLoad, slotEnds, slotOf, slotsOf,
+  type MechDoc, mergeDoc, type MGuide, type MLink, type MPoint, mirrorSketch, type MSlot, newId, parseDoc, pointOf, type Profile, type Program, prune, putInSlot, reframeSketch, removeItems, setLoad, slotEnds, slotOf, slotsOf, usedPoints,
 } from "../model/doc";
 import { toDxf } from "../model/dxf";
 import { disconnect, type Joint, jointsOf, sharedPoints, splitAll } from "../model/joints";
+import { addLayer, layerIds, layersOf, ownersOf, putInLayer, removeLayer, settleLayers, splitLayer, taggedOf, visibleIds } from "../model/layers";
 import { lineAngleAt, skeletonExtent, type Snap, snapTo } from "../model/skeleton";
 import { nearestInSlot, slotPath } from "../model/slots";
 import { type Analysis, analyse, describe, family, transmission } from "../sim/analysis";
@@ -40,7 +41,7 @@ const parseNum = (s: string) => { const t = s.trim().replace("−", "-").replace
 const show = (n: number, dec = 3) => fmt(n, dec).replace(/,?0+$/, (m) => (m.startsWith(",") ? "" : m.replace(/0+$/, ""))).replace(/^$/, "0");
 
 type Tool = "select" | "link" | "slot" | "cylinder" | "ground" | "guide" | "motor" | "trace" | "curve" | "image" | "calibrate";
-type Rail = "draw" | "skeleton" | "ready" | "synth" | "variants" | "image";
+type Rail = "draw" | "layers" | "skeleton" | "ready" | "synth" | "variants" | "image";
 type Hit = { type: "point"; p: MPoint } | { type: "link"; l: MLink } | { type: "cylinder"; c: MCylinder } | { type: "slot"; s: MSlot } | null;
 
 const TOOLS: { id: Tool; name: string; key: string; icon: string; hint: string }[] = [
@@ -80,7 +81,7 @@ export function start() {
   let undo: string[] = [], redo: string[] = [];
   let info: Analysis = analyse(doc), cycle: Cycle | null = null;
   const view = { x: 0, y: 0, k: 2 };
-  const opts = { grid: true, snap: true, traces: true, names: true, lengths: true, vectors: true, loads: true, image: true, skeleton: true };
+  const opts = { grid: true, snap: true, traces: true, names: true, lengths: true, vectors: true, loads: true, image: true, skeleton: true, ghost: false };
   let pending: { from: Pt; id: string | null; link: string | null; slot?: string; to: Pt; downAt: Pt } | null = null;
   let forcesCache: { c: Cycle | null; f: Forces | null } = { c: null, f: null };
   /** variante con cui si confronta: è solo una scelta di vista, non entra nel file */
@@ -100,6 +101,49 @@ export function start() {
 
   const stage = $("#stage"), canvas = $<SVGSVGElement>("#canvas"), viewport = $<SVGGElement>("#viewport"), backdrop = $<SVGGElement>("#background"), app = $("#app");
 
+  // --- livelli ------------------------------------------------------------------------------
+  /** id di quello che si vede; null senza livelli nascosti */
+  let seen: Set<string> | null = null;
+  /** livello scelto per i nuovi elementi */
+  let current = "";
+  const sees = (id: string) => !seen || seen.has(id);
+  const shown = <T extends { id: string }>(list: T[]) => (seen ? list.filter((e) => seen!.has(e.id)) : list);
+  /** i nuovi elementi vanno sempre in un livello visibile, altrimenti sparirebbero appena disegnati */
+  const activeLayer = () => { const y = layersOf(doc).filter((l) => !l.hidden); return y.find((l) => l.id === current) ?? y[0]!; };
+  function look() { seen = visibleIds(doc); sel = new Set([...sel].filter(sees)); }
+  /** mostra i livelli indicati e nasconde gli altri. È solo vista: non passa da Annulla e non ricalcola niente */
+  function showLayers(on: (id: string) => boolean) {
+    if (!doc.layers || !doc.layers.some((y) => on(y.id))) { toast("Almeno un livello resta visibile"); syncLayers(); return; }
+    const was = JSON.stringify(doc.layers), next = doc.layers.map((y) => on(y.id));
+    doc.layers.forEach((y, i) => { if (next[i]) delete y.hidden; else y.hidden = true; });
+    if (JSON.stringify(doc.layers) !== was) project.dirty = true;
+    look();
+    saveDraft({ id: project.id, dirty: project.dirty, doc: pack(doc) });
+    refresh();
+    if (rail === "layers" || rail === "draw") renderPalette();
+  }
+  const isOff = (id: string) => !!layersOf(doc).find((y) => y.id === id)?.hidden;
+  const toggleLayer = (id: string) => showLayers((y) => (y === id ? isOff(y) : !isOff(y)));
+  const onlyLayer = (id: string) => { current = id; showLayers((y) => y === id); };
+  /** accende un livello di ogni elemento indicato, per poterlo vedere */
+  function reveal(ids: string[]) {
+    const lost = ids.filter((id) => !sees(id)).flatMap((id) => ownersOf(doc, id).slice(0, 1).map((e) => layerIds(doc, e)[0]!));
+    if (lost.length) showLayers((y) => lost.includes(y) || !isOff(y));
+  }
+  /** elementi nascosti che la modifica ha cambiato: l'utente non li vede, quindi va detto */
+  function touchedUnseen(before: MechDoc): string[] {
+    if (!seen) return [];
+    const held = (d: MechDoc, id: string) => { const p = pointOf(d, id); return p && `${p.kind}${JSON.stringify(guideOf(d, id)?.on ?? null)}`; };
+    const out: string[] = [];
+    for (const e of [...before.links, ...before.cylinders]) {
+      if (seen.has(e.id)) continue;
+      const pts = "points" in e ? e.points : [e.a, e.b], c = cylinderOf(doc, e.id), now = linkOf(doc, e.id)?.points ?? (c ? [c.a, c.b] : []);
+      const size = (d: MechDoc) => dist(pointOf(d, pts[0]!)!, pointOf(d, pts[1]!)!);
+      if (now.join() !== pts.join() || ("points" in e ? shapeChange(before, doc, e.id) : Math.abs(size(before) - size(doc))) > 1e-5 || pts.some((p) => held(before, p) !== held(doc, p))) out.push(nameOf(e.id, before));
+    }
+    return out;
+  }
+
   // --- colori delle serie: seguono l'elemento, non la posizione nell'elenco ----------------
   const colorOf = (id: string) => {
     const traced = doc.points.filter((p) => p.trace).map((p) => p.id);
@@ -110,6 +154,7 @@ export function start() {
 
   // --- calcolo ---------------------------------------------------------------------------
   function recompute() {
+    look();
     info = analyse(doc);
     cycle = info.ok ? computeCycle(doc) : null;
     if (info.ok && !cycle) {
@@ -128,11 +173,11 @@ export function start() {
     if (refCache?.key !== key) refCache = { key, doc: v.doc, c: analyse(v.doc).ok ? computeCycle(v.doc) : null };
     return refCache.c ? { doc: refCache.doc, c: refCache.c, name: v.name } : null;
   }
-  /** modifica annullabile; `fn` restituisce false per rinunciare. Con `free` si possono toccare anche gli elementi bloccati */
-  function edit(fn: () => boolean | void, free = false) {
+  /** modifica annullabile; `fn` restituisce false per rinunciare. Con `free` si possono toccare anche gli elementi bloccati; con `swap` si cambia l'intero meccanismo */
+  function edit(fn: () => boolean | void, free = false, swap = false) {
     const before = JSON.stringify(doc);
     if (fn() === false || (!free && !respectLocks(JSON.parse(before) as MechDoc))) { doc = JSON.parse(before) as MechDoc; refresh(); return; }
-    changed(before);
+    changed(before, swap);
   }
   /** dopo uno spostamento rimette i perni nelle asole e controlla che gli elementi bloccati siano rimasti uguali */
   function respectLocks(before: MechDoc): boolean {
@@ -146,7 +191,12 @@ export function start() {
     if (still) { toast(`La cerniera ${still.name} è bloccata`); return false; }
     return true;
   }
-  function changed(before: string) {
+  function changed(before: string, swap = false) {
+    if (doc.layers) {
+      const was = JSON.parse(before) as MechDoc, hurt = swap ? [] : touchedUnseen(was);
+      settleLayers(was, doc, activeLayer().id);
+      if (hurt.length) warn(`${hurt.length === 1 ? "È cambiato anche un elemento nascosto" : "Sono cambiati anche elementi nascosti"}: ${hurt.slice(0, 4).join(", ")}${hurt.length > 4 ? "…" : ""}`);
+    }
     if (JSON.stringify(doc) === before) { refresh(); return; }
     undo.push(before);
     if (undo.length > 200) undo.shift();
@@ -166,10 +216,14 @@ export function start() {
     const s = from.pop();
     if (!s) return;
     to.push(JSON.stringify(doc));
+    // annullare una modifica non accende e non spegne i livelli
+    const off = new Map(doc.layers?.map((y) => [y.id, y.hidden]));
     doc = JSON.parse(s) as MechDoc;
+    for (const y of doc.layers ?? []) if (off.has(y.id)) { if (off.get(y.id)) y.hidden = true; else delete y.hidden; }
+    if (doc.layers?.every((y) => y.hidden)) delete doc.layers[0]!.hidden;
     project.dirty = true;
     afterChange();
-    if (rail === "variants" || rail === "image" || rail === "skeleton") renderPalette();
+    if (rail !== "synth" && rail !== "ready") renderPalette();
   }
   function open(d: MechDoc, id: string | null, dirty = false) {
     if (sim) setMode(false);
@@ -194,9 +248,9 @@ export function start() {
     render();
   }
   function fit() {
-    const pts: Pt[] = [...doc.points, ...goal.pts, ...(doc.skeleton && opts.skeleton ? skeletonExtent(doc.skeleton) : [])];
+    const pts: Pt[] = [...shown(doc.points), ...goal.pts, ...(doc.skeleton && opts.skeleton ? skeletonExtent(doc.skeleton) : [])];
     if (!pts.length && doc.background) { const g = doc.background; pts.push({ x: g.x, y: g.y }, { x: g.x + g.width, y: g.y - g.width * g.ratio }); }
-    if (cycle) for (const s of cycle.samples) for (let i = 0; i < s.q.length; i += 2) pts.push({ x: s.q[i]!, y: s.q[i + 1]! });
+    if (cycle) { const at = shown(doc.points).map((p) => cycle!.index.get(p.id)! * 2); for (const s of cycle.samples) for (const i of at) pts.push({ x: s.q[i]!, y: s.q[i + 1]! }); }
     const b = bounds(pts), W = canvas.clientWidth, H = canvas.clientHeight;
     if (!b || !W || !H) { view.k = 2; view.x = W / 2; view.y = H / 2; render(); return; }
     const w = Math.max(20, b.x1 - b.x0), h = Math.max(20, b.y1 - b.y0);
@@ -231,12 +285,12 @@ export function start() {
     let best: MPoint | null = null, d = HIT / view.k;
     // tra punti sovrapposti si prende quello dell'elemento scelto
     const mine = selPoints();
-    for (const p of doc.points) { if (except?.has(p.id)) continue; const e = dist(pos(p.id), w); if (e < d - 1e-9 || (best && Math.abs(e - d) <= 1e-9 && mine.has(p.id) && !mine.has(best.id))) { d = e; best = p; } }
+    for (const p of shown(doc.points)) { if (except?.has(p.id)) continue; const e = dist(pos(p.id), w); if (e < d - 1e-9 || (best && Math.abs(e - d) <= 1e-9 && mine.has(p.id) && !mine.has(best.id))) { d = e; best = p; } }
     return best;
   }
   function hitLinks(w: Pt): MLink[] {
     const pos = posAt(sample()), found: { l: MLink; d: number }[] = [];
-    for (const l of doc.links) {
+    for (const l of shown(doc.links)) {
       const h = hull(l.points.map(pos));
       let d = Infinity, inside = h.length > 2;
       h.forEach((a, i) => {
@@ -254,11 +308,11 @@ export function start() {
   /** asola sotto il puntatore, escluse quelle dei corpi che contengono il punto `not` */
   function hitSlot(w: Pt, not?: string): MSlot | undefined {
     const pos = posAt(sample());
-    return doc.slots.find((k) => !(not && linkOf(doc, k.link)!.points.includes(not)) && dist(nearestInSlot(pathOfSlot(k, pos), w), w) < Math.max(k.width / 2, 6 / view.k));
+    return shown(doc.slots).find((k) => !(not && linkOf(doc, k.link)!.points.includes(not)) && dist(nearestInSlot(pathOfSlot(k, pos), w), w) < Math.max(k.width / 2, 6 / view.k));
   }
   function hitCylinder(w: Pt): MCylinder | undefined {
     const pos = posAt(sample());
-    return doc.cylinders.find((c) => {
+    return shown(doc.cylinders).find((c) => {
       const a = pos(c.a), b = pos(c.b), L2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2 || 1;
       const t = Math.max(0, Math.min(1, ((w.x - a.x) * (b.x - a.x) + (w.y - a.y) * (b.y - a.y)) / L2));
       return Math.hypot(w.x - a.x - t * (b.x - a.x), w.y - a.y - t * (b.y - a.y)) < 10 / view.k;
@@ -268,7 +322,7 @@ export function start() {
   // --- disegno ----------------------------------------------------------------------------
   function tracesOf(d: MechDoc, c: Cycle, dashed: boolean) {
     const n = Math.max(1, Math.floor(c.samples.length / 1500));
-    return d.points.filter((p) => p.trace && p.kind !== "ground").map((p) => {
+    return d.points.filter((p) => p.trace && p.kind !== "ground" && (sees(p.id) || !pointOf(doc, p.id))).map((p) => {
       const i = c.index.get(p.id)! * 2;
       return { dashed, color: dashed && !doc.points.some((q) => q.id === p.id && q.trace) ? "var(--muted)" : colorOf(p.id), closed: c.closed && !c.limits && c.stop === null,
         points: c.samples.filter((_, j) => j % n === 0).map((s) => ({ x: s.q[i]!, y: s.q[i + 1]! })) };
@@ -288,7 +342,7 @@ export function start() {
   }
   function vectors(s: Sample | null) {
     if (!s || !opts.vectors || !cycle) return [];
-    const pts = doc.points.filter((p) => p.trace && p.kind !== "ground");
+    const pts = shown(doc.points).filter((p) => p.trace && p.kind !== "ground");
     // la velocità massima del ciclo è lunga 70 pixel, uguale per tutti i punti
     let vm = 0;
     const speeds = cycle.samples.map((q) => Math.max(0, ...pts.map((p) => { const i = cycle!.index.get(p.id)! * 2; return Math.hypot(q.v[i]!, q.v[i + 1]!); })));
@@ -301,8 +355,10 @@ export function start() {
   }
   function mechanism(s: Sample | null, forFile = false) {
     const bad = new Set(info.issues.filter((i) => i.level === "error").flatMap((i) => i.ids));
-    return drawMechanism(doc, posAt(s), {
-      k: 1 / view.k, sel: forFile ? undefined : spot ? new Set([...sel, ...(spot.type === "hinge" ? [spot.element, ...spot.others] : spot.type === "motor" ? [spot.link] : [])]) : sel, bad: forFile ? undefined : bad, names: opts.names, lengths: opts.lengths && !s,
+    const faint = seen && opts.ghost && !forFile ? `<g class="m-unseen">${drawMechanism(doc, posAt(s), { k: 1 / view.k, names: false, travel: travels(),
+      show: new Set([...doc.points, ...doc.links, ...doc.cylinders, ...doc.guides, ...doc.motors].map((e) => e.id).filter((id) => !sees(id))) })}</g>` : "";
+    return faint + drawMechanism(doc, posAt(s), {
+      k: 1 / view.k, show: seen, sel: forFile ? undefined : spot ? new Set([...sel, ...(spot.type === "hinge" ? [spot.element, ...spot.others] : spot.type === "motor" ? [spot.link] : [])]) : sel, bad: forFile ? undefined : bad, names: opts.names, lengths: opts.lengths && !s,
       traces: traces(), vectors: vectors(s), travel: travels(), loads: opts.loads, locks: !s && !forFile,
       colors: new Map(doc.points.filter((p) => p.trace).map((p) => [p.id, colorOf(p.id)])),
     });
@@ -369,6 +425,7 @@ export function start() {
     status.className = `status ${errors.length ? "error" : info.ok ? (info.issues.length ? "warning" : "ok") : "warning"}`;
     status.textContent = blank ? "Foglio vuoto" : errors.length ? (errors.length === 1 ? "1 problema" : `${errors.length} problemi`) : info.ok ? `Si muove · ${info.dof} GDL` : "Da completare";
     renderIssues();
+    syncLayers();
     const hint = $("#hint"), tip = TOOLS.find((x) => x.id === tool)?.hint ?? HINTS[tool] ?? "";
     hint.hidden = sim ? !cycle?.limits && cycle?.stop == null : !tip;
     const ended = sim && cycle?.slotEnd.length ? ` Il perno ${cycle.slotEnd.map((p) => pointOf(doc, p)!.name).join(", ")} arriva in fondo all'asola.` : "";
@@ -382,7 +439,7 @@ export function start() {
   function renderIssues() {
     $("#issues").replaceChildren(...(info.issues.length ? info.issues.map((i) => {
       const li = el("li", { className: i.level + (i.ids.length ? " clickable" : "") }, el("span", { className: "badge", textContent: i.level === "error" ? "Errore" : "Avviso" }), el("span", { textContent: i.text }));
-      if (i.ids.length) li.onclick = () => { sel = new Set(i.ids); setMode(false); };
+      if (i.ids.length) li.onclick = () => { reveal(i.ids); sel = new Set(i.ids); setMode(false); };
       return li;
     }) : [el("li", { className: "ok", textContent: `Nessun problema: ${info.dof} ${info.dof === 1 ? "grado" : "gradi"} di libertà e ${info.drivers} ${info.drivers === 1 ? "motore o cilindro" : "tra motori e cilindri"}.` })]));
   }
@@ -496,7 +553,7 @@ export function start() {
       button(`Elimina punto${lost.length === 1 ? ` e ${lost[0]}` : lost.length ? ` e ${lost.length} elementi collegati` : ""}`, () => edit(() => removeItems(doc, new Set([p.id]))), "danger")));
     return out;
   }
-  const nameOf = (id: string) => { const l = linkOf(doc, id); return l ? linkTitle(l).replace(/^./, (c) => c.toLowerCase()) : `cilindro ${cylinderOf(doc, id)!.name}`; };
+  const nameOf = (id: string, d = doc) => { const l = linkOf(d, id); return l ? linkTitle(l, d).replace(/^./, (c) => c.toLowerCase()) : `cilindro ${cylinderOf(d, id)!.name}`; };
   /** collegamenti dell'elemento scelto, ognuno con il pulsante per toglierlo. Le misure non cambiano, quindi vale anche per gli elementi bloccati */
   function jointList(id: string): Node[] {
     const list = jointsOf(doc, id), hold = (at: string) => {
@@ -507,7 +564,7 @@ export function start() {
     const rows = list.map((j) => {
       const name = pointOf(doc, j.at)!.name, here = j.at === id;
       const text = j.type === "motor" ? `Motore di ${nameOf(j.link)}` : j.type === "hold" ? (here ? hold(j.at).replace(/^./, (c) => c.toUpperCase()) : `${name} scorre ${hold(j.at)}`)
-        : here ? nameOf(j.element).replace(/^./, (c) => c.toUpperCase()) : `${name}: ${[hold(j.at), j.others.length ? `con ${j.others.map(nameOf).join(", ")}` : ""].filter(Boolean).join(", ")}`;
+        : here ? nameOf(j.element).replace(/^./, (c) => c.toUpperCase()) : `${name}: ${[hold(j.at), j.others.length ? `con ${j.others.map((x) => nameOf(x)).join(", ")}` : ""].filter(Boolean).join(", ")}`;
       const b = button(j.type === "hinge" ? "Scollega" : "Togli", () => {
         const what = j.type === "motor" ? "Motore tolto" : j.type === "hold" ? `${name} non è più ${hold(j.at)}` : `${nameOf(j.element).replace(/^./, (c) => c.toUpperCase())}: scollegato il punto ${name}`;
         edit(() => { const free = disconnect(doc, j); if (here && free) sel = new Set([free]); }, true);
@@ -525,6 +582,9 @@ export function start() {
   function removeSelection() {
     const held = heldPoints(doc, sel);
     if (!held.length) {
+      // un punto che serve anche a un elemento nascosto resta: eliminarlo toglierebbe pure quello
+      const used = usedPoints(doc);
+      if (seen && [...sel].some((id) => !used.has(id))) { const ids = new Set([...sel].filter((id) => !used.has(id) || ownersOf(doc, id).every((e) => sees(e.id)))); edit(() => removeItems(doc, ids)); return; }
       const shared = sharedPoints(doc, sel), many = shared.length > 1;
       if (!shared.length) { edit(() => removeItems(doc, sel)); return; }
       edit(() => { for (const id of shared) splitAll(doc, id); }, true);
@@ -648,8 +708,8 @@ export function start() {
     if (sim) setMode(false);
     setTool("select"); caught = null;
     $("#toast").classList.remove("show");
-    const still = { ...doc, loads: [] };
-    openSkeleton(doc, (k) => imageTag() + drawMechanism(still, (id) => pointOf(still, id)!, { k, names: true }), (shape) => {
+    const still = { ...doc, loads: [] }, show = seen;
+    openSkeleton({ ...doc, points: shown(doc.points) }, (k) => imageTag() + drawMechanism(still, (id) => pointOf(still, id)!, { k, show, names: true }), (shape) => {
       edit(() => { if (isEmptySketch(shape.sketch)) delete doc.skeleton; else doc.skeleton = shape.sketch; }, true);
       if (doc.skeleton) opts.skeleton = true;
       syncView(); renderPalette(); refresh(); fit();
@@ -677,11 +737,11 @@ export function start() {
     }
     const fam = describe(doc);
     out.push(table([...(fam ? [["Tipo", fam] as [string, string]] : []), ["Gradi di libertà", String(info.dof)], ["Motori e cilindri", String(info.drivers)]]));
-    if (doc.links.length) out.push(h3("Misure"), ...doc.links.flatMap((l) => measureFields(l, true)));
-    const gr = doc.points.filter((p) => p.kind === "ground");
+    if (shown(doc.links).length) out.push(h3("Misure"), ...shown(doc.links).flatMap((l) => measureFields(l, true)));
+    const gr = shown(doc.points).filter((p) => p.kind === "ground");
     if (gr.length > 1) out.push(table(gr.slice(1).map((p) => [`Telaio ${gr[0]!.name}–${p.name}`, `${show(dist(gr[0]!, p))} mm`])));
-    for (const m of doc.motors) out.push(h3(`Motore in ${pointOf(doc, m.pivot)!.name}`), ...motorFields(m));
-    for (const c of doc.cylinders) out.push(h3(`Cilindro ${c.name}`), field("Corsa", c.stroke, "mm", (n) => { cylinderOf(doc, c.id)!.stroke = n; }, (n) => n > 0, `Corsa ${c.name}`), button("Ciclo e misure…", () => { sel = new Set([c.id]); refresh(); }, "link"));
+    for (const m of shown(doc.motors)) out.push(h3(`Motore in ${pointOf(doc, m.pivot)!.name}`), ...motorFields(m));
+    for (const c of shown(doc.cylinders)) out.push(h3(`Cilindro ${c.name}`), field("Corsa", c.stroke, "mm", (n) => { cylinderOf(doc, c.id)!.stroke = n; }, (n) => n > 0, `Corsa ${c.name}`), button("Ciclo e misure…", () => { sel = new Set([c.id]); refresh(); }, "link"));
     if (hasLoads(doc)) out.push(h3("Forze"), check("Il peso agisce verso il basso", doc.gravity, (v) => edit(() => { doc.gravity = v; })));
     return out;
   }
@@ -694,18 +754,19 @@ export function start() {
     out.push(table([["Ciclo", `${fmt(c.period, 3)} s`], ...(c.limits ? [["Corsa del motore", deg(c.limits.max - c.limits.min)] as [string, string]] : [])]));
     if (wild) out.push(note("Vicino al blocco velocità e forze crescono senza limite: i massimi non sono significativi."));
     if (ref) out.push(compareTable(ref));
-    for (const y of doc.cylinders) {
+    if (seen) out.push(note("Il calcolo comprende tutto il foglio. Qui e nel grafico ci sono solo gli elementi dei livelli visibili."));
+    for (const y of shown(doc.cylinders)) {
       const L = c.samples.map((s) => cylinderLength(c, s, y)), e = extremes(L), f = F?.drivers.find((d) => d.id === y.id), x = f && !wild ? extremes(f.effort) : null;
       out.push(h3(`Cilindro ${y.name}`), table([["Corsa", `${fmt(e.max - e.min, 1)} mm`], ["Lunghezza", `${fmt(e.min, 1)} … ${fmt(e.max, 1)} mm`],
         ...(x && x.max > 1e-6 ? [["Spinta massima", `${fmt(x.max, 1)} N ${when(doc, c, x.iMax)}`] as [string, string]] : []),
         ...(x && x.min < -1e-6 ? [["Tiro massimo", `${fmt(-x.min, 1)} N ${when(doc, c, x.iMin)}`] as [string, string]] : [])]));
     }
-    if (F && !wild) for (const m of doc.motors) {
+    if (F && !wild) for (const m of shown(doc.motors)) {
       const d = F.drivers.find((x) => x.id === m.id)!, t = extremes(d.effort.map(Math.abs)), w = extremes(d.power);
       out.push(h3(d.name), table([["Coppia massima", `${fmt(t.max, 3)} N·m ${when(doc, c, t.iMax)}`], ["Potenza massima", `${fmt(w.max, 2)} W ${when(doc, c, w.iMax)}`]]));
     }
-    if (F && !wild) out.push(h3("Reazioni massime"), table([...F.joints.map((j): [string, string] => [`Cerniera ${pointOf(doc, j.point)!.name}`, `${fmt(Math.max(...j.force), 1)} N`]),
-      ...F.guides.map((j): [string, string] => [`Guida di ${pointOf(doc, j.point)!.name}`, `${fmt(Math.max(...j.force), 1)} N`])]));
+    if (F && !wild) out.push(h3("Reazioni massime"), table([...F.joints.filter((j) => sees(j.point)).map((j): [string, string] => [`Cerniera ${pointOf(doc, j.point)!.name}`, `${fmt(Math.max(...j.force), 1)} N`]),
+      ...F.guides.filter((j) => sees(j.point)).map((j): [string, string] => [`Guida di ${pointOf(doc, j.point)!.name}`, `${fmt(Math.max(...j.force), 1)} N`])]));
     const mu = muOf(doc, c);
     if (mu) {
       const e = extremes(mu), t = table([["Minimo", `${deg(e.min)} ${when(doc, c, e.iMin)}`]]);
@@ -713,16 +774,16 @@ export function start() {
       out.push(h3("Angolo di trasmissione"), t);
       if (e.min < 40) out.push(note("Sotto 40° il meccanismo trasmette male la spinta e può incepparsi."));
     }
-    for (const g of doc.guides) {
+    for (const g of shown(doc.guides)) {
       const t = travelOf(doc, c, g.point);
       if (!t) continue;
       out.push(h3(`Corsoio ${pointOf(doc, g.point)!.name}`), table([["Corsa", `${fmt(t.max - t.min, 2)} mm`], ...t.dead.slice(0, 6).map((d, i): [string, string] => [`Punto morto ${i + 1}`, `manovella a ${deg(d.angle)}`])]));
     }
-    for (const g of doc.guides) {
+    for (const g of shown(doc.guides)) {
       const u = slotUse(doc, c, g.point);
       if (u) out.push(h3(`Perno ${pointOf(doc, g.point)!.name} nell'asola ${u.name}`), table([["Corsa del perno", `${fmt(u.max - u.min, 2)} mm`], ["Margine all'inizio", `${fmt(Math.max(0, u.min), 2)} mm`], ["Margine alla fine", `${fmt(Math.max(0, u.length - u.max), 2)} mm`]]));
     }
-    for (const p of movingPoints(doc).filter((q) => q.trace)) {
+    for (const p of shown(movingPoints(doc)).filter((q) => q.trace)) {
       const i = c.index.get(p.id)! * 2, xs = c.samples.map((s) => s.q[i]!), ys = c.samples.map((s) => s.q[i + 1]!), v = extremes(valuesOf(doc, c, "v", p.id)), a = extremes(valuesOf(doc, c, "a", p.id));
       const head = h3(`Punto ${p.name}`);
       const sw = el("span", { className: "swatch" });
@@ -731,9 +792,9 @@ export function start() {
       out.push(head, table([["Ingombro X × Y", `${fmt(Math.max(...xs) - Math.min(...xs), 1)} × ${fmt(Math.max(...ys) - Math.min(...ys), 1)} mm`],
         ...(wild ? [] : [["Velocità massima", `${fmt(v.max, 3)} m/s ${when(doc, c, v.iMax)}`], ["Accelerazione massima", `${fmt(a.max, 2)} m/s² ${when(doc, c, a.iMax)}`]] as [string, string][])]));
     }
-    const sw = movingLinks(doc).flatMap((l): [string, string][] => { const w = swingOf(doc, c, l.id); return w === null ? [] : [[linkTitle(l), deg(w)]]; });
+    const sw = shown(movingLinks(doc)).flatMap((l): [string, string][] => { const w = swingOf(doc, c, l.id); return w === null ? [] : [[linkTitle(l), deg(w)]]; });
     if (sw.length) out.push(h3("Oscillazione delle aste"), table(sw));
-    for (const m of doc.motors) out.push(h3(`Motore in ${pointOf(doc, m.pivot)!.name}`), ...motorFields(m));
+    for (const m of shown(doc.motors)) out.push(h3(`Motore in ${pointOf(doc, m.pivot)!.name}`), ...motorFields(m));
     if (!hasLoads(doc)) out.push(note("Per coppie e forze aggiungi in Disegno un carico a un punto o una massa a un'asta."));
     out.push(note("Trascina un punto del disegno, il cursore in basso o il grafico per portare il meccanismo in una posizione precisa."));
     return out;
@@ -746,8 +807,8 @@ export function start() {
       if (a != null || b != null) rows.push([`${name} [${unit}]`, a == null ? "–" : fmt(a, dec), b == null ? "–" : fmt(b, dec)]);
     };
     both("Ciclo", (_, c) => c.period, 2, "s");
-    for (const g of doc.guides) both(`Corsa ${pointOf(doc, g.point)!.name}`, (d, c) => { const t = c.index.has(g.point) ? travelOf(d, c, g.point) : null; return t && t.max - t.min; }, 2, "mm");
-    for (const p of movingPoints(doc).filter((q) => q.trace)) {
+    for (const g of shown(doc.guides)) both(`Corsa ${pointOf(doc, g.point)!.name}`, (d, c) => { const t = c.index.has(g.point) ? travelOf(d, c, g.point) : null; return t && t.max - t.min; }, 2, "mm");
+    for (const p of shown(movingPoints(doc)).filter((q) => q.trace)) {
       both(`Velocità max ${p.name}`, (_, c) => (c.index.has(p.id) ? peak(c, p.id, "v").value : null), 3, "m/s");
       both(`Acceler. max ${p.name}`, (_, c) => (c.index.has(p.id) ? peak(c, p.id, "a").value : null), 2, "m/s²");
     }
@@ -758,12 +819,101 @@ export function start() {
     const t = el("table", { className: "res wide" }, el("tr", {}, el("td"), el("th", { textContent: "Aperto" }), el("th", { textContent: ref.name })), ...rows.map((r) => el("tr", {}, ...r.map((x) => el("td", { textContent: x })))));
     return el("div", {}, h3("Confronto"), t);
   }
+  /** livelli della selezione: una spunta per ognuno, incerta se vale solo per una parte */
+  function layerFields(): Node[] {
+    const all = layersOf(doc), items = taggedOf(doc, sel);
+    if (all.length < 2) return sel.size > 1 && items.length ? [h3("Livelli"), button("Sposta in un livello nuovo", moveToNewLayer)] : [];
+    if (!items.length) {
+      const names = all.filter((y) => [...sel].some((id) => ownersOf(doc, id).some((e) => layerIds(doc, e).includes(y.id)))).map((y) => y.name);
+      return [h3("Livelli"), note(`${names.join(", ")}. Un punto segue gli elementi che unisce.`)];
+    }
+    const rows = all.map((y) => {
+      const n = items.filter((e) => layerIds(doc, e).includes(y.id)).length, row = check(y.name + (y.hidden ? " (nascosto)" : ""), n === items.length, (v) => {
+        let kept = 0;
+        edit(() => { kept = putInLayer(doc, sel, y.id, v); }, true);
+        if (kept) toast("Un elemento sta sempre in almeno un livello: prima spunta quello in cui metterlo");
+        else if (!sel.size) toast(`${items.length === 1 ? "L'elemento ora è" : "Gli elementi ora sono"} solo in livelli nascosti`);
+        if (rail === "layers") renderPalette();
+      });
+      row.querySelector("input")!.indeterminate = n > 0 && n < items.length;
+      return row;
+    });
+    return [h3("Livelli"), ...rows, button("Sposta in un livello nuovo", moveToNewLayer)];
+  }
+  function moveToNewLayer() {
+    const ids = new Set(sel);
+    let name = "";
+    edit(() => {
+      const y = addLayer(doc);
+      name = y.name;
+      putInLayer(doc, ids, y.id, true);
+      for (const o of layersOf(doc)) if (o.id !== y.id) putInLayer(doc, ids, o.id, false);
+    }, true);
+    rail = "layers"; renderPalette(); refresh();
+    toast(`Spostati in «${name}»`);
+  }
+  function layerPalette(): Node[] {
+    const all = layersOf(doc), act = activeLayer().id;
+    const items = [...doc.links, ...doc.cylinders].map((e) => layerIds(doc, e));
+    const again = (fn: () => boolean | void) => { edit(fn, true); renderPalette(); };
+    const rows = all.map((y) => {
+      const n = items.filter((ids) => ids.includes(y.id)).length, here = y.id === act && all.length > 1;
+      const eye = button("", () => toggleLayer(y.id), "icon eye"), name = el("input", { type: "text", value: y.name, maxLength: 60 });
+      eye.innerHTML = eyeIcon(!y.hidden);
+      eye.title = y.hidden ? "Mostra il livello" : "Nascondi il livello";
+      eye.setAttribute("aria-label", `${y.name}: visibile`);
+      eye.setAttribute("aria-pressed", String(!y.hidden));
+      eye.disabled = all.length < 2;
+      name.setAttribute("aria-label", "Nome del livello");
+      name.onchange = () => again(() => { const t = name.value.trim(); if (!t) return false; doc.layers ??= layersOf(doc); doc.layers.find((x) => x.id === y.id)!.name = t; });
+      const row = el("div", { className: `variant layer${here ? " on" : ""}${y.hidden ? " off" : ""}` }, el("div", { className: "layer-head" }, eye, name),
+        el("small", { textContent: `${n} ${n === 1 ? "elemento" : "elementi"}${here ? " · qui vanno i nuovi" : ""}` }));
+      if (all.length > 1) row.append(el("div", { className: "row" }, button("Solo questo", () => onlyLayer(y.id)),
+        ...(here ? [] : [button("Disegna qui", () => { current = y.id; showLayers((x) => x === y.id || !isOff(x)); })]),
+        button("Elimina", () => {
+          const into = here ? all.find((x) => x.id !== y.id && !x.hidden) ?? all.find((x) => x.id !== y.id)! : activeLayer();
+          let moved = 0;
+          again(() => { moved = removeLayer(doc, y.id, into.id); });
+          toast(`Livello «${y.name}» tolto${moved ? `: ${moved === 1 ? "un elemento passa" : `${moved} elementi passano`} a «${into.name}»` : ""}`);
+        }, "danger")));
+      return row;
+    });
+    const stack = el("div", { className: "stack" }, button("Nuovo livello", () => again(() => { current = addLayer(doc).id; }), "primary"),
+      button("Un livello per meccanismo", () => {
+        const y = activeLayer();
+        let made = 0;
+        again(() => { made = splitLayer(doc, y.id).length; if (!made) return false; });
+        toast(made ? `«${y.name}» diviso in ${made + 1} livelli` : `In «${y.name}» c'è un solo meccanismo: per dividerlo seleziona gli elementi e usa il pannello a destra`);
+      }), ...rows);
+    if (all.some((y) => y.hidden)) stack.append(button("Mostra tutti", () => showLayers(() => true)));
+    if (all.length > 1) stack.append(check("Livelli nascosti in trasparenza", opts.ghost, (v) => { opts.ghost = v; syncView(); render(); }));
+    return [title("Livelli"), note("Nascondi quello che non ti serve per lavorare sul resto. Cambia solo la vista: il calcolo comprende sempre tutto."), stack,
+      note("Per assegnare gli elementi selezionali: le spunte sono nel pannello a destra. Un elemento può stare in più livelli e si vede se almeno uno è visibile."),
+      note("Eliminare un livello non elimina i suoi elementi.")];
+  }
+  const eyeIcon = (on: boolean) => `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10 C5 5 15 5 18 10 C15 15 5 15 2 10 Z"/><circle cx="10" cy="10" r="2.4"/>${on ? "" : `<path d="M4 17 L16 3"/>`}</svg>`;
+  /** menu dei livelli in basso, che resta anche in Simula */
+  function syncLayers() {
+    const all = layersOf(doc), box = $("#layer-menu"), on = all.filter((y) => !y.hidden).length;
+    box.hidden = all.length < 2;
+    box.classList.toggle("partial", on < all.length);
+    box.querySelector("summary")!.textContent = `${on < all.length ? `Livelli ${on} di ${all.length}` : "Livelli"} ▾`;
+    $("#layer-menu-body").replaceChildren(...all.map((y) => {
+      const b = button("Solo", () => onlyLayer(y.id), "link");
+      b.setAttribute("aria-label", `Solo ${y.name}`);
+      return el("div", { className: "layer-row" }, check(y.name, !y.hidden, () => toggleLayer(y.id)), b);
+    }), button("Mostra tutti", () => showLayers(() => true)));
+  }
   function renderPanel() {
     const box = $("#properties"), top = box.scrollTop;
     const p = sel.size === 1 ? pointOf(doc, [...sel][0]!) : undefined, l = sel.size === 1 ? linkOf(doc, [...sel][0]!) : undefined, y = sel.size === 1 ? cylinderOf(doc, [...sel][0]!) : undefined, k = sel.size === 1 ? slotOf(doc, [...sel][0]!) : undefined;
     const nodes = sim && cycle ? resultPanel() : p ? pointPanel(p) : l ? linkPanel(l) : y ? cylinderPanel(y) : k ? slotPanel(k) : sel.size > 1
       ? [h2(`${sel.size} elementi selezionati`), ...pairFields(), note("Unisci in un corpo rigido blocca tra loro i punti e le aste scelti."), el("div", { className: "actions" }, button("Unisci in un corpo rigido", () => runCommand("join")), button("Elimina", () => runCommand("delete"), "danger"))]
       : docPanel();
+    if (!sim && sel.size) {
+      const last = nodes[nodes.length - 1] as Element, fields = layerFields();
+      if (last.classList.contains("actions")) nodes.splice(-1, 0, ...fields); else nodes.push(...fields);
+    }
     box.replaceChildren(...nodes);
     box.scrollTop = top;
   }
@@ -787,7 +937,9 @@ export function start() {
         note("Le misure si cambiano nel pannello a destra: le altre aste restano uguali."),
         note("Scheletro (K): linee, archi e circonferenze quotate a cui agganciare gli elementi."),
         note("Doppio clic su un'asta: la quoti da sola con distanze, angoli e linee di costruzione, e la blocchi."));
-    } else if (rail === "skeleton") box.replaceChildren(...skeletonPalette());
+      if (layersOf(doc).length > 1) box.insertBefore(note(`Gli elementi nuovi vanno in «${activeLayer().name}».`), grid.nextSibling);
+    } else if (rail === "layers") box.replaceChildren(...layerPalette());
+    else if (rail === "skeleton") box.replaceChildren(...skeletonPalette());
     else if (rail === "synth") box.replaceChildren(...synthPalette());
     else if (rail === "variants") box.replaceChildren(...variantPalette());
     else if (rail === "image") box.replaceChildren(...imagePalette());
@@ -874,8 +1026,8 @@ export function start() {
   }
 
   // --- varianti --------------------------------------------------------------------------
-  /** sfondo e scheletro appartengono al foglio, non alla variante */
-  const plain = (d: MechDoc): MechDoc => { const { background: _, skeleton: __, ...rest } = structuredClone(d); return { ...rest, variants: [] }; };
+  /** sfondo, scheletro ed elenco dei livelli appartengono al foglio, non alla variante */
+  const plain = (d: MechDoc): MechDoc => { const { background: _, skeleton: __, layers: ___, ...rest } = structuredClone(d); return { ...rest, variants: [] }; };
   function variantPalette(): Node[] {
     const add = button("Salva come variante", () => {
       edit(() => { let n = 1; while (doc.variants.some((v) => v.name === `Variante ${n}`)) n++; doc.variants.push({ id: newId(doc, "v"), name: `Variante ${n}`, doc: plain(doc) }); });
@@ -888,7 +1040,7 @@ export function start() {
       const on = compare === v.id;
       return el("div", { className: `variant${on ? " on" : ""}` }, name, el("div", { className: "row" },
         button(on ? "Togli confronto" : "Confronta", () => { compare = on ? null : v.id; if (compare && !reference()) { compare = null; toast("Questa variante non si muove: non si può confrontare"); } renderPalette(); refresh(); }),
-        button("Apri", () => { edit(() => { const { variants, background, skeleton } = doc; doc = { ...structuredClone(v.doc), name: doc.name, variants, ...(background ? { background } : {}), ...(skeleton ? { skeleton } : {}) }; sel.clear(); }); renderPalette(); fit(); }),
+        button("Apri", () => { edit(() => { const { variants, background, skeleton, layers } = doc; doc = { ...structuredClone(v.doc), name: doc.name, variants, ...(background ? { background } : {}), ...(skeleton ? { skeleton } : {}), ...(layers ? { layers } : {}) }; sel.clear(); }, false, true); renderPalette(); fit(); }),
         button("Elimina", () => { edit(() => { doc.variants = doc.variants.filter((x) => x.id !== v.id); }); renderPalette(); }, "danger")));
     });
     return [title("Varianti"), el("div", { className: "stack" }, add, ...list),
@@ -936,7 +1088,7 @@ export function start() {
   }
 
   function insert(src: MechDoc) {
-    if (!doc.points.length && !doc.skeleton && !doc.background) { src = { ...src }; open(src, null, true); return; }
+    if (!doc.points.length && !doc.skeleton && !doc.background && !doc.layers) { src = { ...src }; open(src, null, true); return; }
     edit(() => {
       const a = bounds(doc.points), b = bounds(src.points)!;
       sel = new Set(mergeDoc(doc, src, a ? Math.ceil((a.x1 - b.x0 + 60) / 10) * 10 : 0, 0));
@@ -1012,7 +1164,8 @@ export function start() {
       const a = s.id ? pointOf(doc, s.id)! : s.slot ? inSlot(s.slot, s.from) : s.link ? addOnLink(linkOf(doc, s.link)!, s.from, e) : addPoint(doc, s.from.x, s.from.y);
       const b = end?.type === "point" ? pointOf(doc, end.p.id)! : end?.type === "slot" && !(s.id && linkOf(doc, end.s.link)!.points.includes(s.id)) ? inSlot(end.s.id, w) : endLink ? addOnLink(linkOf(doc, endLink.id)!, w, e) : addPoint(doc, to.x, to.y);
       if (tool === "cylinder" && doc.cylinders.some((c) => (c.a === a.id && c.b === b.id) || (c.a === b.id && c.b === a.id))) { toast("Tra questi due punti c'è già un cilindro"); return false; }
-      const l = tool === "cylinder" ? addCylinder(doc, a.id, b.id) : addLink(doc, [a.id, b.id]);
+      const had = new Set(doc.links.map((x) => x.id)), l = tool === "cylinder" ? addCylinder(doc, a.id, b.id) : addLink(doc, [a.id, b.id]);
+      if (had.has(l.id) && !sees(l.id)) { toast(`Tra questi due punti c'è già ${nameOf(l.id)}, in un livello nascosto`); return false; }
       sel = new Set([l.id]);
     });
   }
@@ -1131,7 +1284,7 @@ export function start() {
     } else if (drag.kind === "marquee") {
       marquee!.b = w;
       const { a, b } = marquee!, inside = (p: Pt) => p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x) && p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y);
-      sel = new Set([...drag.keep, ...doc.points.filter(inside).map((p) => p.id), ...doc.links.filter((l) => l.points.every((id) => inside(pointOf(doc, id)!))).map((l) => l.id), ...doc.cylinders.filter((c) => inside(pointOf(doc, c.a)!) && inside(pointOf(doc, c.b)!)).map((c) => c.id)]);
+      sel = new Set([...drag.keep, ...shown(doc.points).filter(inside).map((p) => p.id), ...shown(doc.links).filter((l) => l.points.every((id) => inside(pointOf(doc, id)!))).map((l) => l.id), ...shown(doc.cylinders).filter((c) => inside(pointOf(doc, c.a)!) && inside(pointOf(doc, c.b)!)).map((c) => c.id)]);
       render();
     } else if (drag.kind === "scrub") scrubTo(drag.id, w);
     else if (drag.kind === "image") { const g = doc.background!; g.x = drag.x + w.x - drag.from.x; g.y = drag.y + w.y - drag.from.y; render(); }
@@ -1173,7 +1326,7 @@ export function start() {
     if (d?.kind === "move" && d.moved) {
       if (e.type === "pointercancel") { doc = JSON.parse(d.before) as MechDoc; afterChange(); return; }
       const p = d.ids.length === 1 ? pointOf(doc, d.ids[0]!)! : null;
-      const over = p && !e.altKey ? doc.points.find((q) => q.id !== p.id && dist(p, q) < 1e-9) : undefined;
+      const over = p && !e.altKey ? shown(doc.points).find((q) => q.id !== p.id && dist(p, q) < 1e-9) : undefined;
       if (p && over) { const no = mergePoints(doc, p.id, over.id); if (no) toast(no); else sel = new Set([over.id]); }
       else if (p && !e.altKey && p.kind === "free" && !guideOf(doc, p.id) && !slotEnds(doc).has(p.id)) {
         // lasciato sopra un'asola, il punto diventa il suo perno
@@ -1250,7 +1403,7 @@ export function start() {
   function seriesFor(q: Quantity): Series[] {
     const c = cycle!, of = QUANTITIES.find((x) => x.id === q)!.of, F = forces(), ref = reference();
     if (of !== "other") {
-      const items = of === "point" ? movingPoints(doc).filter((p) => p.trace).map((p) => ({ id: p.id, name: `Punto ${p.name}` })) : movingLinks(doc).map((l) => ({ id: l.id, name: linkTitle(l) }));
+      const items = of === "point" ? shown(movingPoints(doc)).filter((p) => p.trace).map((p) => ({ id: p.id, name: `Punto ${p.name}` })) : shown(movingLinks(doc)).map((l) => ({ id: l.id, name: linkTitle(l) }));
       return items.slice(0, 8).map((it) => {
         const same = ref && (of === "point" ? ref.c.index.has(it.id) : linkOf(ref.doc, it.id));
         return { ...it, color: colorOf(it.id), values: valuesOf(doc, c, q, it.id), ...(same ? { ref: aligned(ref, valuesOf(ref.doc, ref.c, q, it.id)) } : {}) };
@@ -1260,11 +1413,11 @@ export function start() {
       const v = muOf(doc, c), r = ref && muOf(ref.doc, ref.c);
       return v ? [{ id: "mu", name: "Trasmissione", color: "var(--s1)", values: v, ...(ref && r ? { ref: aligned(ref, r) } : {}) }] : [];
     }
-    if (q === "stroke") return doc.cylinders.map((y) => { const L = c.samples.map((s) => cylinderLength(c, s, y)), lo = Math.min(...L); return { id: y.id, name: `Cilindro ${y.name}`, color: colorOf(y.id), values: L.map((x) => x - lo) }; });
+    if (q === "stroke") return shown(doc.cylinders).map((y) => { const L = c.samples.map((s) => cylinderLength(c, s, y)), lo = Math.min(...L); return { id: y.id, name: `Cilindro ${y.name}`, color: colorOf(y.id), values: L.map((x) => x - lo) }; });
     if (!F) return [];
-    if (q === "reaction") return F.joints.slice(0, 8).map((j, i) => ({ id: j.point, name: `Cerniera ${pointOf(doc, j.point)!.name}`, color: `var(--s${i + 1})`, values: j.force }));
+    if (q === "reaction") return F.joints.filter((j) => sees(j.point)).slice(0, 8).map((j, i) => ({ id: j.point, name: `Cerniera ${pointOf(doc, j.point)!.name}`, color: `var(--s${i + 1})`, values: j.force }));
     const R = ref && computeForces(ref.doc, ref.c);
-    return F.drivers.filter((d) => q === "power" || d.type === (q === "torque" ? "motor" : "cylinder")).slice(0, 8).map((d) => {
+    return F.drivers.filter((d) => sees(d.id)).filter((d) => q === "power" || d.type === (q === "torque" ? "motor" : "cylinder")).slice(0, 8).map((d) => {
       const k = q === "power" ? "power" as const : "effort" as const, r = R?.drivers.find((x) => x.id === d.id);
       return { id: d.id, name: d.name, color: colorOf(d.id), values: d[k], ...(ref && r ? { ref: aligned(ref, r[k]) } : {}) };
     });
@@ -1275,7 +1428,7 @@ export function start() {
   function drawGraph() {
     if (!cycle) return;
     const q = graphQ.value as Quantity, of = QUANTITIES.find((x) => x.id === q)!.of;
-    const empty = EMPTY[q] ?? (of === "point" ? "Attiva la traiettoria di un punto per vederlo qui." : !hasLoads(doc) ? "Aggiungi in Disegno un carico a un punto o una massa a un'asta." : q === "torque" ? "Il meccanismo non ha motori." : "Il meccanismo non ha cilindri.");
+    const empty = seen ? "Nei livelli visibili non c'è niente da mostrare per questa grandezza." : EMPTY[q] ?? (of === "point" ? "Attiva la traiettoria di un punto per vederlo qui." : !hasLoads(doc) ? "Aggiungi in Disegno un carico a un punto o una massa a un'asta." : q === "torque" ? "Il meccanismo non ha motori." : "Il meccanismo non ha cilindri.");
     graph.draw(doc, cycle, q, seriesFor(q), empty);
   }
   let last = 0;
@@ -1296,7 +1449,7 @@ export function start() {
   const JOIN = `<path d="M4 15 L10 4 L16 15 Z"/><circle cx="4" cy="15" r="1.6"/><circle cx="10" cy="4" r="1.6"/><circle cx="16" cy="15" r="1.6"/>`;
   function transform(fn: (p: Pt) => Pt, angle: (a: number) => number, mirror = false) {
     edit(() => {
-      const ids = sel.size ? selPoints() : new Set(doc.points.map((p) => p.id)), b = bounds(doc.points.filter((p) => ids.has(p.id)));
+      const ids = sel.size ? selPoints() : new Set(shown(doc.points).map((p) => p.id)), b = bounds(doc.points.filter((p) => ids.has(p.id)));
       if (!b) return;
       const c = gridPt({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 });
       for (const p of doc.points) if (ids.has(p.id)) { const q = fn({ x: p.x - c.x, y: p.y - c.y }); p.x = c.x + q.x; p.y = c.y + q.y; }
@@ -1330,12 +1483,12 @@ export function start() {
   }
   function duplicate() {
     const ids = selPoints();
-    const part: MechDoc = { ...emptyDoc(), points: doc.points.filter((p) => ids.has(p.id)), links: doc.links.filter((l) => l.points.every((p) => ids.has(p))) };
+    const part: MechDoc = { ...emptyDoc(), points: doc.points.filter((p) => ids.has(p.id)), links: shown(doc.links).filter((l) => l.points.every((p) => ids.has(p))) };
     const has = new Set(part.links.map((l) => l.id));
     part.guides = doc.guides.filter((g: MGuide) => ids.has(g.point) && (g.on.type === "ground" || has.has(guideLink(doc, g)!)));
     part.slots = doc.slots.filter((k) => has.has(k.link));
     part.motors = doc.motors.filter((m) => has.has(m.link));
-    part.cylinders = doc.cylinders.filter((c) => ids.has(c.a) && ids.has(c.b));
+    part.cylinders = shown(doc.cylinders).filter((c) => ids.has(c.a) && ids.has(c.b));
     part.loads = doc.loads.filter((l) => ids.has(l.point));
     edit(() => { sel = new Set(mergeDoc(doc, part, gridStep() * 3, -gridStep() * 3)); });
   }
@@ -1346,18 +1499,22 @@ export function start() {
     act("redo", "Ripeti", "Ripeti", ICON.redo, () => travelBack(redo, undo), { keys: [{ key: "y", mod: true }, { key: "z", mod: true, shift: true }], enabled: () => !sim && redo.length > 0 }),
     act("duplicate", "Duplica", "Duplica la selezione", ICON.duplicate, duplicate, { keys: [{ key: "d", mod: true }], enabled: some }),
     act("delete", "Elimina", "Elimina la selezione. Da un punto toglie prima i collegamenti", ICON.delete, removeSelection, { keys: [{ key: "delete" }, { key: "backspace" }], enabled: some, danger: true }),
-    act("select-all", "Seleziona tutto", "Seleziona tutto il foglio", ICON.selectAll, () => { setTool("select"); sel = new Set([...doc.points, ...doc.links, ...doc.cylinders, ...doc.slots].map((x) => x.id)); refresh(); }, { keys: [{ key: "a", mod: true }], enabled: any }),
+    act("select-all", "Seleziona tutto", "Seleziona tutto quello che si vede sul foglio", ICON.selectAll, () => { setTool("select"); sel = new Set([...doc.points, ...doc.links, ...doc.cylinders, ...doc.slots].map((x) => x.id).filter(sees)); refresh(); }, { keys: [{ key: "a", mod: true }], enabled: any }),
     act("join", "Unisci", "Unisci aste e punti selezionati in un solo corpo rigido", JOIN, join, { keys: [{ key: "u" }], enabled: () => !sim && sel.size > 1 }),
     act("element", "Quota", "Quota e blocca l'elemento selezionato in un foglio a parte", `<path d="M3 15 L17 15M3 12v5M17 12v5"/><path d="M5 9 L15 4" stroke-width="4"/>`, () => { const l = pickedLink(); if (l) editElement(l); }, { keys: [{ key: "q" }], enabled: () => !sim && !!pickedLink() }),
     act("skeleton", "Scheletro", "Disegna o modifica lo scheletro di riferimento", `<path d="M3 17 L10 3 L17 17 Z" stroke-dasharray="3 2"/><circle cx="10" cy="12" r="3.4"/>`, editSkeleton, { keys: [{ key: "k" }] }),
+    act("layers", "Livelli", "Mostra o nascondi parti del foglio", `<path d="M10 3 L18 7.5 L10 12 L2 7.5 Z"/><path d="M2 11 L10 15.5 L18 11M2 14 L10 18.5 L18 14"/>`, () => { rail = "layers"; if (!TOOLS.some((x) => x.id === tool)) setTool("select"); renderPalette(); refresh(); }, { keys: [{ key: "l" }] }),
     act("rotate", "Ruota", "Ruota di 90° (la selezione o tutto)", ICON.rotate90, () => transform((p) => ({ x: p.y, y: -p.x }), (a) => a - 90), { keys: [{ key: "r" }], enabled: any }),
     act("mirror-h", "Specchia ↔", "Specchia sinistra ↔ destra (la selezione o tutto)", ICON.mirrorH, () => transform((p) => ({ x: -p.x, y: p.y }), (a) => -a, true), { keys: [{ key: "h" }], enabled: any }),
     act("mirror-v", "Specchia ↕", "Specchia alto ↕ basso (la selezione o tutto)", ICON.mirrorV, () => transform((p) => ({ x: p.x, y: -p.y }), (a) => -a, true), { enabled: any }),
   ];
-  const LAYOUT = [{ name: "Cronologia", ids: ["undo", "redo"] }, { name: "Modifica", ids: ["duplicate", "delete"] }, { name: "Selezione", ids: ["select-all", "join", "element"] }, { name: "Riferimento", ids: ["skeleton"] }, { name: "Trasforma", ids: ["rotate", "mirror-h", "mirror-v"] }];
+  const LAYOUT = [{ name: "Cronologia", ids: ["undo", "redo"] }, { name: "Modifica", ids: ["duplicate", "delete"] }, { name: "Selezione", ids: ["select-all", "join", "element"] }, { name: "Riferimento", ids: ["skeleton", "layers"] }, { name: "Trasforma", ids: ["rotate", "mirror-h", "mirror-v"] }];
 
-  let toastTimer = 0;
+  let toastTimer = 0, said = "";
+  /** avviso che si aggiunge al messaggio del comando, senza coprirlo */
+  function warn(t: string) { said = ""; queueMicrotask(() => toast(said ? `${said}. ${t}` : t)); }
   function toast(t: string) {
+    said = t;
     const b = $("#toast");
     b.textContent = t; b.classList.add("show");
     clearTimeout(toastTimer);
@@ -1404,7 +1561,7 @@ export function start() {
     if (anchor) box.querySelector(`[id="${CSS.escape(anchor)}"]`)?.scrollIntoView();
   }
   function exportSvg() {
-    const pts: Pt[] = [...doc.points, ...traces().flatMap((t) => t.points)], s = sample(), pos = posAt(s), b = bounds([...pts, ...doc.points.map((p) => pos(p.id)), ...(doc.skeleton && opts.skeleton ? skeletonExtent(doc.skeleton) : [])]);
+    const pts: Pt[] = [...shown(doc.points), ...traces().flatMap((t) => t.points)], s = sample(), pos = posAt(s), b = bounds([...pts, ...shown(doc.points).map((p) => pos(p.id)), ...(doc.skeleton && opts.skeleton ? skeletonExtent(doc.skeleton) : [])]);
     if (!b) return;
     const m = 50 / view.k, w = b.x1 - b.x0 + 2 * m, h = b.y1 - b.y0 + 2 * m;
     // il file non ha il foglio di stile: si scrivono i colori effettivi del tema chiaro
@@ -1424,7 +1581,7 @@ export function start() {
     "import": () => $<HTMLInputElement>("#file-input").click(),
     "export": () => send("motiontrack", JSON.stringify(pack(doc), null, 1), "application/json"),
     "export-svg": exportSvg,
-    "export-dxf": () => { if (doc.points.length) send("dxf", toDxf(doc, posAt(sample()), cycle && opts.traces ? tracesOf(doc, cycle, false).map((t) => (t.closed ? [...t.points, t.points[0]!] : t.points)) : [], travels()), "application/dxf"); else toast("Il foglio è vuoto"); },
+    "export-dxf": () => { if (doc.points.length) send("dxf", toDxf({ ...doc, points: shown(doc.points), links: shown(doc.links), cylinders: shown(doc.cylinders), slots: shown(doc.slots) }, posAt(sample()), cycle && opts.traces ? tracesOf(doc, cycle, false).map((t) => (t.closed ? [...t.points, t.points[0]!] : t.points)) : [], travels()), "application/dxf"); else toast("Il foglio è vuoto"); },
     "export-csv": () => { if (cycle) send("csv", csv(doc, cycle, forces()), "text/csv"); else toast("Prima completa il meccanismo: i dati vengono dalla simulazione"); },
     "manual": () => showManual(),
     "close-dialog": closeDialogs,
@@ -1436,7 +1593,7 @@ export function start() {
   }
   document.addEventListener("click", (e) => {
     const t = e.target as Element, b = t.closest<HTMLElement>("[data-act]");
-    for (const d of document.querySelectorAll<HTMLDetailsElement>("details.menu[open]")) if (!d.contains(t) || (b && d.id === "file-menu")) d.open = false;
+    for (const d of document.querySelectorAll<HTMLDetailsElement>("details.menu[open]")) if ((t.isConnected && !d.contains(t)) || (b && d.id === "file-menu")) d.open = false;
     if (t.classList.contains("overlay")) closeDialogs();
     const r = t.closest<HTMLElement>("[data-rail]");
     if (r) { rail = r.dataset.rail as Rail; if (!TOOLS.some((x) => x.id === tool)) setTool("select"); renderPalette(); refresh(); }
@@ -1508,8 +1665,8 @@ export function start() {
   $("#app-version").textContent = `v${__APP_VERSION__}`;
   $("#cmdbar").innerHTML = barHtml(commands, LAYOUT);
   for (const [id, icon] of [["zoom-out", ICON.zoomOut], ["zoom-in", ICON.zoomIn], ["fit", ICON.fit]] as const) $(`#view-tools [data-act="${id}"]`).innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${icon}</svg>`;
-  const labels: [keyof typeof opts, string][] = [["grid", "Griglia"], ["snap", "Aggancio alla griglia (Alt lo sospende)"], ["traces", "Traiettorie"], ["names", "Nomi dei punti"], ["lengths", "Lunghezze delle aste"], ["vectors", "Vettori velocità in Simula"], ["loads", "Carichi"], ["image", "Immagine di sfondo"], ["skeleton", "Scheletro di riferimento"]];
-  syncView = () => $("#view-filter-body").replaceChildren(...labels.map(([k, t]) => check(t, opts[k], (v) => { opts[k] = v; if (k === "skeleton" && rail === "skeleton") renderPalette(); refresh(); })));
+  const labels: [keyof typeof opts, string][] = [["grid", "Griglia"], ["snap", "Aggancio alla griglia (Alt lo sospende)"], ["traces", "Traiettorie"], ["names", "Nomi dei punti"], ["lengths", "Lunghezze delle aste"], ["vectors", "Vettori velocità in Simula"], ["loads", "Carichi"], ["image", "Immagine di sfondo"], ["skeleton", "Scheletro di riferimento"], ["ghost", "Livelli nascosti in trasparenza"]];
+  syncView = () => $("#view-filter-body").replaceChildren(...labels.map(([k, t]) => check(t, opts[k], (v) => { opts[k] = v; if (k === rail || (k === "ghost" && rail === "layers")) renderPalette(); refresh(); })));
   syncView();
   const d = loadDraft();
   if (d && (d.doc.points.length || d.doc.background || d.doc.skeleton)) { doc = unpack(d.doc); project = { id: d.id, dirty: d.dirty }; } else doc = EXAMPLES[0]!.build();

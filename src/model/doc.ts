@@ -4,6 +4,8 @@
  * sono quelle che si ricavano dalle coordinate dei punti.
  */
 
+import { settleLayers } from "./layers";
+
 export type PointKind = "free" | "ground";
 
 export interface MPoint {
@@ -17,7 +19,12 @@ export interface MPoint {
   trace: boolean;
   /** cerniera a telaio con la posizione bloccata */
   locked?: boolean;
+  /** livelli di un punto isolato; gli altri seguono gli elementi che uniscono */
+  layers?: string[];
 }
+
+/** livello del foglio: raggruppa gli elementi da mostrare insieme. Non entra nel calcolo */
+export interface MLayer { id: string; name: string; hidden?: boolean }
 
 /** corpo rigido: un'asta (due punti) o un corpo con più punti */
 export interface MLink {
@@ -30,6 +37,8 @@ export interface MLink {
   locked?: boolean;
   /** quote e geometrie di costruzione dell'elemento */
   sketch?: MSketch;
+  /** livelli in cui sta l'elemento: si vede se almeno uno è visibile */
+  layers?: string[];
 }
 
 /** asola in un corpo: `a` e `b` sono i centri dei due estremi. Con `c` è un arco centrato in `c` (al massimo mezzo giro) */
@@ -127,6 +136,7 @@ export interface MCylinder {
   /** disegnato con lo stelo tutto dentro o tutto fuori */
   from: "in" | "out";
   program: Program;
+  layers?: string[];
 }
 
 /** carico su un punto: forza costante (N), resistenza opposta al moto (N), massa concentrata (kg) */
@@ -169,6 +179,8 @@ export interface MechDoc {
   background?: MBackground;
   /** scheletro di riferimento: guida il disegno e non entra nel calcolo */
   skeleton?: MSketch;
+  /** livelli del foglio, validi anche per le varianti. Senza elenco c'è un livello solo */
+  layers?: MLayer[];
 }
 
 export const emptySketch = (): MSketch => ({ nodes: [], lines: [], circles: [], arcs: [], cons: [] });
@@ -202,7 +214,7 @@ export const dist = (a: { x: number; y: number }, b: { x: number; y: number }) =
 
 /** primo id libero con il prefisso dato: p1, p2… */
 export function newId(d: MechDoc, prefix: string): string {
-  const used = new Set([...d.points, ...d.links, ...d.guides, ...d.slots, ...d.motors, ...d.cylinders, ...d.variants].map((e) => e.id));
+  const used = new Set([...d.points, ...d.links, ...d.guides, ...d.slots, ...d.motors, ...d.cylinders, ...d.variants, ...(d.layers ?? [])].map((e) => e.id));
   let n = 1;
   while (used.has(prefix + n)) n++;
   return prefix + n;
@@ -413,12 +425,13 @@ export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number): stri
   for (const p of src.points) {
     const n = addPoint(d, p.x + dx, p.y + dy, p.kind, p.trace);
     if (p.locked) n.locked = true;
+    if (p.layers) n.layers = [...p.layers];
     map.set(p.id, n.id);
   }
   const lm = new Map<string, string>();
   const m = (id: string) => map.get(id)!;
   for (const l of src.links) {
-    const n: MLink = { id: newId(d, "l"), name: nextLinkName(d), points: l.points.map(m), ...(l.mass ? { mass: l.mass } : {}), ...(l.locked ? { locked: true } : {}) };
+    const n: MLink = { id: newId(d, "l"), name: nextLinkName(d), points: l.points.map(m), ...(l.mass ? { mass: l.mass } : {}), ...(l.locked ? { locked: true } : {}), ...(l.layers ? { layers: [...l.layers] } : {}) };
     d.links.push(n);
     lm.set(l.id, n.id);
   }
@@ -437,7 +450,7 @@ export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number): stri
       on: g.on.type === "ground" ? { ...g.on } : g.on.type === "slot" ? { type: "slot", slot: sm.get(g.on.slot)! } : { type: "link", link: lm.get(g.on.link)!, a: m(g.on.a), b: m(g.on.b) } });
   }
   for (const o of src.motors) d.motors.push({ id: newId(d, "m"), pivot: m(o.pivot), link: lm.get(o.link)!, rpm: o.rpm, ...(o.swing ? { swing: structuredClone(o.swing) } : {}) });
-  for (const c of src.cylinders) Object.assign(addCylinder(d, m(c.a), m(c.b)), { stroke: c.stroke, from: c.from, program: { ...c.program } });
+  for (const c of src.cylinders) Object.assign(addCylinder(d, m(c.a), m(c.b)), { stroke: c.stroke, from: c.from, program: { ...c.program }, ...(c.layers ? { layers: [...c.layers] } : {}) });
   for (const l of src.loads) setLoad(d, m(l.point), { ...l, point: m(l.point) });
   return [...map.values()];
 }
@@ -457,13 +470,15 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
   const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
   const seen = new Set<string>();
   const fresh = (id: unknown) => idOk(id) && !seen.has(id) && !!seen.add(id);
+  /** livelli di un elemento: quelli che non esistono si scartano dopo */
+  const tags = (v: unknown) => { const y = Array.isArray(v) ? [...new Set(v.filter(idOk))] : []; return y.length ? { layers: y } : {}; };
   const d = emptyDoc(typeof r.name === "string" && r.name ? r.name.slice(0, 200) : undefined);
   d.points = arr<MPoint>(r.points).filter((p) => num(p.x) && num(p.y) && fresh(p.id))
-    .map((p) => ({ id: p.id, name: String(p.name ?? p.id), x: p.x, y: p.y, kind: p.kind === "ground" ? "ground" : "free", trace: !!p.trace, ...(p.locked && p.kind === "ground" ? { locked: true } : {}) }));
+    .map((p) => ({ id: p.id, name: String(p.name ?? p.id), x: p.x, y: p.y, kind: p.kind === "ground" ? "ground" : "free", trace: !!p.trace, ...(p.locked && p.kind === "ground" ? { locked: true } : {}), ...tags(p.layers) }));
   const has = new Set(d.points.map((p) => p.id));
   d.links = arr<MLink>(r.links).filter((l) => Array.isArray(l.points) && fresh(l.id))
     .map((l) => ({ id: l.id, name: String(l.name ?? l.id), points: [...new Set(l.points)].filter((p) => has.has(p)), ...(num(l.mass) && l.mass > 0 ? { mass: l.mass } : {}),
-      ...(l.locked === true ? { locked: true } : {}), ...(l.sketch ? { sketch: readSketch(l.sketch) } : {}) }))
+      ...(l.locked === true ? { locked: true } : {}), ...(l.sketch ? { sketch: readSketch(l.sketch) } : {}), ...tags(l.layers) }))
     .filter((l) => l.points.length >= 2);
   d.slots = arr<MSlot>(r.slots).filter((x) => num(x.width) && x.width > 0 && fresh(x.id))
     .map((x) => ({ id: x.id, name: String(x.name ?? x.id), link: x.link, a: x.a, b: x.b, ...(typeof x.c === "string" ? { c: x.c } : {}), width: x.width }));
@@ -480,7 +495,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
     .map((m) => ({ id: m.id, pivot: m.pivot, link: m.link, rpm: m.rpm,
       ...(m.swing && num(m.swing.angle) ? { swing: { angle: m.swing.angle, program: program(m.swing.program) } } : {}) }));
   d.cylinders = arr<MCylinder>(r.cylinders).filter((c) => num(c.stroke) && fresh(c.id))
-    .map((c) => ({ id: c.id, name: String(c.name ?? c.id), a: c.a, b: c.b, stroke: c.stroke, from: c.from === "out" ? "out" : "in", program: program(c.program) }));
+    .map((c) => ({ id: c.id, name: String(c.name ?? c.id), a: c.a, b: c.b, stroke: c.stroke, from: c.from === "out" ? "out" : "in", program: program(c.program), ...tags(c.layers) }));
   const n0 = (v: unknown) => (num(v) ? v : 0);
   for (const l of arr<MLoad>(r.loads)) if (has.has(l.point)) setLoad(d, l.point, { fx: n0(l.fx), fy: n0(l.fy), resist: Math.max(0, n0(l.resist)), mass: Math.max(0, n0(l.mass)) });
   d.gravity = r.gravity !== false;
@@ -489,10 +504,17 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
     d.background = { image: b.image, x: b.x, y: b.y, width: b.width, ratio: b.ratio, opacity: num(b.opacity) ? Math.min(1, Math.max(0.05, b.opacity)) : 0.5 };
   }
   if (top && r.skeleton) d.skeleton = readSketch(r.skeleton);
+  if (top) {
+    const y = arr<MLayer>(r.layers).filter((x) => fresh(x.id)).map((x): MLayer => ({ id: x.id, name: String(x.name ?? x.id).slice(0, 60), ...(x.hidden === true ? { hidden: true } : {}) }));
+    if (y.length && y.every((x) => x.hidden)) delete y[0]!.hidden;
+    if (y.length) d.layers = y;
+  }
   if (top) d.variants = arr<MVariant>(r.variants).filter((v) => fresh(v.id)).flatMap((v) => {
     try { return [{ id: v.id, name: String(v.name ?? v.id), doc: readDoc(v.doc, false) }]; } catch { return []; }
   });
   prune(d);
+  // nei file un elemento senza livello, o con uno che non c'è più, sta nel primo
+  if (d.layers) settleLayers(d, d, d.layers[0]!.id);
   return d;
 }
 const CONSTRAINTS: ConstraintType[] = ["distance", "angle", "radius", "horizontal", "vertical", "parallel", "perpendicular", "coincident", "tangent", "equal", "midpoint", "symmetric", "fix"];

@@ -51,6 +51,7 @@
   <nav id="rail" aria-label="Sezioni della palette">
     <button data-rail="draw" title="Elementi da disegnare"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 15 L9 5 L16 14"/><circle cx="4" cy="15" r="1.8"/><circle cx="9" cy="5" r="1.8"/><circle cx="16" cy="14" r="1.8"/></svg>Disegna</button>
     <button data-rail="skeleton" title="Linee, archi e circonferenze quotate a cui agganciare gli elementi"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17 L10 3 L17 17 Z" stroke-dasharray="3 2"/><circle cx="10" cy="12" r="3.4"/></svg>Scheletro</button>
+    <button data-rail="layers" title="Mostra o nascondi parti del foglio"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3 L18 7.5 L10 12 L2 7.5 Z"/><path d="M2 11 L10 15.5 L18 11"/></svg>Livelli</button>
     <button data-rail="ready" title="Meccanismi pronti da aggiungere al foglio"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="6" height="6"/><rect x="11" y="3" width="6" height="6"/><rect x="3" y="11" width="6" height="6"/><rect x="11" y="11" width="6" height="6"/></svg>Pronti</button>
     <button data-rail="synth" title="Disegna una traiettoria e cerca il meccanismo che la segue"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 12 C3 3 14 3 14 9 C14 13 8 13 6 11" stroke-dasharray="2.5 2"/><circle cx="13" cy="13" r="3"/><path d="M15.2 15.2 L18 18"/></svg>Ricerca</button>
     <button data-rail="variants" title="Salva più versioni del meccanismo e confrontale"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 14 L7 6 L12 14"/><path d="M8 16 L12 8 L17 16" stroke-dasharray="2 1.6"/></svg>Varianti</button>
@@ -73,6 +74,10 @@
       <button id="zoom-level" data-act="zoom-reset" title="Zoom al 100% (1 mm = 2 pixel)">100%</button>
       <button data-act="zoom-in" title="Ingrandisci" aria-label="Ingrandisci" class="ic"></button>
       <button data-act="fit" title="Adatta la vista (F)" aria-label="Adatta" class="ic"></button>
+      <details id="layer-menu" class="menu up" hidden>
+        <summary title="Scegli i livelli da vedere">Livelli ▾</summary>
+        <div class="menu-body" id="layer-menu-body"></div>
+      </details>
       <details id="view-filter" class="menu up">
         <summary title="Scegli cosa mostrare">Mostra ▾</summary>
         <div class="menu-body" id="view-filter-body"></div>

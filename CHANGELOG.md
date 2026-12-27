@@ -1,5 +1,13 @@
 # Novità
 
+## 0.6.0 (27 dicembre 2026)
+
+- Livelli (L): gruppi di elementi da mostrare o nascondere, in Disegno e in Simula. Cambiano solo la vista, il calcolo comprende sempre tutto il foglio.
+- Un elemento può stare in più livelli insieme e si vede se almeno uno è visibile. I punti seguono gli elementi che uniscono.
+- «Un livello per meccanismo» divide da solo i meccanismi non collegati tra loro. «Solo» isola un livello con un clic.
+- I livelli nascosti si possono lasciare in trasparenza. Non si selezionano, non si agganciano e non compaiono in misure, risultati e grafici.
+- Se una modifica cambia anche un elemento nascosto, un avviso dice quale. Canc non elimina i punti che servono a elementi nascosti.
+
 ## 0.5.3 (27 dicembre 2026)
 
 - Collegamenti: il pannello di aste, cilindri, asole e punti elenca a che cosa sono legati. Passando su una riga il punto e gli elementi si evidenziano sul foglio.
