@@ -59,6 +59,12 @@ rango delle equazioni. Un valore nuovo si raggiunge in 12 passi, per restare nel
 
 Sul foglio lo stesso metodo tiene rigidi gli elementi bloccati e quelli con asole mentre si trascina un punto. L'errore ammesso è un miliardesimo della dimensione.
 
+## Scheletro di riferimento
+
+Lo scheletro usa le stesse equazioni, nelle coordinate del foglio e senza un riferimento già fermo: per definirlo del tutto servono anche tre quote o vincoli di posizione, per esempio
+dagli assi, oppure Fisso. Un arco ha un'equazione in più, che tiene i due estremi alla stessa distanza dal centro. Un poligono regolare ha i vertici su una
+circonferenza e i lati uguali. Lo scheletro non aggiunge vincoli né gradi di libertà al meccanismo.
+
 ## Forze
 
 Noti il moto e i carichi, le forze dei vincoli λ risolvono Jᵀ·λ = M·a − F (dinamica inversa). Da λ si ricavano:

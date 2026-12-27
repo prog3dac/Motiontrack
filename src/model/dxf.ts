@@ -1,5 +1,6 @@
 /** Esportazione DXF (R12, millimetri, scala 1:1): assi delle aste, cerniere, guide, traiettorie, quote. */
 import { corePoints, type MechDoc, dist, guideOf, pointOf, slotEnds } from "./doc";
+import { features, onArc } from "./skeleton";
 import { slotPath } from "./slots";
 
 interface XY { x: number; y: number }
@@ -7,7 +8,7 @@ const n = (v: number) => (Math.abs(v) < 5e-7 ? 0 : v).toFixed(6);
 /** R12 non conosce l'Unicode: i caratteri accentati si scrivono come \U+XXXX, i caratteri di controllo si tolgono */
 const text = (s: string) => s.replace(/[\u0000-\u001f]/g, " ").replace(/[^\u0020-\u007e]/g, (c) => `\\U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}`);
 
-const LAYERS: [string, number][] = [["ASTE", 7], ["ASOLE", 6], ["CILINDRI", 4], ["CERNIERE", 1], ["GUIDE", 8], ["TRAIETTORIE", 5], ["QUOTE", 3], ["NOMI", 2]];
+const LAYERS: [string, number][] = [["ASTE", 7], ["ASOLE", 6], ["CILINDRI", 4], ["CERNIERE", 1], ["GUIDE", 8], ["TRAIETTORIE", 5], ["QUOTE", 3], ["NOMI", 2], ["SCHELETRO", 9]];
 
 export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], travel: ReadonlyMap<string, [number, number]>): string {
   const e: string[] = [];
@@ -54,6 +55,12 @@ export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], tra
       line("GUIDE", m(lo - 5 * u), m(hi + 5 * u));
     }
     label("NOMI", { x: q.x + 2 * u, y: q.y + 2 * u }, p.name);
+  }
+  if (doc.skeleton) {
+    const k = features(doc.skeleton);
+    for (const l of k.lines) line("SCHELETRO", l.a, l.b);
+    for (const a of k.arcs) if (a.sweep > 6.283) circle("SCHELETRO", a.c, a.r); else arc("SCHELETRO", a.c, a.r, onArc(a, a.from), onArc(a, a.from + a.sweep));
+    for (const q of doc.skeleton.nodes) if (q.mark) e.push(`0\nPOINT\n8\nSCHELETRO\n10\n${n(q.x)}\n20\n${n(q.y)}\n30\n0.0`);
   }
   for (const t of traces) if (t.length > 1) poly("TRAIETTORIE", t);
   const layers = LAYERS.map(([name, color]) => `0\nLAYER\n2\n${name}\n70\n0\n62\n${color}\n6\nCONTINUOUS`).join("\n");

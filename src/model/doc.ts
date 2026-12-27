@@ -46,22 +46,33 @@ export interface MSlot {
 /**
  * Schizzo di un elemento, nel suo riferimento: origine nel primo punto del corpo, asse X verso il secondo.
  * I riferimenti sono id di punti del corpo (p…), nodi di costruzione (n…), linee (r…), circonferenze (k…),
- * asole diritte (s…) o gli assi «X» e «Y».
+ * archi (a…), asole diritte (s…) o gli assi «X» e «Y».
+ * Lo scheletro di riferimento del foglio è uno schizzo senza corpo, nelle coordinate del foglio.
  */
 export interface MSketch {
-  nodes: { id: string; x: number; y: number }[];
-  lines: { id: string; a: string; b: string }[];
-  circles: { id: string; c: string; r: number }[];
+  /** `mark`: punto disegnato per sé, che resta anche se nessuna geometria lo usa */
+  nodes: { id: string; x: number; y: number; mark?: boolean }[];
+  /** `aux`: asse o geometria di costruzione, disegnata a tratto e punto */
+  lines: { id: string; a: string; b: string; aux?: boolean }[];
+  circles: { id: string; c: string; r: number; aux?: boolean }[];
+  /** arco antiorario da `a` a `b`, centrato in `c` */
+  arcs: { id: string; c: string; a: string; b: string; aux?: boolean }[];
   cons: MConstraint[];
 }
-export type ConstraintType = "distance" | "angle" | "radius" | "horizontal" | "vertical" | "parallel" | "perpendicular" | "coincident" | "tangent" | "equal" | "midpoint";
+export type ConstraintType = "distance" | "angle" | "radius" | "horizontal" | "vertical" | "parallel" | "perpendicular" | "coincident" | "tangent" | "equal" | "midpoint" | "symmetric" | "fix";
 export interface MConstraint {
   id: string;
   type: ConstraintType;
   a: string;
   b?: string;
+  /** simmetria: la linea rispetto a cui `a` e `b` sono simmetrici */
+  c?: string;
   /** quota: mm per distanze e raggi, gradi per gli angoli */
   value?: number;
+  /** raggio scritto e letto come diametro; `value` resta il raggio */
+  dia?: boolean;
+  /** punto fisso: la sua posizione */
+  at?: [number, number];
   /** distanza misurata solo lungo un asse */
   axis?: "x" | "y";
   /** da che parte sta il secondo elemento: +1 o −1 */
@@ -156,8 +167,12 @@ export interface MechDoc {
   gravity: boolean;
   variants: MVariant[];
   background?: MBackground;
+  /** scheletro di riferimento: guida il disegno e non entra nel calcolo */
+  skeleton?: MSketch;
 }
 
+export const emptySketch = (): MSketch => ({ nodes: [], lines: [], circles: [], arcs: [], cons: [] });
+export const isEmptySketch = (k: MSketch) => !(k.nodes.length || k.lines.length || k.circles.length || k.arcs.length || k.cons.length);
 export const defaultProgram = (): Program => ({ delay: 0, out: 1, hold: 0.5, back: 1, rest: 0.5, profile: "cycloidal" });
 
 export const emptyDoc = (name = "Meccanismo senza nome"): MechDoc =>
@@ -300,7 +315,8 @@ export function prune(d: MechDoc): void {
     return !!l && s.a !== s.b && l.points.includes(s.a) && l.points.includes(s.b);
   });
   for (const s of d.slots) if (s.c && (!linkOf(d, s.link)!.points.includes(s.c) || s.c === s.a || s.c === s.b)) delete s.c;
-  for (const l of d.links) if (l.sketch) { pruneSketch(l.sketch, new Set([...l.points, ...slotsOf(d, l.id).filter((s) => !s.c).map((s) => s.id)])); if (!(l.sketch.nodes.length || l.sketch.lines.length || l.sketch.circles.length || l.sketch.cons.length)) delete l.sketch; }
+  for (const l of d.links) if (l.sketch) { pruneSketch(l.sketch, new Set([...l.points, ...slotsOf(d, l.id).filter((s) => !s.c).map((s) => s.id)])); if (isEmptySketch(l.sketch)) delete l.sketch; }
+  if (d.skeleton) { pruneSketch(d.skeleton, new Set()); if (isEmptySketch(d.skeleton)) delete d.skeleton; }
   d.guides = d.guides.filter((g) => {
     if (!has.has(g.point)) return false;
     if (g.on.type === "ground") return true;
@@ -318,15 +334,16 @@ export function pruneSketch(k: MSketch, outer: ReadonlySet<string>): void {
   const pts = new Set([...outer].filter((x) => x.startsWith("p")).concat(k.nodes.map((n) => n.id)));
   k.lines = k.lines.filter((l) => l.a !== l.b && pts.has(l.a) && pts.has(l.b));
   k.circles = k.circles.filter((c) => pts.has(c.c));
-  const used = new Set([...k.lines.flatMap((l) => [l.a, l.b]), ...k.circles.map((c) => c.c)]);
-  k.nodes = k.nodes.filter((n) => used.has(n.id));
-  const all = new Set([...outer, ...k.nodes.map((n) => n.id), ...k.lines.map((l) => l.id), ...k.circles.map((c) => c.id), "X", "Y"]);
-  k.cons = k.cons.filter((c) => all.has(c.a) && (c.b === undefined || all.has(c.b)));
+  k.arcs = k.arcs.filter((c) => new Set([c.a, c.b, c.c]).size === 3 && [c.a, c.b, c.c].every((x) => pts.has(x)));
+  const used = new Set([...k.lines.flatMap((l) => [l.a, l.b]), ...k.circles.map((c) => c.c), ...k.arcs.flatMap((c) => [c.a, c.b, c.c])]);
+  k.nodes = k.nodes.filter((n) => n.mark || used.has(n.id));
+  const all = new Set([...outer, ...[...k.nodes, ...k.lines, ...k.circles, ...k.arcs].map((x) => x.id), "X", "Y"]);
+  k.cons = k.cons.filter((c) => [c.a, c.b, c.c].every((x) => x === undefined || all.has(x)));
 }
 /** copia dello schizzo con altri id per punti e asole del corpo */
 export function mapSketch(k: MSketch, m: (id: string) => string): MSketch {
   return { nodes: structuredClone(k.nodes), lines: k.lines.map((l) => ({ ...l, a: m(l.a), b: m(l.b) })), circles: k.circles.map((c) => ({ ...c, c: m(c.c) })),
-    cons: k.cons.map((c) => ({ ...c, a: m(c.a), ...(c.b === undefined ? {} : { b: m(c.b) }) })) };
+    arcs: k.arcs.map((c) => ({ ...c, a: m(c.a), b: m(c.b), c: m(c.c) })), cons: k.cons.map((c) => ({ ...c, a: m(c.a), ...(c.b === undefined ? {} : { b: m(c.b) }), ...(c.c === undefined ? {} : { c: m(c.c) }) })) };
 }
 
 /** se cambiano i due punti di riferimento di un corpo, porta lo schizzo nel nuovo riferimento */
@@ -339,14 +356,16 @@ export function reframeSketch(l: MLink, from: [XY, XY], to: [XY, XY]): void {
     n.x = dx * wx + dy * wy; n.y = dy * wx - dx * wy;
   }
   // quello che era riferito agli assi non vale più
-  k.cons = k.cons.filter((c) => c.type !== "horizontal" && c.type !== "vertical" && !c.axis && ![c.a, c.b].some((r) => r === "X" || r === "Y"));
+  k.cons = k.cons.filter((c) => c.type !== "horizontal" && c.type !== "vertical" && !c.axis && c.type !== "fix" && ![c.a, c.b, c.c].some((r) => r === "X" || r === "Y"));
 }
 interface XY { x: number; y: number }
 
 /** schizzo di un elemento visto allo specchio: cambia lato tutto quello che sta sopra o sotto l'asse X */
 export function mirrorSketch(k: MSketch): void {
   for (const n of k.nodes) n.y = -n.y || 0;
+  for (const c of k.arcs) [c.a, c.b] = [c.b, c.a];
   for (const c of k.cons) {
+    if (c.at) c.at[1] = -c.at[1] || 0;
     if (c.off) c.off[1] = -c.off[1] || 0;
     if (c.sign && c.axis !== "x" && !(c.type === "tangent" && c.a.startsWith("k"))) c.sign = c.sign > 0 ? -1 : 1;
   }
@@ -433,24 +452,27 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
   if (b && typeof b.image === "string" && /^(data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+|img\d+)$/.test(b.image) && [b.x, b.y, b.width, b.ratio].every(num) && b.width > 0 && b.ratio > 0) {
     d.background = { image: b.image, x: b.x, y: b.y, width: b.width, ratio: b.ratio, opacity: num(b.opacity) ? Math.min(1, Math.max(0.05, b.opacity)) : 0.5 };
   }
+  if (top && r.skeleton) d.skeleton = readSketch(r.skeleton);
   if (top) d.variants = arr<MVariant>(r.variants).filter((v) => fresh(v.id)).flatMap((v) => {
     try { return [{ id: v.id, name: String(v.name ?? v.id), doc: readDoc(v.doc, false) }]; } catch { return []; }
   });
   prune(d);
   return d;
 }
-const CONSTRAINTS: ConstraintType[] = ["distance", "angle", "radius", "horizontal", "vertical", "parallel", "perpendicular", "coincident", "tangent", "equal", "midpoint"];
+const CONSTRAINTS: ConstraintType[] = ["distance", "angle", "radius", "horizontal", "vertical", "parallel", "perpendicular", "coincident", "tangent", "equal", "midpoint", "symmetric", "fix"];
 function readSketch(raw: unknown): MSketch {
   const r = (raw ?? {}) as Partial<MSketch>, num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
   const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object") as T[] : []);
   const seen = new Set<string>(), fresh = (id: unknown, k: string) => typeof id === "string" && new RegExp(`^${k}\\d+$`).test(id) && !seen.has(id) && !!seen.add(id);
+  const aux = (x: { aux?: boolean }) => (x.aux ? { aux: true } : {}), pair = (v: unknown): v is [number, number] => Array.isArray(v) && num(v[0]) && num(v[1]);
   return {
-    nodes: arr<MSketch["nodes"][number]>(r.nodes).filter((n) => num(n.x) && num(n.y) && fresh(n.id, "n")).map((n) => ({ id: n.id, x: n.x, y: n.y })),
-    lines: arr<MSketch["lines"][number]>(r.lines).filter((l) => fresh(l.id, "r")).map((l) => ({ id: l.id, a: String(l.a), b: String(l.b) })),
-    circles: arr<MSketch["circles"][number]>(r.circles).filter((c) => num(c.r) && c.r > 0 && fresh(c.id, "k")).map((c) => ({ id: c.id, c: String(c.c), r: c.r })),
-    cons: arr<MConstraint>(r.cons).filter((c) => CONSTRAINTS.includes(c.type) && (!["distance", "angle", "radius"].includes(c.type) || num(c.value)) && fresh(c.id, "q")).map((c) => ({
-      id: c.id, type: c.type, a: String(c.a), ...(c.b === undefined ? {} : { b: String(c.b) }), ...(num(c.value) ? { value: c.value } : {}),
+    nodes: arr<MSketch["nodes"][number]>(r.nodes).filter((n) => num(n.x) && num(n.y) && fresh(n.id, "n")).map((n) => ({ id: n.id, x: n.x, y: n.y, ...(n.mark ? { mark: true } : {}) })),
+    lines: arr<MSketch["lines"][number]>(r.lines).filter((l) => fresh(l.id, "r")).map((l) => ({ id: l.id, a: String(l.a), b: String(l.b), ...aux(l) })),
+    circles: arr<MSketch["circles"][number]>(r.circles).filter((c) => num(c.r) && c.r > 0 && fresh(c.id, "k")).map((c) => ({ id: c.id, c: String(c.c), r: c.r, ...aux(c) })),
+    arcs: arr<MSketch["arcs"][number]>(r.arcs).filter((c) => fresh(c.id, "a")).map((c) => ({ id: c.id, c: String(c.c), a: String(c.a), b: String(c.b), ...aux(c) })),
+    cons: arr<MConstraint>(r.cons).filter((c) => CONSTRAINTS.includes(c.type) && (!["distance", "angle", "radius"].includes(c.type) || num(c.value)) && (c.type !== "fix" || pair(c.at)) && (c.type !== "symmetric" || (c.b !== undefined && c.c !== undefined)) && fresh(c.id, "q")).map((c) => ({
+      id: c.id, type: c.type, a: String(c.a), ...(c.b === undefined ? {} : { b: String(c.b) }), ...(c.c === undefined ? {} : { c: String(c.c) }), ...(c.dia ? { dia: true } : {}), ...(pair(c.at) ? { at: [c.at[0], c.at[1]] as [number, number] } : {}), ...(num(c.value) ? { value: c.value } : {}),
       ...(c.axis === "x" || c.axis === "y" ? { axis: c.axis } : {}), ...(c.sign === 1 || c.sign === -1 ? { sign: c.sign } : {}), ...(c.flipA ? { flipA: true } : {}), ...(c.flipB ? { flipB: true } : {}),
-      ...(Array.isArray(c.off) && num(c.off[0]) && num(c.off[1]) ? { off: [c.off[0], c.off[1]] as [number, number] } : {}) })),
+      ...(pair(c.off) ? { off: [c.off[0], c.off[1]] as [number, number] } : {}) })),
   };
 }

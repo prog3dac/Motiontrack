@@ -3,10 +3,11 @@ import readmeText from "../../docs/manuale/README.md?raw";
 import calcoliText from "../../docs/manuale/calcoli.md?raw";
 import { EXAMPLES } from "../examples";
 import {
-  addCylinder, addGroundGuide, addLink, addPoint, addSlot, corePoints, cylinderOf, defaultProgram, dist, emptyDoc, guideLink, guideOf, linkOf, linksAt, loadOf, mapSketch, type MCylinder,
+  addCylinder, addGroundGuide, addLink, addPoint, addSlot, corePoints, cylinderOf, defaultProgram, dist, emptyDoc, guideLink, guideOf, isEmptySketch, linkOf, linksAt, loadOf, mapSketch, type MCylinder,
   type MechDoc, mergeDoc, type MGuide, type MLink, type MPoint, mirrorSketch, type MSlot, newId, parseDoc, pointOf, type Profile, type Program, prune, putInSlot, reframeSketch, removeItems, setLoad, slotEnds, slotOf, slotsOf,
 } from "../model/doc";
 import { toDxf } from "../model/dxf";
+import { lineAngleAt, skeletonExtent, type Snap, snapTo } from "../model/skeleton";
 import { nearestInSlot, slotPath } from "../model/slots";
 import { type Analysis, analyse, describe, family, transmission } from "../sim/analysis";
 import { type Cycle, computeCycle, linkAngle, withGround, type Sample, sampleAt, withMeasure, withPose, withRotation } from "../sim/cycle";
@@ -14,16 +15,16 @@ import { mainMotor, programTime } from "../sim/drive";
 import { computeForces, type Forces, hasLoads } from "../sim/forces";
 import { crankAngle, csv, cylinderLength, extremes, movingLinks, movingPoints, peak, slotUse, swingOf, travelOf } from "../sim/results";
 import { settle, shapeChange } from "../sim/settle";
-import { applyShape } from "../sim/sketch";
+import { applyShape, freedom } from "../sim/sketch";
 import { resample, type Solution, solutionCurve, synthesize } from "../sim/synthesis";
 import { basePair, localOf } from "../sim/system";
 import { barHtml, canRun, type Command, commandForKey, ICON } from "./commands";
-import { elementOpen, openElement } from "./element";
+import { elementOpen, openElement, openSkeleton } from "./element";
 import { initPwa } from "./pwa";
 import { Graph, QUANTITIES, type Quantity, type Series, valuesOf } from "./graph";
 import { imageData, loadImage, pack, unpack } from "./images";
 import { MANUAL_PARTS, renderManual } from "./manual";
-import { bounds, drawMechanism, fmt, hull, type Pt, thumbnail } from "./render";
+import { bounds, drawMechanism, drawSkeleton, fmt, hull, type Pt, thumbnail } from "./render";
 import { deleteProject, download, listProjects, loadDraft, loadProject, newProjectId, persistent, saveDraft, saveProject } from "./storage";
 
 const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -37,7 +38,7 @@ const parseNum = (s: string) => { const t = s.trim().replace("−", "-").replace
 const show = (n: number, dec = 3) => fmt(n, dec).replace(/,?0+$/, (m) => (m.startsWith(",") ? "" : m.replace(/0+$/, ""))).replace(/^$/, "0");
 
 type Tool = "select" | "link" | "slot" | "cylinder" | "ground" | "guide" | "motor" | "trace" | "curve" | "image" | "calibrate";
-type Rail = "draw" | "ready" | "synth" | "variants" | "image";
+type Rail = "draw" | "skeleton" | "ready" | "synth" | "variants" | "image";
 type Hit = { type: "point"; p: MPoint } | { type: "link"; l: MLink } | { type: "cylinder"; c: MCylinder } | { type: "slot"; s: MSlot } | null;
 
 const TOOLS: { id: Tool; name: string; key: string; icon: string; hint: string }[] = [
@@ -77,7 +78,7 @@ export function start() {
   let undo: string[] = [], redo: string[] = [];
   let info: Analysis = analyse(doc), cycle: Cycle | null = null;
   const view = { x: 0, y: 0, k: 2 };
-  const opts = { grid: true, snap: true, traces: true, names: true, lengths: true, vectors: true, loads: true, image: true };
+  const opts = { grid: true, snap: true, traces: true, names: true, lengths: true, vectors: true, loads: true, image: true, skeleton: true };
   let pending: { from: Pt; id: string | null; link: string | null; slot?: string; to: Pt; downAt: Pt } | null = null;
   let forcesCache: { c: Cycle | null; f: Forces | null } = { c: null, f: null };
   /** variante con cui si confronta: è solo una scelta di vista, non entra nel file */
@@ -87,6 +88,11 @@ export function start() {
   const goal = { pts: [] as Pt[], free: true, closed: true, busy: false, done: 0, found: null as Solution[] | null, run: 0, placed: new Set<string>() };
   let calib: Pt[] = [];
   let marquee: { a: Pt; b: Pt } | null = null;
+  /** riscrive le spunte di «Mostra» */
+  let syncView = () => {};
+  type Drag = { kind: "pan"; x: number; y: number } | { kind: "move"; ids: string[]; grab: string | null; start: Pt; before: string; orig: Map<string, Pt>; was: MechDoc; moved: boolean }
+    | { kind: "marquee"; keep: Set<string> } | { kind: "curve"; pts: Pt[] } | { kind: "image"; from: Pt; x: number; y: number; before: string } | { kind: "scrub"; id: string } | null;
+  let drag: Drag = null, hoverSnap = false;
 
   const stage = $("#stage"), canvas = $<SVGSVGElement>("#canvas"), viewport = $<SVGGElement>("#viewport"), backdrop = $<SVGGElement>("#background"), app = $("#app");
 
@@ -159,11 +165,11 @@ export function start() {
     doc = JSON.parse(s) as MechDoc;
     project.dirty = true;
     afterChange();
-    if (rail === "variants" || rail === "image") renderPalette();
+    if (rail === "variants" || rail === "image" || rail === "skeleton") renderPalette();
   }
   function open(d: MechDoc, id: string | null, dirty = false) {
     if (sim) setMode(false);
-    if (doc.points.length) undo.push(JSON.stringify(doc)); else undo = [];
+    if (doc.points.length || doc.skeleton) undo.push(JSON.stringify(doc)); else undo = [];
     redo = [];
     doc = unpack(d); compare = null; goal.pts = []; goal.found = null; goal.run++; goal.busy = false;
     project = { id, dirty }; sel.clear(); pending = null; time = 0;
@@ -184,7 +190,7 @@ export function start() {
     render();
   }
   function fit() {
-    const pts: Pt[] = [...doc.points, ...goal.pts];
+    const pts: Pt[] = [...doc.points, ...goal.pts, ...(doc.skeleton && opts.skeleton ? skeletonExtent(doc.skeleton) : [])];
     if (!pts.length && doc.background) { const g = doc.background; pts.push({ x: g.x, y: g.y }, { x: g.x + g.width, y: g.y - g.width * g.ratio }); }
     if (cycle) for (const s of cycle.samples) for (let i = 0; i < s.q.length; i += 2) pts.push({ x: s.q[i]!, y: s.q[i + 1]! });
     const b = bounds(pts), W = canvas.clientWidth, H = canvas.clientHeight;
@@ -197,7 +203,14 @@ export function start() {
   }
   const gridStep = () => { let s = 1; while (s * view.k < 9) s *= String(s)[0] === "2" ? 2.5 : 2; return s; };
   const snapV = (v: number, e?: { altKey: boolean }) => { const s = gridStep(); return opts.snap && !e?.altKey ? Math.round(v / s) * s : Math.round(v * 1000) / 1000; };
-  const snapPt = (p: Pt, e?: { altKey: boolean }): Pt => ({ x: snapV(p.x, e), y: snapV(p.y, e) });
+  const gridPt = (p: Pt, e?: { altKey: boolean }): Pt => ({ x: snapV(p.x, e), y: snapV(p.y, e) });
+  /** ultimo aggancio allo scheletro, da segnare sul foglio */
+  let caught: Snap | null = null;
+  /** aggancio di una posizione: prima lo scheletro, poi la griglia. Alt li sospende tutti e due */
+  const snapPt = (p: Pt, e?: { altKey: boolean }): Pt => {
+    caught = doc.skeleton && opts.skeleton && !e?.altKey ? snapTo(doc.skeleton, p, 11 / view.k, 7 / view.k) : null;
+    return caught ? { ...caught.p } : gridPt(p, e);
+  };
 
   // --- posizioni correnti -------------------------------------------------------------------
   const sample = (): Sample | null => (sim && cycle ? sampleAt(cycle, time) : null);
@@ -304,9 +317,10 @@ export function start() {
       const { a, b } = marquee;
       extra += `<rect class="marquee" style="vector-effect:non-scaling-stroke" x="${Math.min(a.x, b.x)}" y="${Math.min(-a.y, -b.y)}" width="${Math.abs(a.x - b.x)}" height="${Math.abs(a.y - b.y)}"/>`;
     }
+    if (caught && !sim && (pending || hoverSnap || (drag?.kind === "move" && drag.moved))) extra += `<circle class="m-snap" stroke-width="${1.8 / view.k}" cx="${caught.p.x}" cy="${-caught.p.y}" r="${(caught.kind === "point" ? 10 : 6) / view.k}"/>`;
     drawBackdrop();
     viewport.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.k})`);
-    viewport.innerHTML = mechanism(s) + extra;
+    viewport.innerHTML = skeletonTag() + mechanism(s) + extra;
     const g = $("#grid-pattern"), step = gridStep() * view.k * (gridStep() * view.k < 14 ? 2 : 1);
     for (const a of ["width", "height"]) g.setAttribute(a, String(step));
     g.setAttribute("x", String((view.x % step) - 1.2)); g.setAttribute("y", String((view.y % step) - 1.2));
@@ -323,6 +337,7 @@ export function start() {
     const g = doc.background, data = g && imageData(g.image);
     return g && data && opts.image ? `<image href="${data}" x="${g.x}" y="${-g.y}" width="${g.width}" height="${g.width * g.ratio}" opacity="${g.opacity}" preserveAspectRatio="none"/>` : "";
   };
+  const skeletonTag = () => (doc.skeleton && opts.skeleton ? drawSkeleton(doc.skeleton, 1 / view.k) : "");
   let backdropKey = "";
   /** l'immagine può essere grande: si riscrive solo quando cambia, non a ogni fotogramma */
   function drawBackdrop() {
@@ -481,7 +496,8 @@ export function start() {
       putInSlot(doc, id, k.id);
       Object.assign(p, nearestInSlot(pathOfSlot(k), p));
     }
-    if (v === "guide") addGroundGuide(doc, id, 0);
+    // su una linea dello scheletro la guida ne prende la direzione
+    if (v === "guide") addGroundGuide(doc, id, (doc.skeleton && opts.skeleton && lineAngleAt(doc.skeleton, pointOf(doc, id)!)) || 0);
     if (v.includes("/")) { const [link, a, b] = v.split("/") as [string, string, string]; doc.guides.push({ id: newId(doc, "g"), point: id, on: { type: "link", link, a, b } }); }
     prune(doc);
   }
@@ -573,6 +589,19 @@ export function start() {
       }, (n) => n > 0, "Distanza tra i due punti"), table([["Orizzontale", `${show(Math.abs(pa.x - pb.x))} mm`], ["Verticale", `${show(Math.abs(pa.y - pb.y))} mm`]])];
     }
     return [];
+  }
+  /** ambiente dello scheletro: il meccanismo resta in trasparenza e non si può toccare */
+  function editSkeleton() {
+    if (sim) setMode(false);
+    setTool("select"); caught = null;
+    $("#toast").classList.remove("show");
+    const still = { ...doc, loads: [] };
+    openSkeleton(doc, (k) => imageTag() + drawMechanism(still, (id) => pointOf(still, id)!, { k, names: true }), (shape) => {
+      edit(() => { if (isEmptySketch(shape.sketch)) delete doc.skeleton; else doc.skeleton = shape.sketch; }, true);
+      if (doc.skeleton) opts.skeleton = true;
+      syncView(); renderPalette(); refresh(); fit();
+      return null;
+    });
   }
   /** ambiente di quotatura di un solo elemento */
   function editElement(id: string) {
@@ -703,8 +732,10 @@ export function start() {
       box.replaceChildren(el("div", { className: "palette-title", textContent: "Elementi" }), grid,
         note("Per un corpo con più di due punti: seleziona aste e punti e premi Unisci (U)."),
         note("Le misure si cambiano nel pannello a destra: le altre aste restano uguali."),
+        note("Scheletro (K): linee, archi e circonferenze quotate a cui agganciare gli elementi."),
         note("Doppio clic su un'asta: la quoti da sola con distanze, angoli e linee di costruzione, e la blocchi."));
-    } else if (rail === "synth") box.replaceChildren(...synthPalette());
+    } else if (rail === "skeleton") box.replaceChildren(...skeletonPalette());
+    else if (rail === "synth") box.replaceChildren(...synthPalette());
     else if (rail === "variants") box.replaceChildren(...variantPalette());
     else if (rail === "image") box.replaceChildren(...imagePalette());
     else {
@@ -790,7 +821,8 @@ export function start() {
   }
 
   // --- varianti --------------------------------------------------------------------------
-  const plain = (d: MechDoc): MechDoc => { const { background: _, ...rest } = structuredClone(d); return { ...rest, variants: [] }; };
+  /** sfondo e scheletro appartengono al foglio, non alla variante */
+  const plain = (d: MechDoc): MechDoc => { const { background: _, skeleton: __, ...rest } = structuredClone(d); return { ...rest, variants: [] }; };
   function variantPalette(): Node[] {
     const add = button("Salva come variante", () => {
       edit(() => { let n = 1; while (doc.variants.some((v) => v.name === `Variante ${n}`)) n++; doc.variants.push({ id: newId(doc, "v"), name: `Variante ${n}`, doc: plain(doc) }); });
@@ -803,11 +835,27 @@ export function start() {
       const on = compare === v.id;
       return el("div", { className: `variant${on ? " on" : ""}` }, name, el("div", { className: "row" },
         button(on ? "Togli confronto" : "Confronta", () => { compare = on ? null : v.id; if (compare && !reference()) { compare = null; toast("Questa variante non si muove: non si può confrontare"); } renderPalette(); refresh(); }),
-        button("Apri", () => { edit(() => { const { variants, background } = doc; doc = { ...structuredClone(v.doc), name: doc.name, variants, ...(background ? { background } : {}) }; sel.clear(); }); renderPalette(); fit(); }),
+        button("Apri", () => { edit(() => { const { variants, background, skeleton } = doc; doc = { ...structuredClone(v.doc), name: doc.name, variants, ...(background ? { background } : {}), ...(skeleton ? { skeleton } : {}) }; sel.clear(); }); renderPalette(); fit(); }),
         button("Elimina", () => { edit(() => { doc.variants = doc.variants.filter((x) => x.id !== v.id); }); renderPalette(); }, "danger")));
     });
     return [title("Varianti"), el("div", { className: "stack" }, add, ...list),
       note("Salva il meccanismo, cambialo e premi Confronta: la variante compare tratteggiata nel disegno e nei grafici, con i valori affiancati nei Risultati."), ...(list.length ? [note("Apri sostituisce il meccanismo sul foglio. Ctrl+Z torna indietro.")] : [])];
+  }
+
+  // --- scheletro di riferimento --------------------------------------------------------------
+  function skeletonPalette(): Node[] {
+    const k = doc.skeleton, out: Node[] = [title("Scheletro di riferimento"),
+      note("Linee, circonferenze, archi, rettangoli e poligoni quotati, su cui posizionare gli elementi. Non entra nel calcolo del moto.")];
+    const stack = el("div", { className: "stack" }, button(k ? "Modifica scheletro" : "Disegna scheletro", editSkeleton, "primary"));
+    out.push(stack);
+    if (!k) return out;
+    const n = freedom({ points: [], slots: [], sketch: k, world: true }).dof, count = (v: number, one: string, many: string): string[] => (v ? [`${v} ${v === 1 ? one : many}`] : []);
+    stack.append(check("Mostra sul foglio", opts.skeleton, (v) => { opts.skeleton = v; syncView(); refresh(); }));
+    const rm = button("Elimina scheletro", () => { edit(() => { delete doc.skeleton; }); renderPalette(); }, "danger");
+    stack.append(rm);
+    out.push(note(`${[...count(k.lines.length, "linea", "linee"), ...count(k.circles.length, "circonferenza", "circonferenze"), ...count(k.arcs.length, "arco", "archi"), ...count(k.nodes.filter((x) => x.mark).length, "punto", "punti")].join(", ")}. ${n ? `${n === 1 ? "Manca 1 quota" : `Mancano ${n} quote`} per definirlo del tutto.` : "Definito del tutto."}`),
+      note("Sul foglio non si può selezionare né spostare. Aste, cerniere, corsoi e punti si agganciano a estremi, centri, punti medi, quadranti e incroci, poi alle linee. Alt sospende l'aggancio."));
+    return out;
   }
 
   // --- immagine di sfondo ------------------------------------------------------------------
@@ -835,14 +883,14 @@ export function start() {
   }
 
   function insert(src: MechDoc) {
-    if (!doc.points.length) { src = { ...src }; open(src, null, true); return; }
+    if (!doc.points.length && !doc.skeleton && !doc.background) { src = { ...src }; open(src, null, true); return; }
     edit(() => {
-      const a = bounds(doc.points)!, b = bounds(src.points)!;
-      sel = new Set(mergeDoc(doc, src, Math.ceil((a.x1 - b.x0 + 60) / 10) * 10, 0));
+      const a = bounds(doc.points), b = bounds(src.points)!;
+      sel = new Set(mergeDoc(doc, src, a ? Math.ceil((a.x1 - b.x0 + 60) / 10) * 10 : 0, 0));
     });
     fit();
   }
-  function setTool(t: Tool) { tool = t; pending = null; if (t !== "calibrate" && calib.length) { calib = []; queueMicrotask(renderPalette); } if (t !== "select") sel.clear(); }
+  function setTool(t: Tool) { tool = t; pending = null; hoverSnap = false; if (t !== "calibrate" && calib.length) { calib = []; queueMicrotask(renderPalette); } if (t !== "select") sel.clear(); }
 
   // --- azioni degli strumenti --------------------------------------------------------------
   function putMotor(pivot: string, link: string) {
@@ -952,9 +1000,7 @@ export function start() {
   }
 
   // --- puntatore ----------------------------------------------------------------------------
-  type Drag = { kind: "pan"; x: number; y: number } | { kind: "move"; ids: string[]; grab: string | null; start: Pt; before: string; orig: Map<string, Pt>; was: MechDoc; moved: boolean }
-    | { kind: "marquee"; keep: Set<string> } | { kind: "curve"; pts: Pt[] } | { kind: "image"; from: Pt; x: number; y: number; before: string } | { kind: "scrub"; id: string } | null;
-  let drag: Drag = null, space = false, lastClick = { t: 0, x: 0, y: 0 };
+  let space = false, lastClick = { t: 0, x: 0, y: 0 };
   const touches = new Map<number, Pt>();
   let pinch: { d: number; c: Pt } | null = null;
   const selPoints = () => new Set([...sel].flatMap((id) => { const c = cylinderOf(doc, id), k = slotOf(doc, id); if (k) return [k.a, k.b]; return c ? [c.a, c.b] : linkOf(doc, id)?.points ?? [id]; }));
@@ -1035,9 +1081,16 @@ export function start() {
     const w = toWorld(e);
     if (pending) {
       const p = hitPoint(w);
+      if (p) caught = null;
       pending.to = p ? { x: p.x, y: p.y } : snapPt(w, e);
       render();
       return;
+    }
+    if (!drag && !sim && doc.skeleton && (tool === "link" || tool === "cylinder" || tool === "ground" || tool === "curve")) {
+      // prima del clic si vede già dove si aggancia
+      const was = hoverSnap;
+      if (hitPoint(w)) hoverSnap = false; else { snapPt(w, e); hoverSnap = !!caught; }
+      if (hoverSnap || was) render();
     }
     if (!drag) { if (!e.buttons) canvas.classList.toggle("over", sim ? !!hitPoint(w) : tool === "select" && !!hit(w)); return; }
     if (drag.kind === "pan") {
@@ -1062,6 +1115,7 @@ export function start() {
       const o = drag.orig.get(drag.grab!)!;
       const g = snapPt({ x: o.x + w.x - drag.start.x, y: o.y + w.y - drag.start.y }, e);
       const over = drag.ids.length === 1 && !e.altKey ? hitPoint(w, new Set(drag.ids)) : null;
+      if (over) caught = null;
       const t = over ?? g;
       for (const p of doc.points) { const q = drag.orig.get(p.id), w0 = pointOf(drag.was, p.id)!; p.x = q ? q.x + t.x - o.x : w0.x; p.y = q ? q.y + t.y - o.y : w0.y; }
       // elementi bloccati e asole restano com'erano: gli altri punti seguono
@@ -1212,7 +1266,7 @@ export function start() {
     edit(() => {
       const ids = sel.size ? selPoints() : new Set(doc.points.map((p) => p.id)), b = bounds(doc.points.filter((p) => ids.has(p.id)));
       if (!b) return;
-      const c = snapPt({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 });
+      const c = gridPt({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 });
       for (const p of doc.points) if (ids.has(p.id)) { const q = fn({ x: p.x - c.x, y: p.y - c.y }); p.x = c.x + q.x; p.y = c.y + q.y; }
       for (const g of doc.guides) if (ids.has(g.point) && g.on.type === "ground") g.on.angle = angle(g.on.angle);
       for (const l of doc.loads) if (ids.has(l.point)) { const f = fn({ x: l.fx, y: l.fy }); l.fx = f.x || 0; l.fy = f.y || 0; }
@@ -1263,11 +1317,12 @@ export function start() {
     act("select-all", "Seleziona tutto", "Seleziona tutto il foglio", ICON.selectAll, () => { setTool("select"); sel = new Set([...doc.points, ...doc.links, ...doc.cylinders, ...doc.slots].map((x) => x.id)); refresh(); }, { keys: [{ key: "a", mod: true }], enabled: any }),
     act("join", "Unisci", "Unisci aste e punti selezionati in un solo corpo rigido", JOIN, join, { keys: [{ key: "u" }], enabled: () => !sim && sel.size > 1 }),
     act("element", "Quota", "Quota e blocca l'elemento selezionato in un foglio a parte", `<path d="M3 15 L17 15M3 12v5M17 12v5"/><path d="M5 9 L15 4" stroke-width="4"/>`, () => { const l = pickedLink(); if (l) editElement(l); }, { keys: [{ key: "q" }], enabled: () => !sim && !!pickedLink() }),
+    act("skeleton", "Scheletro", "Disegna o modifica lo scheletro di riferimento", `<path d="M3 17 L10 3 L17 17 Z" stroke-dasharray="3 2"/><circle cx="10" cy="12" r="3.4"/>`, editSkeleton, { keys: [{ key: "k" }] }),
     act("rotate", "Ruota", "Ruota di 90° (la selezione o tutto)", ICON.rotate90, () => transform((p) => ({ x: p.y, y: -p.x }), (a) => a - 90), { keys: [{ key: "r" }], enabled: any }),
     act("mirror-h", "Specchia ↔", "Specchia sinistra ↔ destra (la selezione o tutto)", ICON.mirrorH, () => transform((p) => ({ x: -p.x, y: p.y }), (a) => -a, true), { keys: [{ key: "h" }], enabled: any }),
     act("mirror-v", "Specchia ↕", "Specchia alto ↕ basso (la selezione o tutto)", ICON.mirrorV, () => transform((p) => ({ x: p.x, y: -p.y }), (a) => -a, true), { enabled: any }),
   ];
-  const LAYOUT = [{ name: "Cronologia", ids: ["undo", "redo"] }, { name: "Modifica", ids: ["duplicate", "delete"] }, { name: "Selezione", ids: ["select-all", "join", "element"] }, { name: "Trasforma", ids: ["rotate", "mirror-h", "mirror-v"] }];
+  const LAYOUT = [{ name: "Cronologia", ids: ["undo", "redo"] }, { name: "Modifica", ids: ["duplicate", "delete"] }, { name: "Selezione", ids: ["select-all", "join", "element"] }, { name: "Riferimento", ids: ["skeleton"] }, { name: "Trasforma", ids: ["rotate", "mirror-h", "mirror-v"] }];
 
   let toastTimer = 0;
   function toast(t: string) {
@@ -1317,7 +1372,7 @@ export function start() {
     if (anchor) box.querySelector(`[id="${CSS.escape(anchor)}"]`)?.scrollIntoView();
   }
   function exportSvg() {
-    const pts: Pt[] = [...doc.points, ...traces().flatMap((t) => t.points)], s = sample(), pos = posAt(s), b = bounds([...pts, ...doc.points.map((p) => pos(p.id))]);
+    const pts: Pt[] = [...doc.points, ...traces().flatMap((t) => t.points)], s = sample(), pos = posAt(s), b = bounds([...pts, ...doc.points.map((p) => pos(p.id)), ...(doc.skeleton && opts.skeleton ? skeletonExtent(doc.skeleton) : [])]);
     if (!b) return;
     const m = 50 / view.k, w = b.x1 - b.x0 + 2 * m, h = b.y1 - b.y0 + 2 * m;
     // il file non ha il foglio di stile: si scrivono i colori effettivi del tema chiaro
@@ -1325,7 +1380,7 @@ export function start() {
       "--sel": "#ea580c", "--error": "#d92d20", "--s1": "#257de0", "--s2": "#f47230", "--s3": "#00b894", "--s4": "#f2a600", "--s5": "#ee7fac", "--s6": "#008a17", "--s7": "#6a4ce2", "--s8": "#ec4647" };
     const flat = (t: string) => t.replace(/var\((--[\w-]+)\)/g, (_, v: string) => colors[v] ?? "#000000");
     const css = [...document.styleSheets].flatMap((x) => { try { return [...x.cssRules]; } catch { return []; } }).map((r) => r.cssText).filter((t) => /^\.m-/.test(t)).join("\n");
-    send("svg", `<svg xmlns="http://www.w3.org/2000/svg" width="${w.toFixed(2)}mm" height="${h.toFixed(2)}mm" viewBox="${b.x0 - m} ${-b.y1 - m} ${w} ${h}"><style>${flat(css)}</style>${imageTag()}${flat(mechanism(s, true))}</svg>\n`, "image/svg+xml");
+    send("svg", `<svg xmlns="http://www.w3.org/2000/svg" width="${w.toFixed(2)}mm" height="${h.toFixed(2)}mm" viewBox="${b.x0 - m} ${-b.y1 - m} ${w} ${h}"><style>${flat(css)}</style>${imageTag()}${flat(skeletonTag() + mechanism(s, true))}</svg>\n`, "image/svg+xml");
   }
   const actions: Record<string, () => void> = {
     "mode-draw": () => setMode(false), "mode-sim": () => setMode(true),
@@ -1387,7 +1442,7 @@ export function start() {
   document.addEventListener("keyup", (e) => { if (e.key === " ") space = false; });
 
   async function openFile(f: File) {
-    if (elementOpen()) { toast("Prima chiudi l'ambiente Quota elemento, poi riapri il file"); return; }
+    if (elementOpen()) { toast("Prima chiudi l'ambiente di modifica, poi riapri il file"); return; }
     try { open(parseDoc(await f.text()), null, true); closeDialogs(); } catch (err) { toast(`File non aperto: ${(err as Error).message}`); }
   }
   $<HTMLInputElement>("#file-input").onchange = async (e) => {
@@ -1421,10 +1476,11 @@ export function start() {
   $("#app-version").textContent = `v${__APP_VERSION__}`;
   $("#cmdbar").innerHTML = barHtml(commands, LAYOUT);
   for (const [id, icon] of [["zoom-out", ICON.zoomOut], ["zoom-in", ICON.zoomIn], ["fit", ICON.fit]] as const) $(`#view-tools [data-act="${id}"]`).innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${icon}</svg>`;
-  const labels: [keyof typeof opts, string][] = [["grid", "Griglia"], ["snap", "Aggancio alla griglia (Alt lo sospende)"], ["traces", "Traiettorie"], ["names", "Nomi dei punti"], ["lengths", "Lunghezze delle aste"], ["vectors", "Vettori velocità in Simula"], ["loads", "Carichi"], ["image", "Immagine di sfondo"]];
-  $("#view-filter-body").append(...labels.map(([k, t]) => check(t, opts[k], (v) => { opts[k] = v; refresh(); })));
+  const labels: [keyof typeof opts, string][] = [["grid", "Griglia"], ["snap", "Aggancio alla griglia (Alt lo sospende)"], ["traces", "Traiettorie"], ["names", "Nomi dei punti"], ["lengths", "Lunghezze delle aste"], ["vectors", "Vettori velocità in Simula"], ["loads", "Carichi"], ["image", "Immagine di sfondo"], ["skeleton", "Scheletro di riferimento"]];
+  syncView = () => $("#view-filter-body").replaceChildren(...labels.map(([k, t]) => check(t, opts[k], (v) => { opts[k] = v; if (k === "skeleton" && rail === "skeleton") renderPalette(); refresh(); })));
+  syncView();
   const d = loadDraft();
-  if (d && (d.doc.points.length || d.doc.background)) { doc = unpack(d.doc); project = { id: d.id, dirty: d.dirty }; } else doc = EXAMPLES[0]!.build();
+  if (d && (d.doc.points.length || d.doc.background || d.doc.skeleton)) { doc = unpack(d.doc); project = { id: d.id, dirty: d.dirty }; } else doc = EXAMPLES[0]!.build();
   recompute();
   renderPalette();
   refresh();
@@ -1432,6 +1488,6 @@ export function start() {
   let lastW = canvas.clientWidth;
   new ResizeObserver(() => { if (sim) drawGraph(); if (Math.abs(canvas.clientWidth - lastW) > 1) { lastW = canvas.clientWidth; fit(); } else render(); }).observe(stage);
   requestAnimationFrame((t) => { last = t; frame(t); });
-  initPwa({ toast, openFile, busy: () => (elementOpen() ? "Prima chiudi l'ambiente Quota elemento: le modifiche non applicate andrebbero perse" : null) });
+  initPwa({ toast, openFile, busy: () => (elementOpen() ? "Prima chiudi l'ambiente di modifica: le modifiche non applicate andrebbero perse" : null) });
   document.body.dataset.ready = "1";
 }

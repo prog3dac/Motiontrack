@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione 0.4.0.
+Aggiornato alla versione 0.5.0.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -34,6 +34,35 @@ La sezione **Disegna** contiene gli elementi:
 - I punti si agganciano alla griglia. Alt sospende l'aggancio.
 - Rotella: zoom. Spazio e trascinamento, o tasto centrale: sposta la vista. Due dita su tablet.
 
+## Scheletro di riferimento
+
+Lo scheletro è uno schizzo quotato su cui posizionare gli elementi. Non entra nel calcolo del moto. Si apre dalla sezione **Scheletro** o con il tasto K.
+
+| Strumento | Tasto | Cosa fa |
+|---|---|---|
+| Punto | P | Un riferimento isolato |
+| Linea, Polilinea, Asse | L, O, E | Clic sugli estremi. La polilinea continua fino a Esc o finché torna su un punto già disegnato |
+| Circonferenza | C | Centro, poi raggio |
+| Arco | R | I due estremi, poi un punto dell'arco |
+| Rettangolo | T | Due angoli opposti |
+| Poligono | G | Regolare, da 3 a 24 lati: centro, poi un vertice |
+| Quota, Angolo | D, A | Come nell'ambiente degli elementi. Una circonferenza si quota come diametro o come raggio |
+
+- I **vincoli** sono quelli degli elementi, più **Fisso**, che tiene un punto dov'è. Per la simmetria scegli due punti e un asse.
+- Le quote possono partire dagli assi X e Y del foglio. Un punto messo su un asse ci resta.
+- Una quota o un vincolo già determinato dagli altri, o incompatibile, viene rifiutato.
+- La spunta **Asse o costruzione** disegna una geometria a tratto e punto.
+- Il meccanismo si vede in trasparenza e non si può toccare. I punti nuovi si agganciano alle sue cerniere.
+
+**Fine, torna al foglio** chiude l'ambiente. Sul foglio lo scheletro resta visibile, in viola, ma non si può scegliere, spostare o eliminare.
+**Annulla** scarta le modifiche. Per cambiarlo si rientra con Modifica scheletro.
+
+Sul foglio aste, cilindri, cerniere, corsoi e punti si agganciano a estremi, centri, punti medi, quadranti e incroci, poi alle linee e agli archi.
+Un cerchietto arancione mostra l'aggancio; Alt lo sospende. Un corsoio messo su una linea ne prende la direzione.
+L'aggancio vale nel momento in cui si posa l'elemento: se poi cambi lo scheletro, il meccanismo resta dov'è.
+
+Lo scheletro si nasconde da **Mostra**. È lo stesso per tutte le varianti e viene salvato nel file.
+
 ## Asole nelle leve
 
 1. Con lo strumento **Asola** (S) trascina dentro un'asta. In un'asta semplice l'asola sta sull'asse; Alt la lascia libera.
@@ -55,11 +84,11 @@ Doppio clic su un'asta, oppure **Quota** (Q): l'elemento si apre da solo in un a
 | Angolo | A | Angolo tra due linee, o tra tre punti con il vertice per secondo |
 | Foro | F | Nuova cerniera dell'elemento. Su una linea, un cerchio o un loro incrocio ci resta sopra |
 | Asola | S | Clic sul centro dei due estremi |
-| Linea e Cerchio di costruzione | L, C | Geometrie di aiuto: servono a quotare e nel foglio non compaiono |
+| Linea, Cerchio, Arco, Rettangolo, Poligono di costruzione | L, C, R, T, G | Geometrie di aiuto: servono a quotare e nel foglio non compaiono |
 
 - Fatta la quota, scrivi il valore e premi Invio. Doppio clic sul numero per cambiarlo, trascinamento per spostarlo. Tra due punti la quota può essere allineata, orizzontale o verticale.
 - Per la lunghezza di una linea o un raggio: clic sull'elemento, poi clic nel vuoto.
-- I **vincoli** si applicano agli elementi scelti con Maiusc + clic: orizzontale, verticale, parallele, perpendicolari, coincidenti, tangenti, uguali, punto medio.
+- I **vincoli** si applicano agli elementi scelti con Maiusc + clic: orizzontale, verticale, parallele, perpendicolari, coincidenti, tangenti, uguali, punto medio, concentriche, simmetrici. Per la simmetria: due punti e una linea.
 - L'origine è nel primo punto dell'elemento e l'asse X passa per il secondo. Orizzontale e verticale si intendono rispetto a quell'asse, non al foglio.
 - In alto si legge quante quote mancano. I punti cerchiati in blu si possono ancora muovere. Una quota già determinata dalle altre viene rifiutata, con il suo valore.
 
@@ -142,7 +171,7 @@ Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori man
 
 - **Salva** conserva il progetto nel browser, solo su quel dispositivo. **Esporta file .motiontrack** serve per copie e altri computer.
 - **Esporta disegno SVG** è in scala: un millimetro del meccanismo è un millimetro sul foglio.
-- **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, cerniere, guide, traiettorie, quote e nomi. Contiene gli assi delle aste, non i contorni; le asole hanno il contorno vero.
+- **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, cerniere, guide, traiettorie, quote, nomi e scheletro. Contiene gli assi delle aste, non i contorni; le asole hanno il contorno vero.
 - **Esporta dati CSV** contiene tutto il ciclo, forze comprese se ci sono carichi, con punto e virgola e virgola decimale, da aprire con Excel.
 
 ## Installare l'app
