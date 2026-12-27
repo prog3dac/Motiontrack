@@ -3,6 +3,13 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.17.0 · 2026-12-27
+
+- **Menu del tasto destro**: sul foglio apre i comandi adatti a punto, asta, cilindro, asola, camma, selezione di più elementi o foglio vuoto. C'è anche in Simula, nell'Editor e nello scheletro.
+- Dal menu si comincia un'asta o un cilindro nel punto scelto, e si prendono le aste coperte da altri elementi.
+- Le voci che portano via anche altro lo dicono prima.
+- Mentre si disegna, il clic destro interrompe come Esc. Prima poteva concludere l'asta in corso.
+
 ## 0.16.0 · 2026-12-27
 
 - **Novità dentro l'app**: un clic sul numero di versione accanto al nome, o **File → Novità…**, apre l'elenco delle modifiche di ogni versione, con quella in uso segnata.

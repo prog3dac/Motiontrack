@@ -245,3 +245,16 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
 .layer-row .check { margin: 4px 0; overflow-wrap: anywhere; }
 #layer-menu[hidden] { display: none; }
 #layer-menu.partial > summary { color: var(--accent); font-weight: 600; }
+
+/* menu del tasto destro */
+#context-menu { position: fixed; z-index: 50; min-width: 220px; max-width: min(380px, calc(100vw - 8px)); max-height: calc(100vh - 8px); overflow-y: auto; padding: 4px; background: var(--panel); border: 1px solid var(--border);
+  border-radius: 8px; box-shadow: 0 8px 28px rgb(0 0 0 / .22); user-select: none; outline: none; }
+.cm-title { padding: 5px 10px 6px; font-size: 12px; font-weight: 600; color: var(--muted); overflow-wrap: anywhere; }
+.cm-group { border-top: 1px solid var(--border); padding: 4px 0; }
+.cm-group:last-child { padding-bottom: 0; }
+#context-menu button { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; align-items: center; width: 100%; padding: 5px 10px 5px 6px; border: 0; border-radius: 5px; background: none; text-align: left; font-size: 13px; }
+#context-menu button:focus { background: var(--accent-soft); outline: none; }
+#context-menu button.danger:not(:disabled) { color: var(--error); }
+.cm-mark svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+#context-menu kbd { font: inherit; font-size: 11.5px; color: var(--muted); }
+@media (pointer: coarse) { #context-menu button { padding-top: 10px; padding-bottom: 10px; } }
