@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione 0.12.0.
+Aggiornato alla versione 0.13.0.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -288,6 +288,24 @@ Disegna la camma, il suo cedente e quello che muove, poi imponi il movimento a u
 - **Proponi il raggio base** cerca il più piccolo senza avvisi e sposta il cedente. Non conosce il diametro dell'albero né la durata del rullo: se servono, scrivi un raggio più grande.
 - **Fissa** trasforma il risultato in una legge a tratti da ritoccare a mano. Se tra camma e uscita ci sono altre aste il movimento si scosta un po', e il pannello dice quanto.
 - Con più camme sullo stesso albero, ognuna può avere il suo movimento voluto.
+
+### Traiettoria di un punto
+
+Un punto libero nel piano ha bisogno di **due azionamenti**. Il meccanismo deve avere due gradi di libertà, oppure due camme.
+
+1. Scegli il punto e premi **Imponi traiettoria**. Il pulsante compare se ci sono almeno due azionamenti o camme, e se il punto non è a telaio né su una guida.
+2. Scegli primo e secondo azionamento: due tra motori, cilindri e attuatori, oppure due camme a disco. Una camma insieme a un altro azionamento non va bene.
+3. Scrivi per ogni tratto tempo, X e Y dalla posizione disegnata, oppure usa **⌖** e fai clic sul foglio. L'ultima posizione deve essere 0, 0.
+
+| Percorso | Come si muove il punto |
+|---|---|
+| Tratti dritti | In linea retta da una posizione all'altra, con la legge scelta. Si ferma in ognuna; ripetere una posizione è una sosta |
+| Curva continua | Passa per tutte le posizioni senza fermarsi, con velocità e accelerazione senza salti. Tra una e l'altra può uscire un po' dal poligono: guarda la linea arancione |
+
+- Con due motori o attuatori servono assi controllati e coordinati tra loro. Con due camme basta un motore a giri costanti, ma il percorso è fissato nei profili.
+- Due camme su alberi diversi devono avere motori alla stessa velocità.
+- **Fissa** tiene solo le posizioni a fine tratto: nel mezzo i tratti non sono più dritti, e il pannello dice di quanto. Una curva continua non si può fissare; il comando completo è nel CSV.
+- Vicino a dove due aste si allineano il punto perde un grado di libertà e i comandi crescono molto: gli avvisi dicono quando.
 
 ## Carichi e forze
 

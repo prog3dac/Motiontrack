@@ -1,5 +1,14 @@
 # Novità
 
+## 0.13.0 (27 dicembre 2026)
+
+- **Traiettoria voluta**: un punto libero segue un percorso nel piano e si ricavano insieme due azionamenti, motori, cilindri o attuatori, oppure due camme sullo stesso albero.
+- Il percorso è a tratti dritti, ognuno con la sua legge e con eventuali soste, oppure una curva continua che passa per le posizioni senza fermarsi. Le posizioni si scrivono in X e Y o si prendono dal foglio.
+- «Fissa» riduce i due comandi a leggi proprie, con lo scarto del punto.
+- Più camme sullo stesso albero si vedono tutte: di quelle coperte resta il contorno tratteggiato.
+- Con più azionamenti uno può restare fermo per tutto il ciclo.
+- Due meccanismi pronti: punta su traiettoria con due motori, traiettoria con due camme.
+
 ## 0.12.0 (27 dicembre 2026)
 
 - Alzata delle camme con leva oscillante in gradi della leva o in millimetri al rullo, a scelta. Cambiando unità i valori si convertono e il profilo resta uguale.

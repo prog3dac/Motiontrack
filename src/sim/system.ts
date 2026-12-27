@@ -5,11 +5,11 @@
  *
  * Le stesse formule sono spiegate in docs/manuale/calcoli.md.
  */
-import { corePoints, guideOf, type MechDoc, linkOf, type MMotion, motionOf, slotOf, usedPoints } from "../model/doc";
+import { corePoints, guideOf, type MechDoc, linkOf, type MMotion, motionDrivers, motionOf, slotOf, usedPoints } from "../model/doc";
 import { slotPath } from "../model/slots";
 import { type CamContact, camMotion } from "./cam";
 import { looseMotions } from "./camlaw";
-import { cylinderDrive, type Motion, motorDrive, runLaw } from "./drive";
+import { cylinderDrive, type Motion, motorDrive, runLaw, targetLaw } from "./drive";
 
 type Vec = Float64Array;
 
@@ -244,13 +244,18 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
   const drivers: System["drivers"] = [];
   /** un azionamento entra con la sua equazione, oppure con quella del movimento da cui si ricava */
   const drive = (id: string, type: DriverType, arm: (q: Vec) => number, own: Row, free: Row["jac"] = own.jac) => {
-    const w = motionOf(doc, id), row = w && motionRow(w);
+    const w = motionOf(doc, id), row = w && motionRow(w, motionDrivers(w).indexOf(id));
     drivers.push({ id, type, arm, jac: row ? free : own.jac, ...(row ? { motion: w.id } : {}) });
     rows.push(row ?? own);
   };
   /** spostamento lungo la guida a telaio di un corsoio */
   const along = (point: string, owner: string | null, law: (t: number) => Motion): Row => {
-    const on = guideOf(doc, point)!.on, th = on.type === "ground" ? (on.angle * Math.PI) / 180 : 0, ux = Math.cos(th), uy = Math.sin(th), p = at(point), x0 = q0[p]!, y0 = q0[p + 1]!;
+    const on = guideOf(doc, point)!.on, th = on.type === "ground" ? (on.angle * Math.PI) / 180 : 0;
+    return shift(point, Math.cos(th), Math.sin(th), owner, law);
+  };
+  /** spostamento di un punto dalla posizione disegnata, nella direzione (ux, uy) */
+  const shift = (point: string, ux: number, uy: number, owner: string | null, law: (t: number) => Motion): Row => {
+    const p = at(point), x0 = q0[p]!, y0 = q0[p + 1]!;
     return { owner, phi: (q, t) => ux * (q[p]! - x0) + uy * (q[p + 1]! - y0) - law(t).s, jac: (_q, _t, add) => { add(p, ux); add(p + 1, uy); }, nu: (_q, t) => law(t).v, gamma: (_q, _v, t) => law(t).a };
   };
   /** rotazione di un corpo attorno alla sua cerniera a telaio */
@@ -278,9 +283,12 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
     } };
   };
   const RAD = Math.PI / 180;
-  function motionRow(w: MMotion): Row | null {
-    if (w.on.type === "slide") return along(w.on.point, null, (t) => runLaw(w.law, t));
-    return turning(w.on.link, w.on.pivot, (t) => { const m = runLaw(w.law, t); return { s: m.s * RAD, v: m.v * RAD, a: m.a * RAD }; })?.row ?? null;
+  /** equazione di un movimento voluto; una traiettoria ne ha due, `part` 0 per X e 1 per Y */
+  function motionRow(w: MMotion, part = 0): Row | null {
+    const law = targetLaw(w)[part]!;
+    if (w.on.type === "path") return shift(w.on.point, part ? 0 : 1, part, null, law);
+    if (w.on.type === "slide") return along(w.on.point, null, law);
+    return turning(w.on.link, w.on.pivot, (t) => { const m = law(t); return { s: m.s * RAD, v: m.v * RAD, a: m.a * RAD }; })?.row ?? null;
   }
   for (const m of doc.motors) {
     const r = turning(m.link, m.pivot, motorDrive(m));
@@ -311,9 +319,9 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
   }
   for (const y of doc.slides) drive(y.id, "slide", () => 1, along(y.point, null, (t) => runLaw(y.axis.law, t)));
   // una camma da ricavare non c'è ancora: al suo posto comanda direttamente il movimento
-  for (const w of looseMotions(doc)) {
-    const row = motionRow(w);
-    if (row) { drivers.push({ id: w.driver, type: w.on.type === "slide" ? "slide" : "motor", arm: () => 1, jac: row.jac, motion: w.id }); rows.push(row); }
+  for (const [w, part] of looseMotions(doc)) {
+    const row = motionRow(w, part);
+    if (row) { drivers.push({ id: motionDrivers(w)[part]!, type: w.on.type === "turn" ? "motor" : "slide", arm: () => 1, jac: row.jac, motion: w.id }); rows.push(row); }
   }
   return { q0, col, n, rows, motorRows: drivers.length, size, index, drivers, stops, kinks };
 }

@@ -2,7 +2,7 @@
  * Legge di una camma: quella scritta a tratti, oppure quella ricavata da un movimento voluto a valle.
  * Per ricavarla si toglie la camma, si impone il movimento mentre l'albero gira e si guarda dove va il cedente.
  */
-import { activeMotions, type CamCurve, type MCam, type MCamStep, type MechDoc, type MotionStep, targetName } from "../model/doc";
+import { activeMotions, type CamCurve, driverIds, isDriving, motionDrivers, motionOf, type MCam, type MCamStep, type MechDoc, type MMotion, type MotionStep, targetName } from "../model/doc";
 import { followerDir } from "./cam";
 import { computeCycle, linkValue, sampleAt } from "./cycle";
 import { isSteady, lawTime, profile } from "./drive";
@@ -78,7 +78,7 @@ export function camSteps(doc: MechDoc, c: MCam, law: MotionStep[]): MotionStep[]
 /** le ultime leggi ricavate: disegno, calcolo e pannelli chiedono più volte la stessa */
 const memo = new Map<string, Map<string, CamCurve | string>>();
 function derived(doc: MechDoc): Map<string, CamCurve | string> {
-  if (!doc.motions.some((w) => w.driver && doc.cams.some((c) => c.id === w.driver))) return new Map();
+  if (!doc.motions.some((w) => isDriving(w) && doc.cams.some((c) => motionDrivers(w).includes(c.id)))) return new Map();
   const { variants: _v, background: _b, skeleton: _s, layers: _l, loads: _f, ...rest } = doc, key = JSON.stringify(rest);
   let r = memo.get(key);
   if (!r) {
@@ -93,15 +93,17 @@ function derived(doc: MechDoc): Map<string, CamCurve | string> {
 export const derivedCurve = (doc: MechDoc, cam: string) => derived(doc).get(cam);
 
 function derive(doc: MechDoc): Map<string, CamCurve | string> {
-  const out = new Map<string, CamCurve | string>(), list = doc.cams.flatMap((c) => { const w = doc.motions.find((x) => x.driver === c.id); return w ? [{ c, w }] : []; });
+  const out = new Map<string, CamCurve | string>(), list = doc.cams.flatMap((c) => { const w = motionOf(doc, c.id); return w ? [{ c, w }] : []; });
   const fail = (why: string) => { for (const { c } of list) if (!out.has(c.id)) out.set(c.id, why); return out; };
-  for (const { c } of list) {
-    if (c.linear) out.set(c.id, `La camma ${c.name} è lineare: il suo profilo non si può ricavare da un movimento voluto.`);
+  for (const { c, w } of list) {
+    if (motionDrivers(w).some((x) => !doc.cams.some((k) => k.id === x))) out.set(c.id, `La traiettoria di ${targetName(doc, w.on)} non si può ricavare con una camma e un altro azionamento insieme: scegli due camme oppure due azionamenti.`);
+    else if (c.linear) out.set(c.id, `La camma ${c.name} è lineare: il suo profilo non si può ricavare da un movimento voluto.`);
     else if (!shaftOf(doc, c)) out.set(c.id, `Per ricavare la camma ${c.name} serve un motore a rotazione continua sul suo albero.`);
     else if (!followerDir(doc, c)) out.set(c.id, `La camma ${c.name} non può spingere il suo rullo nella posizione disegnata.`);
   }
-  const names = list.map(({ w }) => targetName(doc, w.on)).join(" e "), them = `il movimento voluto di ${names}`;
+  const names = [...new Set(list.map(({ w }) => targetName(doc, w.on)))].join(" e "), them = `il movimento voluto di ${names}`;
   if (out.size) return fail(`Un'altra camma non si può ricavare, quindi nemmeno ${them}.`);
+  if (new Set(list.map(({ c }) => Math.abs(shaftOf(doc, c)!.rpm))).size > 1 && list.some(({ w }) => motionDrivers(w).length > 1)) return fail("Le due camme di una traiettoria devono fare un giro nello stesso tempo: dai ai loro motori la stessa velocità.");
   // il meccanismo senza quelle camme, mosso dai movimenti voluti
   const base: MechDoc = { ...doc, cams: doc.cams.filter((c) => !list.some((x) => x.c === c)), motions: doc.motions.map((w) => { const x = list.find((y) => y.w === w); return x ? { ...w, law: camSteps(doc, x.c, w.law) } : w; }) };
   const cy = computeCycle(base);
@@ -115,7 +117,7 @@ function derive(doc: MechDoc): Map<string, CamCurve | string> {
     let from = 0;
     // un punto per grado e, ai due lati di ogni cambio di tratto, le derivate del proprio lato
     for (const s of steps) { const n = Math.max(2, Math.ceil(s)); for (let j = 0; j <= n; j++) at.push(from + Math.min(s - 1e-6, Math.max(1e-6, (s * j) / n))); from += s; }
-    const curve: CamCurve = { u: [], s: [], v: [], a: [], steps, kinks: w.law.some((s) => s.profile === "const") }, om = 360 / T / DEG;
+    const curve: CamCurve = { u: [], s: [], v: [], a: [], steps, kinks: !w.smooth && w.law.some((s) => s.profile === "const") }, om = 360 / T / DEG;
     const zero = dir.link ? linkValue(doc, cy, cy.samples[0]!, dir.link, "angle") : 0;
     for (const u of at) {
       const t = (u / 360) * T, near = sampleAt(cy, t), q = solvePosition(sys, near.q, t) ?? near.q, k = solveMotion(sys, q, t), s = k.singular ? near : { ...near, q, v: k.v, a: k.a };
@@ -136,5 +138,5 @@ function derive(doc: MechDoc): Map<string, CamCurve | string> {
   }
   return out;
 }
-/** movimenti che muovono da soli il meccanismo, perché la loro camma è stata tolta */
-export const looseMotions = (doc: MechDoc) => activeMotions(doc).filter((w) => ![...doc.motors, ...doc.cylinders, ...doc.slides].some((x) => x.id === w.driver));
+/** movimenti che muovono da soli il meccanismo, perché la loro camma è stata tolta, e a quale loro parte manca l'azionamento */
+export const looseMotions = (doc: MechDoc) => activeMotions(doc).flatMap((w) => motionDrivers(w).flatMap((id, i): [MMotion, number][] => (driverIds(doc).includes(id) ? [] : [[w, i]])));
