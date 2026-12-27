@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.19.0**.
+Aggiornato alla versione **0.20.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -38,7 +38,8 @@ La sezione **Disegna** contiene gli elementi:
 
 - Un **corpo** con più di due punti si ottiene selezionando aste e punti e premendo Unisci (U). Se l'asta è semplice, basta aggiungerle un punto e poi spostarlo.
 - Spostare un punto cambia le lunghezze delle aste collegate, se non sono quotate.
-- I punti si agganciano alla griglia. Alt sospende l'aggancio.
+- I punti si agganciano alle righe della griglia. Alt sospende l'aggancio.
+  Il passo segue lo zoom: 1, 2, 5, 10, 20, 50… mm. Le righe più marcate sono ogni 10 mm con passo 1 o 2, ogni 50 con passo 5, ogni 100 con passo 10 o 20, e così via. **Mostra** nasconde la griglia; l'aggancio resta.
 - Con più elementi selezionati, trascinandone uno si spostano tutti insieme, anche se lo si afferra da una sua cerniera. Un clic senza trascinare sceglie solo la cerniera.
   Se nella selezione c'è una cerniera con il vincolo Fisso non si sposta niente e un messaggio dice quale: **Togli Fisso**, nel pannello, libera tutte quelle scelte.
 - **Frecce della tastiera**: spostano la selezione di 1 mm, con Maiusc di 10 mm, con Alt di 0,1 mm. Il passo non dipende dallo zoom né dalla griglia.

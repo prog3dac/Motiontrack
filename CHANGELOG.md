@@ -3,6 +3,11 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.20.0 · 2026-12-27
+
+- **Griglia a righe** al posto dei punti, con una riga più marcata ogni 10, 50, 100… mm secondo lo zoom.
+- Ogni riga è una posizione di aggancio. Prima, ad alcuni ingrandimenti, i punti ne mostravano solo una su due.
+
 ## 0.19.0 · 2026-12-27
 
 - **Finestra Livelli** (L) al posto della sezione nella palette: resta sul foglio mentre lavori, si sposta trascinandone il titolo e si apre anche in Simula.

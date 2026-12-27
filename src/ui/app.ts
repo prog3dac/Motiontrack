@@ -449,9 +449,7 @@ export function start() {
     drawBackdrop();
     viewport.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.k})`);
     viewport.innerHTML = (doc.skeletonFront ? "" : skeletonTag()) + mechanism(s) + extra;
-    const g = $("#grid-pattern"), step = gridStep() * view.k * (gridStep() * view.k < 14 ? 2 : 1);
-    for (const a of ["width", "height"]) g.setAttribute(a, String(step));
-    g.setAttribute("x", String((view.x % step) - 1.2)); g.setAttribute("y", String((view.y % step) - 1.2));
+    drawGrid();
     $("#zoom-level").textContent = `${Math.round(view.k * 50)}%`;
     if (s) {
       const frac = s.t / cycle!.period;
@@ -472,6 +470,20 @@ export function start() {
     const key = JSON.stringify([doc.background, opts.image]);
     if (key !== backdropKey) { backdropKey = key; backdrop.innerHTML = imageTag(); }
     backdrop.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.k})`);
+  }
+  let gridKey = "";
+  /** una riga per ogni passo dell'aggancio, più marcata ogni 10, 50, 100… mm. Sta sui pixel interi, così resta nitida a ogni zoom */
+  function drawGrid() {
+    const W = canvas.clientWidth, H = canvas.clientHeight, key = [view.x, view.y, view.k, W, H].join(" ");
+    if (key === gridKey) return;
+    gridKey = key;
+    const s = gridStep(), px = s * view.k, every = String(s)[0] === "2" ? 5 : 10, d = ["", ""];
+    const rows = (from: number, size: number, line: (at: number) => string) => {
+      for (let i = Math.ceil(-from / px); from + i * px <= size; i++) d[i % every ? 0 : 1] += line(Math.round(from + i * px) + 0.5);
+    };
+    rows(view.x, W, (x) => `M${x} 0V${H}`);
+    rows(view.y, H, (y) => `M0 ${y}H${W}`);
+    document.querySelectorAll("#grid path").forEach((p, i) => p.setAttribute("d", d[i]!));
   }
   function refresh() {
     spot = null; // il pannello si rifà: la riga indicata non c'è più
