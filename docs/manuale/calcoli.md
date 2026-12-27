@@ -10,14 +10,32 @@ Le incognite sono le coordinate dei punti mobili. Ogni elemento scrive le sue eq
 | Altro punto P di un corpo | coordinate costanti rispetto ad A–B: P = A + α·AB + β·AB⊥ (due equazioni) |
 | Corsoio su guida fissa | distanza dalla retta della guida = 0 |
 | Corsoio lungo A–B | distanza dalla retta A–B uguale a quella disegnata |
-| Motore | direzione dell'asta data dall'angolo iniziale più ω·t |
+| Asola diritta | distanza del perno dall'asse dell'asola = 0 |
+| Asola ad arco | distanza del perno dal centro dell'arco = raggio |
+| Motore | direzione dell'asta data dall'angolo iniziale più la rotazione al tempo t |
+| Cilindro | distanza tra gli attacchi = lunghezza disegnata ± corsa · s(t) |
+
+## Leggi di moto
+
+Con x da 0 a 1 durante la corsa, s(x) vale:
+
+| Legge | s(x) | Velocità massima | Accelerazione massima |
+|---|---|---|---|
+| Costante | x | 1 | non definita agli estremi, contata come 0 |
+| Armonica | (1 − cos πx) / 2 | 1,57 | 4,93 |
+| Cicloidale | x − sin(2πx) / 2π | 2 | 6,28 |
+| Trapezia (1/3) | 2,25x² nel primo terzo, poi lineare, poi simmetrica | 1,5 | 4,5 |
+
+La velocità va moltiplicata per corsa / tempo, l'accelerazione per corsa / tempo². Il ritorno usa la stessa legge.
 
 La guida passa per la posizione disegnata del punto. I corsoi non hanno fine corsa: la guida è illimitata.
 
 ## Posizioni
 
 Il sistema si risolve con il metodo di Newton-Raphson, partendo dalla posizione precedente, a passi di 1° del motore più veloce
+e di almeno 60 passi per ogni corsa alternata
 (passi più larghi solo oltre 6000 posizioni per ciclo). La tolleranza è un miliardesimo dell'asta più lunga.
+La previsione viene dalle ultime tre posizioni o, quando un movimento parte o si ferma, dalla tangente.
 Se la soluzione si allontana dalla previsione, il passo si dimezza fino a 8 volte, per non saltare all'altra configurazione di montaggio.
 Se nemmeno così si trova una posizione vicina, quello è il fine corsa: il motore inverte. L'angolo di fine corsa si trova per bisezione, con uno scarto sotto 0,01° sul caso di prova;
 l'animazione si ferma all'ultimo passo intero.
@@ -28,15 +46,52 @@ Vengono dalle equazioni derivate rispetto al tempo, non da differenze tra posizi
 dei vincoli e γ raccoglie i termini centripeti e di Coriolis. Nei punti di cambio, per esempio un parallelogramma con le aste allineate, il sistema è
 singolare e si interpolano le posizioni vicine.
 
+## Asole
+
+La posizione del perno si misura lungo l'asse, da un centro all'altro. Quando uscirebbe dai due estremi il passo non è accettato e il fine corsa si trova per
+bisezione, come per una manovella che non fa il giro. Il gioco tra perno e asola è zero: la larghezza conta solo per il disegno e per il DXF.
+
+## Quote di un elemento
+
+Ogni quota e ogni vincolo è un'equazione nelle coordinate di punti, nodi e raggi; gli angoli sono moltiplicati per la dimensione dell'elemento, così hanno la
+stessa scala delle distanze. Le equazioni si risolvono con il metodo di Newton, scegliendo a ogni passo lo spostamento più piccolo. Le quote che mancano sono le incognite meno il
+rango delle equazioni. Un valore nuovo si raggiunge in 12 passi, per restare nella stessa configurazione.
+
+Sul foglio lo stesso metodo tiene rigidi gli elementi bloccati e quelli con asole mentre si trascina un punto. L'errore ammesso è un miliardesimo della dimensione.
+
+## Forze
+
+Noti il moto e i carichi, le forze dei vincoli λ risolvono Jᵀ·λ = M·a − F (dinamica inversa). Da λ si ricavano:
+
+- coppia del motore: forza del vincolo per il braccio; potenza: coppia per velocità angolare;
+- spinta del cilindro, positiva quando lo stelo spinge;
+- reazione in una cerniera a telaio: risultante sul telaio. Nelle altre cerniere: la più grande tra le forze che le aste collegate esercitano sul perno.
+
+Un'asta di due punti ha massa uniforme, con la sua inerzia di rotazione. Gli estremi delle asole non contano e il materiale tolto non si sottrae. La massa di un corpo con più punti è divisa in parti uguali sui suoi punti: è
+un'approssimazione. La gravità è 9,80665 m/s². Le cerniere e le guide sono senza attrito. La resistenza di un punto si oppone alla sua velocità e si annulla
+con continuità quando il punto si ferma. Con vincoli ridondanti le coppie e le spinte sono giuste, ma la ripartizione delle reazioni tra gli appoggi non è
+unica: si riporta quella di norma minima.
+
+## Angolo di trasmissione
+
+Nel quadrilatero è l'angolo tra biella e bilanciere, nel biella-manovella quello tra biella e perpendicolare alla guida, riportato tra 0° e 90°.
+
+## Ricerca da traiettoria
+
+Si confronta la curva disegnata con quelle di 14.000 meccanismi campione (circa quattro quinti quadrilateri, gli altri biella-manovella), scelti sempre allo stesso
+modo: stessa curva, stessi risultati. Il confronto è a punti equidistanti e non dipende da posizione, rotazione, scala e verso. Per una curva aperta si prova anche
+quale tratto della traiettoria le somiglia di più. I 60 migliori si affinano con il metodo di Nelder–Mead. Si scartano i biella-manovella con il punto di
+traccia quasi sul corsoio, che danno sempre una retta.
+
 ## Gradi di libertà
 
-Sono il numero di incognite meno il rango di J, senza i motori. A differenza della formula di Grübler, il conto è giusto anche con
+Sono il numero di incognite meno il rango di J, senza motori e cilindri. A differenza della formula di Grübler, il conto è giusto anche con
 vincoli ridondanti, come tre manovelle parallele. Vale per la posizione disegnata: se è una posizione singolare, con le aste tutte allineate,
 può risultare un grado in più.
 
 ## Ciclo
 
-Il ciclo dura un giro del motore, oppure il numero di giri dopo cui tutti i motori tornano insieme alla partenza (fino a 20 giri del più lento).
+Il ciclo dura un giro del motore o un ciclo del cilindro. Con più azionamenti dura il tempo dopo cui tornano tutti insieme alla partenza (fino a 20 volte il ciclo più lungo).
 Se dopo quel tempo il meccanismo è in un'altra configurazione, il calcolo prosegue fino a 4 volte tanto.
 
 ## Misure modificate
@@ -48,3 +103,7 @@ e tenendo ferma la manovella.
 
 I test confrontano biella-manovella (40 e 120 mm, con disassamento 0, 10 e −30 mm) e quadrilatero (40, 120, 80 e telaio 100 mm) con le formule esatte:
 lo scarto massimo ammesso sulle posizioni è 0,0000001 mm.
+Per le forze confrontano la coppia del biella-manovella con il lavoro virtuale, il peso e la forza centrifuga di una manovella con le formule, la coppia J·α di un'asta
+accelerata e la spinta di un cilindro con l'equilibrio dei momenti. Per la ricerca controllano che una curva nota si ritrovi entro il 2% della sua larghezza.
+Per le asole confrontano velocità e accelerazione angolare della leva con le formule del glifo oscillante, e gli angoli di arresto con quelli geometrici.
+Per le quote controllano fori, angoli e tangenze con i valori esatti, il rifiuto delle quote ripetute o incompatibili e che un elemento bloccato resti uguale trascinandone i punti.

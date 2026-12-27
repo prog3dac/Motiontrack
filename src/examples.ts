@@ -1,5 +1,5 @@
 /** Meccanismi pronti: gli stessi della sezione «Meccanismi» e del menu Esempi. */
-import { addGroundGuide, addLink, addPoint, emptyDoc, newId, type MechDoc, type MPoint } from "./model/doc";
+import { addCylinder, addSlot, addGroundGuide, addLink, addPoint, emptyDoc, type MCylinder, newId, putInSlot, setLoad, type MechDoc, type MPoint } from "./model/doc";
 
 type XY = [number, number];
 const rad = (d: number) => (d * Math.PI) / 180;
@@ -103,6 +103,67 @@ function hoecken(): MechDoc {
   return d;
 }
 
+/** ginocchiera: vicino all'allineamento la spinta sulla slitta cresce molto */
+function togglePress(): MechDoc {
+  const m = new Mech("Pressa a ginocchiera");
+  const a = m.ground([0, 200]), k = m.point([-50, 110]), s = m.point([0, 20], true), d = m.ground([-220, 110]);
+  m.link(a, k); m.link(k, s);
+  m.slide(s, 90);
+  const c = addCylinder(m.doc, d.id, k.id);
+  c.stroke = 45;
+  setLoad(m.doc, s.id, { fy: 2000 });
+  return m.doc;
+}
+function lift(): MechDoc {
+  const m = new Mech("Sollevatore a cilindro");
+  const a = m.ground([0, 0]), b = m.point([100, 0]), e = m.point([240, 0], true), g = m.ground([60, -110]);
+  m.link(a, e, b);
+  const c = addCylinder(m.doc, g.id, b.id);
+  c.stroke = 60;
+  setLoad(m.doc, e.id, { mass: 20 });
+  return m.doc;
+}
+/** ciclo A+ B+ B− A−: il secondo cilindro è montato sulla leva mossa dal primo */
+function sequence(): MechDoc {
+  const m = new Mech("Due cilindri in sequenza");
+  const a = m.ground([0, 0]), b = m.point([110, 0]), e = m.point([200, 0]), g = m.ground([70, -120]), f = m.point([300, 40], true);
+  const arm = m.link(a, e, b);
+  m.link(e, f);
+  addCylinder(m.doc, g.id, b.id);
+  const h = m.point([150, 60]);
+  arm.points.push(h.id);
+  addCylinder(m.doc, h.id, f.id);
+  const [A, B] = m.doc.cylinders as [MCylinder, MCylinder];
+  A.stroke = 50; B.stroke = 25;
+  A.program = { delay: 0, out: 1, hold: 2.2, back: 1, rest: 0.4, profile: "cycloidal" };
+  B.program = { delay: 1.1, out: 0.9, hold: 0.2, back: 0.9, rest: 1.5, profile: "cycloidal" };
+  return m.doc;
+}
+
+/** leva a squadra con asola: la manovella la fa oscillare, il braccio corto muove il corsoio. La leva è quotata e bloccata */
+function slottedLever(): MechDoc {
+  const m = new Mech("Leva a squadra con asola");
+  const O: XY = [0, 0], B = polar(O, 30, 30), Q: XY = [0, -80], up = (Math.atan2(B[1] - Q[1], B[0] - Q[0]) * 180) / Math.PI;
+  const o = m.ground(O), b = m.point(B), q = m.ground(Q), t = m.point(polar(Q, 135, up)), E = polar(Q, 90, up - 90), e = m.point(E);
+  m.motor(o, m.link(o, b));
+  const lever = m.link(q, t, e), at = (r: number) => { const p = polar(Q, r, up); return { x: p[0], y: p[1] }; };
+  const s = addSlot(m.doc, lever.id, at(42), at(118), 10);
+  putInSlot(m.doc, b.id, s.id);
+  const f = m.point([90, E[1] + Math.sqrt(120 ** 2 - (E[0] - 90) ** 2)], true);
+  m.link(e, f);
+  m.slide(f, 90);
+  lever.locked = true;
+  lever.sketch = {
+    nodes: [], lines: [{ id: "r1", a: q.id, b: t.id }, { id: "r2", a: q.id, b: e.id }], circles: [],
+    cons: [
+      { id: "q1", type: "distance", a: "r1", value: 135 }, { id: "q2", type: "distance", a: "r2", value: 90 }, { id: "q3", type: "angle", a: "r1", b: "r2", value: 90, sign: -1 },
+      { id: "q4", type: "coincident", a: s.a, b: "r1" }, { id: "q5", type: "coincident", a: s.b, b: "r1" },
+      { id: "q6", type: "distance", a: q.id, b: s.a, value: 42 }, { id: "q7", type: "distance", a: s.id, value: 76 },
+    ],
+  };
+  return m.doc;
+}
+
 export interface Example { id: string; name: string; note: string; build: () => MechDoc }
 export const EXAMPLES: Example[] = [
   { id: "biella", name: "Biella-manovella", note: "Rotazione in moto alternativo", build: () => sliderCrank() },
@@ -111,7 +172,11 @@ export const EXAMPLES: Example[] = [
   { id: "parallelogramma", name: "Parallelogramma", note: "La biella trasla senza ruotare", build: () => fourBar(50, 120, 50, 120, 60, [60, 40], "Parallelogramma articolato") },
   { id: "bilanciere", name: "Doppio bilanciere", note: "Non fa giri completi: il motore inverte", build: () => fourBar(80, 60, 80, 120, 60, [30, -50], "Doppio bilanciere") },
   { id: "glifo", name: "Glifo oscillante", note: "Ritorno rapido della limatrice", build: shaper },
+  { id: "asola", name: "Leva con asola", note: "Leva a squadra quotata e bloccata", build: slottedLever },
   { id: "scozzese", name: "Quadro scozzese", note: "Moto sinusoidale puro", build: scotchYoke },
   { id: "hoecken", name: "Hoecken", note: "Tratto quasi rettilineo", build: hoecken },
   { id: "jansen", name: "Gamba di Jansen", note: "Meccanismo che cammina, 7 corpi mobili", build: jansen },
+  { id: "sollevatore", name: "Sollevatore", note: "Leva mossa da un cilindro, con carico", build: lift },
+  { id: "ginocchiera", name: "Pressa a ginocchiera", note: "La spinta cresce a fine corsa", build: togglePress },
+  { id: "sequenza", name: "Cilindri in sequenza", note: "Ciclo A+ B+ B− A−", build: sequence },
 ];

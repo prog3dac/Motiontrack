@@ -1,12 +1,15 @@
 /** Gradi di libertà e controllo del meccanismo. */
-import { type MechDoc, dist, guideOf, linkOf, pointOf } from "../model/doc";
+import { corePoints, type MechDoc, dist, guideOf, linkOf, pointOf, slotOf, usedPoints } from "../model/doc";
+import { slotPath } from "../model/slots";
+import type { Cycle, Sample } from "./cycle";
 import { buildSystem, jacobian, rank } from "./system";
 
 export interface Issue { level: "error" | "warning"; text: string; ids: string[] }
 export interface Analysis {
   /** gradi di libertà senza i motori */
   dof: number;
-  motors: number;
+  /** azionamenti: motori e cilindri */
+  drivers: number;
   issues: Issue[];
   /** si può simulare */
   ok: boolean;
@@ -22,17 +25,40 @@ export function analyse(doc: MechDoc): Analysis {
     if (pts.length === 2 && dist(pts[0]!, pts[1]!) < 1e-6) err(`L'asta ${l.name} ha lunghezza nulla.`, [l.id]);
     else if (pts.every((p) => pts.every((o) => dist(p, o) < 1e-6))) err(`I punti del corpo ${l.name} coincidono.`, [l.id]);
   }
-  const used = new Set(doc.links.flatMap((l) => l.points));
-  for (const p of doc.points) if (!used.has(p.id)) warn(`Il punto ${p.name} non è collegato a nessuna asta.`, [p.id]);
+  const used = usedPoints(doc);
+  for (const p of doc.points) if (!used.has(p.id)) warn(`Il punto ${p.name} non è collegato a nessuna asta e a nessun cilindro.`, [p.id]);
   for (const g of doc.guides) {
     const p = pointOf(doc, g.point)!;
     if (p.kind === "ground") err(`Il punto ${p.name} è a telaio e non può scorrere su una guida.`, [p.id]);
     if (g.on.type === "link" && dist(pointOf(doc, g.on.a)!, pointOf(doc, g.on.b)!) < 1e-6) err(`La guida di ${p.name} non ha direzione: i suoi due punti coincidono.`, [p.id]);
   }
-  for (const m of doc.motors) if (!m.rpm) err(`Il motore in ${pointOf(doc, m.pivot)!.name} ha velocità zero.`, [m.pivot]);
+  for (const s of doc.slots) {
+    const [a, b, c] = [s.a, s.b, s.c].map((id) => (id ? pointOf(doc, id) : undefined));
+    if (dist(a!, b!) < 1e-6) err(`L'asola ${s.name} ha lunghezza nulla.`, [s.id]);
+    else if (c && Math.abs(dist(a!, c) - dist(b!, c)) > 1e-5 * Math.max(1, dist(a!, c))) err(`Gli estremi dell'asola ${s.name} non sono alla stessa distanza dal centro dell'arco.`, [s.id]);
+  }
+  for (const g of doc.guides) if (g.on.type === "slot") {
+    const s = slotOf(doc, g.on.slot)!, p = pointOf(doc, g.point)!, w = slotPath(pointOf(doc, s.a)!, pointOf(doc, s.b)!, s.c ? pointOf(doc, s.c) : undefined), t = w.along(p), eps = 1e-5 * Math.max(1, w.length);
+    if (dist(w.at(t), p) > eps || t < -eps || t > w.length + eps) err(`Il perno ${p.name} è fuori dall'asola ${s.name}.`, [p.id]);
+  }
+  for (const m of doc.motors) {
+    const name = pointOf(doc, m.pivot)!.name;
+    if (m.swing) {
+      if (!m.swing.angle) err(`Il motore in ${name} ha corsa zero.`, [m.pivot]);
+      if (!(m.swing.program.out > 0 && m.swing.program.back > 0)) err(`Il motore in ${name} ha un tempo di andata o di ritorno nullo.`, [m.pivot]);
+    } else if (!m.rpm) err(`Il motore in ${name} ha velocità zero.`, [m.pivot]);
+  }
+  for (const c of doc.cylinders) {
+    const L = dist(pointOf(doc, c.a)!, pointOf(doc, c.b)!);
+    if (L < 1e-6) err(`Il cilindro ${c.name} ha lunghezza nulla.`, [c.id]);
+    else if (!(c.stroke > 0)) err(`Il cilindro ${c.name} ha corsa zero.`, [c.id]);
+    else if (c.from === "out" && c.stroke >= L) err(`La corsa del cilindro ${c.name} è più lunga del cilindro disegnato con lo stelo fuori.`, [c.id]);
+    if (!(c.program.out > 0 && c.program.back > 0)) err(`Il cilindro ${c.name} ha un tempo di andata o di ritorno nullo.`, [c.id]);
+  }
 
+  const drivers = doc.motors.length + doc.cylinders.length;
   if (!doc.links.length) {
-    return { dof: 0, motors: doc.motors.length, issues: [...issues, { level: "warning", text: "Il foglio non ha aste: disegnane una o parti da un meccanismo pronto.", ids: [] }], ok: false };
+    return { dof: 0, drivers, issues: [...issues, { level: "warning", text: "Il foglio non ha aste: disegnane una o parti da un meccanismo pronto.", ids: [] }], ok: false };
   }
   const s = buildSystem(doc);
   const J = jacobian(s, s.q0, 0);
@@ -44,41 +70,61 @@ export function analyse(doc: MechDoc): Analysis {
     if (!doc.points.some((p) => p.kind === "ground") && !doc.guides.some((g) => g.on.type === "ground")) {
       err("Manca il telaio: fissa almeno una cerniera.");
     } else if (dof === 0) err("Il meccanismo è bloccato: ha 0 gradi di libertà. Togli un'asta, una cerniera a telaio o una guida.");
-    else if (!doc.motors.length) err("Manca il motore: mettilo su una cerniera a telaio.");
-    else if (rAll - r < s.motorRows) err("C'è un motore di troppo, oppure la posizione disegnata è un punto morto per il motore.", doc.motors.map((m) => m.pivot));
-    else if (rAll < s.n) err(`I gradi di libertà sono ${dof} ma i motori ${doc.motors.length}: ${dof - doc.motors.length === 1 ? "manca un vincolo o un motore" : `mancano ${dof - doc.motors.length} vincoli o motori`}.`);
+    else if (!drivers) err("Manca il motore: mettilo su una cerniera a telaio, oppure usa un cilindro.");
+    else if (rAll - r < s.motorRows) err("C'è un motore o un cilindro di troppo, oppure la posizione disegnata è un punto morto.", [...doc.motors.map((m) => m.pivot), ...doc.cylinders.map((c) => c.id)]);
+    else if (rAll < s.n) err(`I gradi di libertà sono ${dof} ma motori e cilindri sono ${drivers}: ${dof - drivers === 1 ? "manca un vincolo o un motore" : `mancano ${dof - drivers} vincoli o motori`}.`);
   }
-  return { dof, motors: doc.motors.length, issues, ok: !issues.some((i) => i.level === "error") };
+  return { dof, drivers, issues, ok: !issues.some((i) => i.level === "error") };
 }
 
 /** nomi delle famiglie più comuni: quadrilatero (regola di Grashof) e manovellismo di spinta */
-export function describe(doc: MechDoc): string | null {
-  if (doc.motors.length !== 1) return null;
-  const len = (id: string) => { const l = linkOf(doc, id)!; return dist(pointOf(doc, l.points[0]!)!, pointOf(doc, l.points[1]!)!); };
+export interface Family {
+  name: string;
+  /** cerniera tra biella e cedente, dove si misura l'angolo di trasmissione; `d` manca se il cedente è un corsoio */
+  b: string; c: string; d?: string;
+}
+export const describe = (doc: MechDoc) => family(doc)?.name ?? null;
+
+export function family(doc: MechDoc): Family | null {
+  if (doc.motors.length !== 1 || doc.cylinders.length || doc.guides.some((g) => g.on.type === "slot")) return null;
+  const len = (id: string) => { const l = corePoints(doc, linkOf(doc, id)!); return dist(pointOf(doc, l[0]!)!, pointOf(doc, l[1]!)!); };
   const crank = linkOf(doc, doc.motors[0]!.link)!, o = pointOf(doc, doc.motors[0]!.pivot)!;
   // si guarda la catena manovella → biella → bilanciere (o corsoio), qualunque cosa ci sia attaccata dopo
-  for (const b of crank.points.filter((p) => p !== o.id)) for (const rod of doc.links) {
-    if (rod === crank || !rod.points.includes(b)) continue;
-    for (const c of rod.points.filter((p) => p !== b)) {
+  const core = (l: { id: string }) => corePoints(doc, linkOf(doc, l.id)!);
+  for (const b of core(crank).filter((p) => p !== o.id)) for (const rod of doc.links) {
+    if (rod === crank || !core(rod).includes(b)) continue;
+    for (const c of core(rod).filter((p) => p !== b)) {
       const B = pointOf(doc, b)!, C = pointOf(doc, c)!, g = guideOf(doc, c);
       if (doc.links.length !== 2 && doc.links.length !== 3) continue;
       if (g?.on.type === "ground" && doc.links.length === 2) {
         const th = (g.on.angle * Math.PI) / 180;
         const e = Math.abs(-Math.sin(th) * (o.x - C.x) + Math.cos(th) * (o.y - C.y));
-        return e < 1e-6 ? "Manovellismo di spinta centrato" : "Manovellismo di spinta eccentrico (deviato)";
+        return { name: e < 1e-6 ? "Manovellismo di spinta centrato" : "Manovellismo di spinta eccentrico (deviato)", b, c };
       }
       const rocker = doc.links.find((l) => l !== rod && l !== crank && l.points.includes(c) && l.points.some((p) => p !== c && pointOf(doc, p)!.kind === "ground"));
-      if (!rocker || crank.points.length !== 2 || rocker.points.length !== 2) continue;
-      const D = pointOf(doc, rocker.points.find((p) => p !== c)!)!;
+      if (!rocker || core(crank).length !== 2 || core(rocker).length !== 2) continue;
+      const D = pointOf(doc, core(rocker).find((p) => p !== c)!)!;
       const f = dist(o, D), a = len(crank.id), r = dist(B, C), k = len(rocker.id);
       const all = [f, a, r, k].sort((x, y) => x - y) as [number, number, number, number];
+      const is = (name: string): Family => ({ name, b, c, d: D.id });
       const d = all[0] + all[3] - all[1] - all[2], eps = 1e-6 * all[3];
-      if (d > eps) return "Quadrilatero a doppio bilanciere (non di Grashof)";
-      if (Math.abs(d) <= eps) return Math.abs(a - k) <= eps && Math.abs(f - r) <= eps ? "Parallelogramma articolato" : "Quadrilatero al limite di Grashof";
-      if (all[0] >= f - eps) return "Quadrilatero a doppia manovella";
-      if (all[0] >= r - eps) return "Quadrilatero a doppio bilanciere (di Grashof)";
-      return a <= all[0] + eps ? "Quadrilatero manovella-bilanciere" : "Quadrilatero bilanciere-manovella";
+      if (d > eps) return is("Quadrilatero a doppio bilanciere (non di Grashof)");
+      if (Math.abs(d) <= eps) return is(Math.abs(a - k) <= eps && Math.abs(f - r) <= eps ? "Parallelogramma articolato" : "Quadrilatero al limite di Grashof");
+      if (all[0] >= f - eps) return is("Quadrilatero a doppia manovella");
+      if (all[0] >= r - eps) return is("Quadrilatero a doppio bilanciere (di Grashof)");
+      return is(a <= all[0] + eps ? "Quadrilatero manovella-bilanciere" : "Quadrilatero bilanciere-manovella");
     }
   }
   return null;
+}
+
+/** angolo di trasmissione tra 0° e 90°: tra biella e bilanciere, o tra biella e perpendicolare alla guida */
+export function transmission(doc: MechDoc, c: Cycle, s: Sample, f: Family): number {
+  const at = (id: string): [number, number] => { const i = c.index.get(id)! * 2; return [s.q[i]!, s.q[i + 1]!]; };
+  const C = at(f.c), B = at(f.b), g = guideOf(doc, f.c);
+  let ux: number, uy: number;
+  if (f.d) { const D = at(f.d); ux = D[0] - C[0]; uy = D[1] - C[1]; }
+  else { const th = ((g?.on.type === "ground" ? g.on.angle : 0) * Math.PI) / 180; ux = -Math.sin(th); uy = Math.cos(th); }
+  const k = Math.abs((B[0] - C[0]) * ux + (B[1] - C[1]) * uy) / (Math.hypot(B[0] - C[0], B[1] - C[1]) * Math.hypot(ux, uy));
+  return (Math.acos(Math.min(1, k)) * 180) / Math.PI;
 }

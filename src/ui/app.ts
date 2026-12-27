@@ -3,15 +3,24 @@ import readmeText from "../../docs/manuale/README.md?raw";
 import calcoliText from "../../docs/manuale/calcoli.md?raw";
 import { EXAMPLES } from "../examples";
 import {
-  addGroundGuide, addLink, addPoint, dist, emptyDoc, guideOf, linkOf, linksAt, type MechDoc, mergeDoc, type MGuide, type MLink,
-  type MPoint, newId, parseDoc, pointOf, prune, removeItems,
+  addCylinder, addGroundGuide, addLink, addPoint, addSlot, corePoints, cylinderOf, defaultProgram, dist, emptyDoc, guideLink, guideOf, linkOf, linksAt, loadOf, mapSketch, type MCylinder,
+  type MechDoc, mergeDoc, type MGuide, type MLink, type MPoint, mirrorSketch, type MSlot, newId, parseDoc, pointOf, type Profile, type Program, prune, putInSlot, reframeSketch, removeItems, setLoad, slotEnds, slotOf, slotsOf,
 } from "../model/doc";
-import { type Analysis, analyse, describe } from "../sim/analysis";
-import { type Cycle, computeCycle, type Sample, sampleAt, withMeasure, withRotation } from "../sim/cycle";
-import { crankAngle, csv, movingLinks, movingPoints, peak, swingOf, travelOf } from "../sim/results";
+import { toDxf } from "../model/dxf";
+import { nearestInSlot, slotPath } from "../model/slots";
+import { type Analysis, analyse, describe, family, transmission } from "../sim/analysis";
+import { type Cycle, computeCycle, linkAngle, withGround, type Sample, sampleAt, withMeasure, withPose, withRotation } from "../sim/cycle";
+import { mainMotor, programTime } from "../sim/drive";
+import { computeForces, type Forces, hasLoads } from "../sim/forces";
+import { crankAngle, csv, cylinderLength, extremes, movingLinks, movingPoints, peak, slotUse, swingOf, travelOf } from "../sim/results";
+import { settle, shapeChange } from "../sim/settle";
+import { applyShape } from "../sim/sketch";
+import { resample, type Solution, solutionCurve, synthesize } from "../sim/synthesis";
 import { basePair, localOf } from "../sim/system";
 import { barHtml, canRun, type Command, commandForKey, ICON } from "./commands";
-import { Graph, QUANTITIES, type Quantity } from "./graph";
+import { elementOpen, openElement } from "./element";
+import { Graph, QUANTITIES, type Quantity, type Series, valuesOf } from "./graph";
+import { imageData, loadImage, pack, unpack } from "./images";
 import { MANUAL_PARTS, renderManual } from "./manual";
 import { bounds, drawMechanism, fmt, hull, type Pt, thumbnail } from "./render";
 import { deleteProject, download, listProjects, loadDraft, loadProject, newProjectId, persistent, saveDraft, saveProject } from "./storage";
@@ -26,22 +35,34 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string,
 const parseNum = (s: string) => { const t = s.trim().replace("−", "-").replace(",", "."); return t === "" ? NaN : Number(t); };
 const show = (n: number, dec = 3) => fmt(n, dec).replace(/,?0+$/, (m) => (m.startsWith(",") ? "" : m.replace(/0+$/, ""))).replace(/^$/, "0");
 
-type Tool = "select" | "link" | "ground" | "guide" | "motor" | "trace";
-type Hit = { type: "point"; p: MPoint } | { type: "link"; l: MLink } | null;
+type Tool = "select" | "link" | "slot" | "cylinder" | "ground" | "guide" | "motor" | "trace" | "curve" | "image" | "calibrate";
+type Rail = "draw" | "ready" | "synth" | "variants" | "image";
+type Hit = { type: "point"; p: MPoint } | { type: "link"; l: MLink } | { type: "cylinder"; c: MCylinder } | { type: "slot"; s: MSlot } | null;
 
 const TOOLS: { id: Tool; name: string; key: string; icon: string; hint: string }[] = [
   { id: "select", name: "Seleziona e sposta", key: "v", icon: `<path d="M12 5 L12 23 L17 18.5 L20.5 26 L23.5 24.5 L20 17.5 L26.5 17 Z"/>`, hint: "" },
   { id: "link", name: "Asta", key: "a", icon: `<path d="M9 24 L27 8" stroke-width="7"/><path d="M9 24 L27 8" stroke="var(--panel)" stroke-width="4"/><circle cx="9" cy="24" r="2"/><circle cx="27" cy="8" r="2"/>`,
     hint: "Asta: trascina da un punto all'altro. Se parti o arrivi su un punto o su un'asta, si collega." },
+  { id: "slot", name: "Asola", key: "s", icon: `<path d="M9 24 L27 8" stroke-width="13"/><path d="M9 24 L27 8" stroke="var(--panel)" stroke-width="10"/><path d="M12.5 21 L23.5 11" stroke-width="5.5"/><path d="M12.5 21 L23.5 11" stroke="var(--panel)" stroke-width="2.6"/>`,
+    hint: "Asola: trascina dentro un'asta, da un estremo all'altro. Poi trascina un punto sull'asola per farcelo scorrere." },
+  { id: "cylinder", name: "Cilindro", key: "c", icon: `<path d="M5 25 L8 22.5"/><path d="M7 18.5 L17 10 L22 16 L12 24.5 Z"/><path d="M15 17 L30 5"/><circle cx="30" cy="5" r="1.8"/>`,
+    hint: "Cilindro: trascina dall'attacco della camicia a quello dello stelo." },
   { id: "ground", name: "Cerniera a telaio", key: "t", icon: `<circle cx="18" cy="9" r="3"/><path d="M16.5 11.5 L11 21 H25 L19.5 11.5 M8 21 H28 M12 21l-3 4M17 21l-3 4M22 21l-3 4M27 21l-3 4"/>`,
     hint: "Telaio: fai clic su un punto per fissarlo o liberarlo." },
   { id: "guide", name: "Corsoio su guida", key: "g", icon: `<rect x="10" y="9" width="16" height="10"/><circle cx="18" cy="14" r="2"/><path d="M5 19 H31 M10 19l-3 4M16 19l-3 4M22 19l-3 4M28 19l-3 4"/>`,
-    hint: "Corsoio: fai clic su un punto. Se sotto c'è un'altra asta scorre lungo quella, altrimenti su una guida fissa." },
+    hint: "Corsoio: fai clic su un punto. Scorre nell'asola o lungo l'asta che ha sotto, altrimenti su una guida fissa." },
   { id: "motor", name: "Motore", key: "m", icon: `<circle cx="18" cy="16" r="3"/><path d="M27 21 A10 10 0 1 0 9 21 M9 21l-3.5-3.5M9 21l3.5-4"/>`,
     hint: "Motore: fai clic su una cerniera a telaio, o sull'asta da far girare." },
   { id: "trace", name: "Punto e traiettoria", key: "p", icon: `<path d="M6 22 C8 4 28 4 30 18" stroke-dasharray="3 3"/><circle cx="17.5" cy="8.5" r="3" fill="var(--accent)" stroke="none"/>`,
     hint: "Punto: fai clic su un'asta per aggiungerle un punto con traiettoria, o su un punto per mostrarla o nasconderla." },
 ];
+/** strumenti delle altre sezioni della palette */
+const HINTS: Partial<Record<Tool, string>> = {
+  curve: "Traiettoria: disegnala a mano libera, oppure fai clic sui punti per cui deve passare.",
+  image: "Sfondo: trascina l'immagine dove serve.",
+  calibrate: "Scala: fai clic su due punti dell'immagine di cui conosci la distanza.",
+};
+const PROFILES: [Profile, string][] = [["cycloidal", "Cicloidale (dolce)"], ["harmonic", "Armonica"], ["trapezoid", "Trapezia"], ["const", "Velocità costante"]];
 const HIT = 13; // pixel
 
 export function start() {
@@ -51,20 +72,27 @@ export function start() {
   let sel = new Set<string>();
   let tool: Tool = "select";
   let sim = false, playing = false, time = 0;
-  let rail: "draw" | "ready" = "draw";
+  let rail: Rail = "draw";
   let undo: string[] = [], redo: string[] = [];
   let info: Analysis = analyse(doc), cycle: Cycle | null = null;
   const view = { x: 0, y: 0, k: 2 };
-  const opts = { grid: true, snap: true, traces: true, names: true, lengths: true, vectors: true };
-  let pending: { from: Pt; id: string | null; link: string | null; to: Pt; downAt: Pt } | null = null;
+  const opts = { grid: true, snap: true, traces: true, names: true, lengths: true, vectors: true, loads: true, image: true };
+  let pending: { from: Pt; id: string | null; link: string | null; slot?: string; to: Pt; downAt: Pt } | null = null;
+  let forcesCache: { c: Cycle | null; f: Forces | null } = { c: null, f: null };
+  /** variante con cui si confronta: è solo una scelta di vista, non entra nel file */
+  let compare: string | null = null;
+  let refCache: { key: string; doc: MechDoc; c: Cycle | null } | null = null;
+  /** traiettoria voluta per la ricerca */
+  const goal = { pts: [] as Pt[], free: true, closed: true, busy: false, done: 0, found: null as Solution[] | null, run: 0, placed: new Set<string>() };
+  let calib: Pt[] = [];
   let marquee: { a: Pt; b: Pt } | null = null;
 
-  const stage = $("#stage"), canvas = $<SVGSVGElement>("#canvas"), viewport = $<SVGGElement>("#viewport"), app = $("#app");
+  const stage = $("#stage"), canvas = $<SVGSVGElement>("#canvas"), viewport = $<SVGGElement>("#viewport"), backdrop = $<SVGGElement>("#background"), app = $("#app");
 
   // --- colori delle serie: seguono l'elemento, non la posizione nell'elenco ----------------
   const colorOf = (id: string) => {
     const traced = doc.points.filter((p) => p.trace).map((p) => p.id);
-    const list = id.startsWith("l") ? doc.links.map((l) => l.id) : traced;
+    const list = id.startsWith("l") ? doc.links.map((l) => l.id) : /^[mc]/.test(id) ? [...doc.motors, ...doc.cylinders].map((d) => d.id) : traced;
     const i = list.indexOf(id);
     return i >= 0 && i < 8 ? `var(--s${i + 1})` : "var(--muted)";
   };
@@ -77,11 +105,35 @@ export function start() {
       info = { ...info, ok: false, issues: [...info.issues, { level: "error", text: "Dalla posizione disegnata il motore non riesce a muovere il meccanismo (punto morto). Sposta un po' la manovella.", ids: doc.motors.map((m) => m.pivot) }] };
     }
   }
-  /** modifica annullabile; `fn` restituisce false per rinunciare */
-  function edit(fn: () => boolean | void) {
+  function forces(): Forces | null {
+    if (forcesCache.c !== cycle) forcesCache = { c: cycle, f: cycle ? computeForces(doc, cycle) : null };
+    return forcesCache.f;
+  }
+  /** meccanismo di confronto con il suo ciclo */
+  function reference(): { doc: MechDoc; c: Cycle; name: string } | null {
+    const v = doc.variants.find((x) => x.id === compare);
+    if (!v) { compare = null; return null; }
+    const key = v.id + JSON.stringify(v.doc);
+    if (refCache?.key !== key) refCache = { key, doc: v.doc, c: analyse(v.doc).ok ? computeCycle(v.doc) : null };
+    return refCache.c ? { doc: refCache.doc, c: refCache.c, name: v.name } : null;
+  }
+  /** modifica annullabile; `fn` restituisce false per rinunciare. Con `free` si possono toccare anche gli elementi bloccati */
+  function edit(fn: () => boolean | void, free = false) {
     const before = JSON.stringify(doc);
-    if (fn() === false) { doc = JSON.parse(before) as MechDoc; refresh(); return; }
+    if (fn() === false || (!free && !respectLocks(JSON.parse(before) as MechDoc))) { doc = JSON.parse(before) as MechDoc; refresh(); return; }
     changed(before);
+  }
+  /** dopo uno spostamento rimette i perni nelle asole e controlla che gli elementi bloccati siano rimasti uguali */
+  function respectLocks(before: MechDoc): boolean {
+    const moved = new Set(doc.points.filter((p) => { const o = pointOf(before, p.id); return o && dist(o, p) > 1e-9; }).map((p) => p.id));
+    if (moved.size && (doc.slots.length || doc.links.some((l) => l.locked))) settle(before, doc, moved);
+    const hurt = before.links.find((l) => l.locked && shapeChange(before, doc, l.id) > 1e-5);
+    if (hurt) { toast(`${linkTitle(hurt, before).replace(/^\S+/, "L'elemento")} è bloccato: sbloccalo dal pannello per modificarlo`); return false; }
+    const slot = before.slots.find((k) => linkOf(before, k.link)?.locked && JSON.stringify(slotOf(doc, k.id)) !== JSON.stringify(k));
+    if (slot) { toast(`L'asola ${slot.name} è in un elemento bloccato`); return false; }
+    const still = before.points.find((p) => p.locked && (!pointOf(doc, p.id) || dist(pointOf(doc, p.id)!, p) > 1e-6));
+    if (still) { toast(`La cerniera ${still.name} è bloccata`); return false; }
+    return true;
   }
   function changed(before: string) {
     if (JSON.stringify(doc) === before) { refresh(); return; }
@@ -92,11 +144,11 @@ export function start() {
     afterChange();
   }
   function afterChange() {
-    const ids = new Set([...doc.points, ...doc.links].map((e) => e.id));
+    const ids = new Set([...doc.points, ...doc.links, ...doc.cylinders, ...doc.slots].map((e) => e.id));
     sel = new Set([...sel].filter((s) => ids.has(s)));
     recompute();
     if (sim && !cycle) setMode(false);
-    saveDraft({ id: project.id, dirty: project.dirty, doc });
+    saveDraft({ id: project.id, dirty: project.dirty, doc: pack(doc) });
     refresh();
   }
   function travelBack(from: string[], to: string[]) {
@@ -106,14 +158,17 @@ export function start() {
     doc = JSON.parse(s) as MechDoc;
     project.dirty = true;
     afterChange();
+    if (rail === "variants" || rail === "image") renderPalette();
   }
   function open(d: MechDoc, id: string | null, dirty = false) {
     if (sim) setMode(false);
     if (doc.points.length) undo.push(JSON.stringify(doc)); else undo = [];
     redo = [];
-    doc = d; project = { id, dirty }; sel.clear(); pending = null; time = 0;
+    doc = unpack(d); compare = null; goal.pts = []; goal.found = null; goal.run++; goal.busy = false;
+    project = { id, dirty }; sel.clear(); pending = null; time = 0;
     setTool("select");
     afterChange();
+    renderPalette();
     fit();
   }
 
@@ -128,7 +183,8 @@ export function start() {
     render();
   }
   function fit() {
-    const pts: Pt[] = [...doc.points];
+    const pts: Pt[] = [...doc.points, ...goal.pts];
+    if (!pts.length && doc.background) { const g = doc.background; pts.push({ x: g.x, y: g.y }, { x: g.x + g.width, y: g.y - g.width * g.ratio }); }
     if (cycle) for (const s of cycle.samples) for (let i = 0; i < s.q.length; i += 2) pts.push({ x: s.q[i]!, y: s.q[i + 1]! });
     const b = bounds(pts), W = canvas.clientWidth, H = canvas.clientHeight;
     if (!b || !W || !H) { view.k = 2; view.x = W / 2; view.y = H / 2; render(); return; }
@@ -173,16 +229,35 @@ export function start() {
     }
     return found.sort((a, b) => a.d - b.d).map((f) => f.l);
   }
-  const hit = (w: Pt): Hit => { const p = hitPoint(w); if (p) return { type: "point", p }; const l = hitLinks(w)[0]; return l ? { type: "link", l } : null; };
+  const hit = (w: Pt): Hit => { const p = hitPoint(w); if (p) return { type: "point", p }; const c = hitCylinder(w); if (c) return { type: "cylinder", c }; const s = hitSlot(w); if (s) return { type: "slot", s }; const l = hitLinks(w)[0]; return l ? { type: "link", l } : null; };
+  const pathOfSlot = (k: MSlot, pos: (id: string) => Pt = (id) => pointOf(doc, id)!) => slotPath(pos(k.a), pos(k.b), k.c ? pos(k.c) : undefined);
+  /** asola sotto il puntatore, escluse quelle dei corpi che contengono il punto `not` */
+  function hitSlot(w: Pt, not?: string): MSlot | undefined {
+    const pos = posAt(sample());
+    return doc.slots.find((k) => !(not && linkOf(doc, k.link)!.points.includes(not)) && dist(nearestInSlot(pathOfSlot(k, pos), w), w) < Math.max(k.width / 2, 6 / view.k));
+  }
+  function hitCylinder(w: Pt): MCylinder | undefined {
+    const pos = posAt(sample());
+    return doc.cylinders.find((c) => {
+      const a = pos(c.a), b = pos(c.b), L2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2 || 1;
+      const t = Math.max(0, Math.min(1, ((w.x - a.x) * (b.x - a.x) + (w.y - a.y) * (b.y - a.y)) / L2));
+      return Math.hypot(w.x - a.x - t * (b.x - a.x), w.y - a.y - t * (b.y - a.y)) < 10 / view.k;
+    });
+  }
 
   // --- disegno ----------------------------------------------------------------------------
-  function traces() {
-    if (!opts.traces || !cycle) return [];
-    const n = Math.max(1, Math.floor(cycle.samples.length / 1500));
-    return doc.points.filter((p) => p.trace && p.kind !== "ground").map((p) => {
-      const i = cycle!.index.get(p.id)! * 2;
-      return { color: colorOf(p.id), closed: cycle!.closed && !cycle!.limits, points: cycle!.samples.filter((_, j) => j % n === 0).map((s) => ({ x: s.q[i]!, y: s.q[i + 1]! })) };
+  function tracesOf(d: MechDoc, c: Cycle, dashed: boolean) {
+    const n = Math.max(1, Math.floor(c.samples.length / 1500));
+    return d.points.filter((p) => p.trace && p.kind !== "ground").map((p) => {
+      const i = c.index.get(p.id)! * 2;
+      return { dashed, color: dashed && !doc.points.some((q) => q.id === p.id && q.trace) ? "var(--muted)" : colorOf(p.id), closed: c.closed && !c.limits && c.stop === null,
+        points: c.samples.filter((_, j) => j % n === 0).map((s) => ({ x: s.q[i]!, y: s.q[i + 1]! })) };
     });
+  }
+  function traces() {
+    if (!opts.traces) return [];
+    const r = reference();
+    return [...(r ? tracesOf(r.doc, r.c, true) : []), ...(cycle ? tracesOf(doc, cycle, false) : [])];
   }
   let travelCache: { c: Cycle | null; m: Map<string, [number, number]> } = { c: null, m: new Map() };
   function travels() {
@@ -199,7 +274,7 @@ export function start() {
     // la velocità massima del ciclo è lunga 70 pixel, uguale per tutti i punti
     let vm = 0;
     const speeds = cycle.samples.map((q) => Math.max(0, ...pts.map((p) => { const i = cycle!.index.get(p.id)! * 2; return Math.hypot(q.v[i]!, q.v[i + 1]!); })));
-    if (speeds.length) { const o = [...speeds].sort((a, b) => a - b); vm = cycle.limits ? o[Math.floor(o.length * 0.9)]! * 1.3 : o[o.length - 1]!; }
+    if (speeds.length) { const o = [...speeds].sort((a, b) => a - b); vm = cycle.limits || cycle.stop !== null ? o[Math.floor(o.length * 0.9)]! * 1.3 : o[o.length - 1]!; }
     if (vm < 1e-6) return [];
     return pts.map((p) => {
       const i = cycle!.index.get(p.id)! * 2, v = Math.hypot(s.v[i]!, s.v[i + 1]!), f = (70 / view.k / vm) * Math.min(1, vm / (v || 1));
@@ -210,7 +285,7 @@ export function start() {
     const bad = new Set(info.issues.filter((i) => i.level === "error").flatMap((i) => i.ids));
     return drawMechanism(doc, posAt(s), {
       k: 1 / view.k, sel: forFile ? undefined : sel, bad: forFile ? undefined : bad, names: opts.names, lengths: opts.lengths && !s,
-      traces: traces(), vectors: vectors(s), travel: travels(),
+      traces: traces(), vectors: vectors(s), travel: travels(), loads: opts.loads, locks: !s && !forFile,
       colors: new Map(doc.points.filter((p) => p.trace).map((p) => [p.id, colorOf(p.id)])),
     });
   }
@@ -218,10 +293,17 @@ export function start() {
     const s = sample();
     let extra = "";
     if (pending) extra += `<path class="m-ghost" stroke-width="2" d="M${pending.from.x} ${-pending.from.y}L${pending.to.x} ${-pending.to.y}"/>`;
+    if (rail === "synth" && !sim && goal.pts.length) {
+      const g = goalCurve();
+      extra += `<path class="m-target" d="M${g.map((p) => `${p.x} ${-p.y}`).join("L")}${goal.closed ? "Z" : ""}"/>`;
+      if (!goal.free) for (const p of goal.pts) extra += `<circle class="m-vertex" cx="${p.x}" cy="${-p.y}" r="${3.5 / view.k}"/>`;
+    }
+    for (const p of calib) extra += `<circle class="m-vertex" cx="${p.x}" cy="${-p.y}" r="${4.5 / view.k}"/>`;
     if (marquee) {
       const { a, b } = marquee;
       extra += `<rect class="marquee" style="vector-effect:non-scaling-stroke" x="${Math.min(a.x, b.x)}" y="${Math.min(-a.y, -b.y)}" width="${Math.abs(a.x - b.x)}" height="${Math.abs(a.y - b.y)}"/>`;
     }
+    drawBackdrop();
     viewport.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.k})`);
     viewport.innerHTML = mechanism(s) + extra;
     const g = $("#grid-pattern"), step = gridStep() * view.k * (gridStep() * view.k < 14 ? 2 : 1);
@@ -230,11 +312,22 @@ export function start() {
     $("#zoom-level").textContent = `${Math.round(view.k * 50)}%`;
     if (s) {
       const frac = s.t / cycle!.period;
-      $("#sim-time").textContent = `${fmt(s.t, 2)} s · ${fmt(crankAngle(doc, s.angle), 0)}°`;
+      $("#sim-time").textContent = `${fmt(s.t, 2)} s${mainMotor(doc) ? ` · ${fmt(crankAngle(doc, s.angle), 0)}°` : ""}`;
       const scrub = $<HTMLInputElement>("#scrub");
       if (document.activeElement !== scrub || playing) scrub.value = String(Math.round(frac * 1000));
-      graph.cursor(frac, s);
+      graph.cursor(frac);
     }
+  }
+  const imageTag = () => {
+    const g = doc.background, data = g && imageData(g.image);
+    return g && data && opts.image ? `<image href="${data}" x="${g.x}" y="${-g.y}" width="${g.width}" height="${g.width * g.ratio}" opacity="${g.opacity}" preserveAspectRatio="none"/>` : "";
+  };
+  let backdropKey = "";
+  /** l'immagine può essere grande: si riscrive solo quando cambia, non a ogni fotogramma */
+  function drawBackdrop() {
+    const key = JSON.stringify([doc.background, opts.image]);
+    if (key !== backdropKey) { backdropKey = key; backdrop.innerHTML = imageTag(); }
+    backdrop.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.k})`);
   }
   function refresh() {
     app.classList.toggle("simulating", sim);
@@ -254,9 +347,10 @@ export function start() {
     status.className = `status ${errors.length ? "error" : info.ok ? (info.issues.length ? "warning" : "ok") : "warning"}`;
     status.textContent = blank ? "Foglio vuoto" : errors.length ? (errors.length === 1 ? "1 problema" : `${errors.length} problemi`) : info.ok ? `Si muove · ${info.dof} GDL` : "Da completare";
     renderIssues();
-    const hint = $("#hint"), t = TOOLS.find((x) => x.id === tool)!;
-    hint.hidden = sim ? !cycle?.limits : !t.hint;
-    hint.textContent = sim ? (cycle?.limits ? `La manovella non fa il giro completo: si ferma a ${fmt(crankAngle(doc, cycle.limits.min), 0)}° e ${fmt(crankAngle(doc, cycle.limits.max), 0)}°, dove il motore inverte.` : "") : `${t.hint} Esc per finire.`;
+    const hint = $("#hint"), tip = TOOLS.find((x) => x.id === tool)?.hint ?? HINTS[tool] ?? "";
+    hint.hidden = sim ? !cycle?.limits && cycle?.stop == null : !tip;
+    const ended = sim && cycle?.slotEnd.length ? ` Il perno ${cycle.slotEnd.map((p) => pointOf(doc, p)!.name).join(", ")} arriva in fondo all'asola.` : "";
+    hint.textContent = sim ? (cycle?.limits ? `La manovella non fa il giro completo: si ferma a ${fmt(crankAngle(doc, cycle.limits.min), 0)}° e ${fmt(crankAngle(doc, cycle.limits.max), 0)}°, dove il motore inverte.${ended}` : cycle?.stop != null ? `Il meccanismo si blocca dopo ${fmt(cycle.stop, 2)} s e torna indietro: la corsa richiesta è troppo lunga.${ended}` : "") : `${tip} Esc per finire.`;
     for (const b of document.querySelectorAll<HTMLElement>("[data-tool]")) b.classList.toggle("on", b.dataset.tool === tool);
     for (const c of commands) { const b = $<HTMLButtonElement>(`#cmdbar [data-act="${c.id}"]`); if (b) b.disabled = !canRun(c, undefined); }
     if (sim) drawGraph();
@@ -268,7 +362,7 @@ export function start() {
       const li = el("li", { className: i.level + (i.ids.length ? " clickable" : "") }, el("span", { className: "badge", textContent: i.level === "error" ? "Errore" : "Avviso" }), el("span", { textContent: i.text }));
       if (i.ids.length) li.onclick = () => { sel = new Set(i.ids); setMode(false); };
       return li;
-    }) : [el("li", { className: "ok", textContent: `Nessun problema: ${info.dof} ${info.dof === 1 ? "grado" : "gradi"} di libertà e ${info.motors} ${info.motors === 1 ? "motore" : "motori"}.` })]));
+    }) : [el("li", { className: "ok", textContent: `Nessun problema: ${info.dof} ${info.dof === 1 ? "grado" : "gradi"} di libertà e ${info.drivers} ${info.drivers === 1 ? "motore o cilindro" : "tra motori e cilindri"}.` })]));
   }
 
   // --- pannello di destra ----------------------------------------------------------------
@@ -293,6 +387,7 @@ export function start() {
   function choice(label: string, value: string, options: [string, string][], apply: (v: string) => void) {
     const s = el("select", {}, ...options.map(([v, t]) => el("option", { value: v, textContent: t })));
     s.value = value;
+    s.setAttribute("aria-label", label);
     s.onchange = () => edit(() => apply(s.value));
     return el("label", { className: "field" }, el("span", { textContent: label }), s);
   }
@@ -313,25 +408,37 @@ export function start() {
     doc.points.forEach((p, i) => { if (p.kind !== "ground") { p.x = q[2 * i]!; p.y = q[2 * i + 1]!; } });
     return true;
   };
-  const linkTitle = (l: MLink) => `${l.points.length > 2 ? "Corpo" : "Asta"} ${l.points.map((p) => pointOf(doc, p)!.name).join("–")}`;
+  function linkTitle(l: MLink, d = doc) { const c = corePoints(d, l); return `${c.length > 2 ? "Corpo" : "Asta"} ${c.map((p) => pointOf(d, p)!.name).join("–")}`; }
   const lengthOf = (l: MLink) => { const [a, b] = basePair(doc, l.id); return dist(pointOf(doc, a)!, pointOf(doc, b)!); };
 
   /** misure di un corpo: lunghezza della base e posizione degli altri punti */
   function measureFields(l: MLink, short = false): Node[] {
     const [a, b] = basePair(doc, l.id), A = pointOf(doc, a)!, B = pointOf(doc, b)!, out: Node[] = [];
-    const name = `${A.name}–${B.name}`;
+    const name = `${A.name}–${B.name}`, others = corePoints(doc, l).filter((id) => id !== a && id !== b);
+    if (l.locked) return short ? [table([[`${linkTitle(l)} (bloccat${others.length ? "o" : "a"})`, `${show(lengthOf(l))} mm`]])]
+      : [table([[`Lunghezza ${name}`, `${show(lengthOf(l))} mm`], ...others.flatMap((id): [string, string][] => { const p = pointOf(doc, id)!, [u, v] = localOf(doc, l.id, id); return [[`${p.name} lungo ${name}`, `${show(u)} mm`], [`${p.name} di lato`, `${show(v)} mm`]]; })])];
     if (A.kind === "ground" && B.kind === "ground") out.push(note(`${name}: ${show(lengthOf(l))} mm, tra due cerniere a telaio. Si cambia spostando le cerniere.`));
     else out.push(field(short ? linkTitle(l) : `Lunghezza ${name}`, lengthOf(l), "mm", (n) => place(withMeasure(doc, { link: l.id, length: n }), `${name} = ${show(n)} mm`), (n) => n > 0));
-    for (const id of l.points) if (id !== a && id !== b) {
+    for (const id of others) {
       const p = pointOf(doc, id)!, [u, v] = localOf(doc, l.id, id);
       const set = (nu: number, nv: number) => place(withMeasure(doc, { link: l.id, local: { point: id, u: nu, v: nv } }), "questa posizione");
       out.push(field(`${p.name} lungo ${name}`, u, "mm", (n) => set(n, v)), field(`${p.name} di lato`, v, "mm", (n) => set(u, n)));
     }
     return out;
   }
+  function programFields(p: Program, get: () => Program): Node[] {
+    const time = (label: string, k: Exclude<keyof Program, "profile">, min: boolean) => field(label, p[k], "s", (n) => { get()[k] = n; }, (n) => (min ? n > 0 : n >= 0) && n <= 3600);
+    return [time("Attesa", "delay", false), time("Andata", "out", true), time("Sosta", "hold", false), time("Ritorno", "back", true), time("Sosta finale", "rest", false),
+      choice("Legge di moto", p.profile, PROFILES, (v) => { get().profile = v as Profile; }), note(`Ciclo di ${show(programTime(p))} s. Con l'attesa si mettono in sequenza più movimenti.`)];
+  }
   function motorFields(m: MechDoc["motors"][number]): Node[] {
     const get = () => doc.motors.find((x) => x.id === m.id)!;
-    return [
+    const kind = choice("Moto", m.swing ? "swing" : "turn", [["turn", "Rotazione continua"], ["swing", "Avanti e indietro"]], (v) => {
+      const g = get();
+      if (v === "swing") g.swing = { angle: 60 * (Math.sign(g.rpm) || 1), program: defaultProgram() }; else { delete g.swing; g.rpm ||= 30; }
+    });
+    if (m.swing) return [kind, field("Corsa", m.swing.angle, "°", (n) => { get().swing!.angle = n; }, (n) => n !== 0 && Math.abs(n) <= 3600), ...programFields(m.swing.program, () => get().swing!.program)];
+    return [kind,
       field("Velocità", Math.abs(m.rpm), "g/min", (n) => { get().rpm = n * (Math.sign(m.rpm) || 1); }, (n) => n > 0 && n <= 100000),
       choice("Verso", m.rpm < 0 ? "cw" : "ccw", [["ccw", "Antiorario"], ["cw", "Orario"]], (v) => { get().rpm = Math.abs(m.rpm) * (v === "cw" ? -1 : 1); }),
     ];
@@ -340,12 +447,13 @@ export function start() {
   function pointPanel(p: MPoint): Node[] {
     const get = () => pointOf(doc, p.id)!, g = guideOf(doc, p.id);
     const out: Node[] = [h2(`Punto ${p.name}`), textField("Nome", p.name, (s) => { get().name = s; }),
-      field("X", p.x, "mm", (n) => { get().x = n; }), field("Y", p.y, "mm", (n) => { get().y = n; })];
+      ...(p.locked ? [table([["X", `${show(p.x)} mm`], ["Y", `${show(p.y)} mm`]])] : [field("X", p.x, "mm", (n) => { get().x = n; }), field("Y", p.y, "mm", (n) => { get().y = n; })])];
+    if (p.kind === "ground") out.push(check("Blocca posizione", !!p.locked, (v) => edit(() => { if (v) get().locked = true; else delete get().locked; }, true)));
     const kinds: [string, string][] = [["free", "Mobile"], ["ground", "Cerniera a telaio"], ["guide", "Corsoio su guida fissa"]];
     // guide possibili: ogni coppia di punti dei corpi che non contengono questo punto
-    const slots: [string, string][] = doc.links.filter((l) => !l.points.includes(p.id)).flatMap((l) =>
-      l.points.flatMap((a, i) => l.points.slice(i + 1).map((b): [string, string] => [`${l.id}/${a}/${b}`, `Corsoio lungo ${pointOf(doc, a)!.name}–${pointOf(doc, b)!.name}`])));
-    const now = p.kind === "ground" ? "ground" : !g ? "free" : g.on.type === "ground" ? "guide" : `${g.on.link}/${g.on.a}/${g.on.b}`;
+    const slots: [string, string][] = doc.links.filter((l) => !l.points.includes(p.id)).flatMap((l) => corePoints(doc, l).flatMap((a, i, core) => core.slice(i + 1).map((b): [string, string] => [`${l.id}/${a}/${b}`, `Corsoio lungo ${pointOf(doc, a)!.name}–${pointOf(doc, b)!.name}`])));
+    slots.unshift(...doc.slots.filter((k) => !linkOf(doc, k.link)!.points.includes(p.id)).map((k): [string, string] => [`slot:${k.id}`, `Perno nell'asola ${k.name}`]));
+    const now = p.kind === "ground" ? "ground" : !g ? "free" : g.on.type === "ground" ? "guide" : g.on.type === "slot" ? `slot:${g.on.slot}` : `${g.on.link}/${g.on.a}/${g.on.b}`;
     if (g?.on.type === "link" && !slots.some(([v]) => v === now)) slots.push([now, `Corsoio lungo ${pointOf(doc, g.on.a)!.name}–${pointOf(doc, g.on.b)!.name}`]);
     out.push(choice("Vincolo", now, [...kinds, ...slots], (v) => setKind(p.id, v)));
     if (g?.on.type === "ground") {
@@ -354,6 +462,11 @@ export function start() {
     }
     if (p.kind !== "ground") out.push(check("Mostra traiettoria e grafico", p.trace, (v) => edit(() => { get().trace = v; })));
     for (const m of doc.motors.filter((x) => x.pivot === p.id)) out.push(h3("Motore"), ...motorFields(m));
+    const l = loadOf(doc, p.id) ?? { fx: 0, fy: 0, resist: 0, mass: 0 };
+    if (p.kind !== "ground") out.push(h3("Carichi"),
+      field("Forza X", l.fx, "N", (n) => setLoad(doc, p.id, { fx: n })), field("Forza Y", l.fy, "N", (n) => setLoad(doc, p.id, { fy: n })),
+      field("Resistenza", l.resist, "N", (n) => setLoad(doc, p.id, { resist: n }), (n) => n >= 0), field("Massa", l.mass, "kg", (n) => setLoad(doc, p.id, { mass: n }), (n) => n >= 0),
+      note("La resistenza si oppone sempre al moto del punto."));
     out.push(el("div", { className: "actions" }, button("Elimina punto", () => runCommand("delete"), "danger")));
     return out;
   }
@@ -361,12 +474,32 @@ export function start() {
     const p = pointOf(doc, id)!;
     doc.guides = doc.guides.filter((g) => g.point !== id);
     p.kind = v === "ground" ? "ground" : "free";
+    if (p.kind !== "ground") delete p.locked;
+    if (v.startsWith("slot:")) {
+      const k = slotOf(doc, v.slice(5))!;
+      putInSlot(doc, id, k.id);
+      Object.assign(p, nearestInSlot(pathOfSlot(k), p));
+    }
     if (v === "guide") addGroundGuide(doc, id, 0);
     if (v.includes("/")) { const [link, a, b] = v.split("/") as [string, string, string]; doc.guides.push({ id: newId(doc, "g"), point: id, on: { type: "link", link, a, b } }); }
     prune(doc);
   }
+  function cylinderPanel(c: MCylinder): Node[] {
+    const get = () => cylinderOf(doc, c.id)!, A = pointOf(doc, c.a)!, B = pointOf(doc, c.b)!, out: Node[] = [h2(`Cilindro ${A.name}–${B.name}`)];
+    out.push(textField("Nome", c.name, (s) => { get().name = s; }));
+    if (A.kind === "ground" && B.kind === "ground") out.push(note("I due attacchi sono a telaio: il cilindro non può muoversi."));
+    else out.push(field(c.from === "in" ? "Lungh. chiuso" : "Lungh. aperto", dist(A, B), "mm", (n) => place(withMeasure(doc, { link: c.id, length: n }), `${show(n)} mm`), (n) => n > 0));
+    out.push(field("Corsa", c.stroke, "mm", (n) => { get().stroke = n; }, (n) => n > 0),
+      choice("Disegnato con", c.from, [["in", "Stelo dentro"], ["out", "Stelo fuori"]], (v) => { get().from = v === "out" ? "out" : "in"; }),
+      h3("Ciclo"), ...programFields(c.program, () => get().program),
+      el("div", { className: "actions" }, button("Inverti attacchi", () => edit(() => { const g = get(); [g.a, g.b] = [g.b, g.a]; })), button("Elimina", () => runCommand("delete"), "danger")));
+    return out;
+  }
   function linkPanel(l: MLink): Node[] {
-    const out: Node[] = [h2(linkTitle(l)), textField("Nome", l.name, (s) => { linkOf(doc, l.id)!.name = s; }), ...measureFields(l)];
+    const out: Node[] = [h2(linkTitle(l)), textField("Nome", l.name, (s) => { linkOf(doc, l.id)!.name = s; }),
+      check("Blocca forma e misure", !!l.locked, (v) => edit(() => { const x = linkOf(doc, l.id)!; if (v) x.locked = true; else delete x.locked; }, true)),
+      ...measureFields(l), el("div", { className: "actions" }, button("Quota elemento…", () => editElement(l.id), "primary"))];
+    for (const k of slotsOf(doc, l.id)) out.push(h3(`Asola ${k.name}`), ...slotFields(k));
     const pivot = l.points.find((id) => pointOf(doc, id)!.kind === "ground"), [a, b] = basePair(doc, l.id);
     const A = pointOf(doc, pivot === b ? b : a)!, B = pointOf(doc, pivot === b ? a : b)!;
     const deg = (Math.atan2(B.y - A.y, B.x - A.x) * 180) / Math.PI;
@@ -381,8 +514,77 @@ export function start() {
       out.push(check("Mossa da un motore", !!m, (v) => edit(() => { if (v) putMotor(pivot, l.id); else doc.motors = doc.motors.filter((x) => x.link !== l.id); })));
       if (m) out.push(...motorFields(m));
     } else out.push(table([["Angolo", `${show(deg, 2)}°`]]));
+    if (grounds < l.points.length) out.push(h3("Carichi"), field("Massa", l.mass ?? 0, "kg", (n) => { const x = linkOf(doc, l.id)!; if (n) x.mass = n; else delete x.mass; }, (n) => n >= 0));
     out.push(el("div", { className: "actions" }, button("Elimina", () => runCommand("delete"), "danger")));
     return out;
+  }
+  /** misure di un'asola: larghezza, posizione lungo la base del corpo, lunghezza (o raggio e apertura) */
+  function slotFields(k: MSlot): Node[] {
+    const l = linkOf(doc, k.link)!, [a, b] = basePair(doc, l.id), w = pathOfSlot(k), name = `${pointOf(doc, a)!.name}–${pointOf(doc, b)!.name}`;
+    const L = (id: string): Pt => { const [x, y] = localOf(doc, l.id, id); return { x, y }; }, A = L(k.a), B = L(k.b);
+    const deg = w.arc ? ((w.length / w.radius) * 180) / Math.PI : 0;
+    if (l.locked) return [table([["Larghezza", `${show(k.width)} mm`], w.arc ? ["Raggio", `${show(w.radius)} mm`] : ["Interasse", `${show(w.length)} mm`], ...(w.arc ? [["Apertura", `${show(deg)}°`] as [string, string]] : [])])];
+    const reshape = (to: Record<string, Pt>) => place(withMeasure(doc, { link: l.id, shape: new Map(l.points.map((id) => [id, to[id] ?? L(id)])) }), "questa asola");
+    const out: Node[] = [field("Larghezza", k.width, "mm", (n) => { slotOf(doc, k.id)!.width = n; }, (n) => n > 0, `Larghezza ${k.name}`)];
+    if (w.arc) {
+      const c = L(k.c!), t = Math.atan2(A.y - c.y, A.x - c.x), on = (r: number, ang: number): Pt => ({ x: c.x + r * Math.cos(ang), y: c.y + r * Math.sin(ang) }), sweep = (w.arc.dir * w.length) / w.radius;
+      out.push(field("Raggio", w.radius, "mm", (r) => reshape({ [k.a]: on(r, t), [k.b]: on(r, t + sweep) }), (n) => n > 0, `Raggio ${k.name}`),
+        field("Apertura", deg, "°", (n) => reshape({ [k.b]: on(w.radius, t + (w.arc!.dir * n * Math.PI) / 180) }), (n) => n > 0 && n < 180, `Apertura ${k.name}`));
+    } else {
+      const ux = (B.x - A.x) / (w.length || 1), uy = (B.y - A.y) / (w.length || 1);
+      const shift = (dx: number, dy: number) => reshape({ [k.a]: { x: A.x + dx, y: A.y + dy }, [k.b]: { x: B.x + dx, y: B.y + dy } });
+      out.push(field("Interasse", w.length, "mm", (n) => reshape({ [k.b]: { x: A.x + ux * n, y: A.y + uy * n } }), (n) => n > 0, `Interasse ${k.name}`),
+        field(`Inizio lungo ${name}`, A.x, "mm", (n) => shift(n - A.x, 0), Number.isFinite, `Inizio ${k.name}`), field("Inizio di lato", A.y, "mm", (n) => shift(0, n - A.y), Number.isFinite, `Lato ${k.name}`));
+    }
+    const centers = corePoints(doc, l).filter((id) => dist(pointOf(doc, id)!, pointOf(doc, k.a)!) > 1e-6 && dist(pointOf(doc, id)!, pointOf(doc, k.b)!) > 1e-6);
+    out.push(choice("Forma", k.c ?? "", [["", "Diritta"], ...centers.map((id): [string, string] => [id, `Arco con centro ${pointOf(doc, id)!.name}`])], (v) => {
+      const s = slotOf(doc, k.id)!, P = pointOf(doc, s.b)!;
+      if (!v) { delete s.c; return; }
+      s.c = v;
+      const c = pointOf(doc, v)!, r = dist(pointOf(doc, s.a)!, c), q = dist(P, c);
+      P.x = c.x + ((P.x - c.x) * r) / q; P.y = c.y + ((P.y - c.y) * r) / q;
+    }));
+    return out;
+  }
+  function slotPanel(k: MSlot): Node[] {
+    const l = linkOf(doc, k.link)!, pins = doc.guides.filter((g) => g.on.type === "slot" && g.on.slot === k.id).map((g) => pointOf(doc, g.point)!.name);
+    return [h2(`Asola ${k.name}`), table([["Elemento", linkTitle(l)], ["Perni", pins.join(", ") || "nessuno"]]), ...slotFields(k),
+      ...(pins.length ? [] : [note("Trascina un punto di un'altra asta sull'asola per farcelo scorrere.")]), ...(l.locked ? [note("L'elemento è bloccato.")] : []),
+      el("div", { className: "actions" }, button("Quota elemento…", () => editElement(l.id), "primary"), ...(l.locked ? [] : [button("Elimina asola", () => runCommand("delete"), "danger")]))];
+  }
+  /** misure tra due elementi scelti insieme */
+  function pairFields(): Node[] {
+    const ids = [...sel];
+    if (ids.length !== 2) return [];
+    const [a, b] = ids as [string, string], la = linkOf(doc, a), lb = linkOf(doc, b), pa = pointOf(doc, a), pb = pointOf(doc, b);
+    if (la && lb) {
+      const v = linkAngle(doc, a, b), dir = (l: MLink) => basePair(doc, l.id).map((id) => pointOf(doc, id)!.name).join("→");
+      return [h3("Angolo tra i due elementi"), field(`Da ${dir(la)} a ${dir(lb)}`, v, "°", (n) => place(withPose(doc, { type: "angle", a, b }, n), `l'angolo ${show(n)}°`), (n) => Math.abs(n) <= 360, "Angolo tra i due elementi"), note("Le aste restano uguali: cambia solo la posizione del meccanismo.")];
+    }
+    if (pa && pb) {
+      const both = pa.kind === "ground" && pb.kind === "ground";
+      return [h3(`Distanza ${pa.name}–${pb.name}`), field("Distanza", dist(pa, pb), "mm", (n) => {
+        if (!both) return place(withPose(doc, { type: "distance", a, b }, n), `la distanza ${show(n)} mm`);
+        // due cerniere a telaio: si sposta la seconda, le aste restano uguali
+        const A = pointOf(doc, a)!, B = pointOf(doc, b)!, k = n / dist(A, B), to = { x: A.x + (B.x - A.x) * k, y: A.y + (B.y - A.y) * k };
+        if (B.locked) { toast(`La cerniera ${B.name} è bloccata`); return false; }
+        return place(withGround(doc, b, to), `la distanza ${show(n)} mm`) && void Object.assign(pointOf(doc, b)!, to);
+      }, (n) => n > 0, "Distanza tra i due punti"), table([["Orizzontale", `${show(Math.abs(pa.x - pb.x))} mm`], ["Verticale", `${show(Math.abs(pa.y - pb.y))} mm`]])];
+    }
+    return [];
+  }
+  /** ambiente di quotatura di un solo elemento */
+  function editElement(id: string) {
+    if (sim) setMode(false);
+    $("#toast").classList.remove("show");
+    openElement(doc, id, (shape, locked) => {
+      const r = applyShape(doc, id, shape, locked);
+      if (!r) return "Con questa forma il meccanismo non si chiude e gli altri elementi sono bloccati: sbloccane uno o cambia una quota.";
+      edit(() => { doc = r.doc; prune(doc); sel = new Set([id]); }, true);
+      fit();
+      if (r.adapted.length) toast(`Per chiudere il meccanismo è cambiata la misura di: ${r.adapted.map((x) => linkTitle(linkOf(doc, x)!)).join(", ")}`);
+      return null;
+    });
   }
   function docPanel(): Node[] {
     const out: Node[] = [h2("Meccanismo"), textField("Nome", doc.name, (s) => { doc.name = s; })];
@@ -391,43 +593,93 @@ export function start() {
       return out;
     }
     const fam = describe(doc);
-    out.push(table([...(fam ? [["Tipo", fam] as [string, string]] : []), ["Gradi di libertà", String(info.dof)], ["Motori", String(info.motors)]]));
+    out.push(table([...(fam ? [["Tipo", fam] as [string, string]] : []), ["Gradi di libertà", String(info.dof)], ["Motori e cilindri", String(info.drivers)]]));
     if (doc.links.length) out.push(h3("Misure"), ...doc.links.flatMap((l) => measureFields(l, true)));
     const gr = doc.points.filter((p) => p.kind === "ground");
     if (gr.length > 1) out.push(table(gr.slice(1).map((p) => [`Telaio ${gr[0]!.name}–${p.name}`, `${show(dist(gr[0]!, p))} mm`])));
     for (const m of doc.motors) out.push(h3(`Motore in ${pointOf(doc, m.pivot)!.name}`), ...motorFields(m));
+    for (const c of doc.cylinders) out.push(h3(`Cilindro ${c.name}`), field("Corsa", c.stroke, "mm", (n) => { cylinderOf(doc, c.id)!.stroke = n; }, (n) => n > 0, `Corsa ${c.name}`), button("Ciclo e misure…", () => { sel = new Set([c.id]); refresh(); }, "link"));
+    if (hasLoads(doc)) out.push(h3("Forze"), check("Il peso agisce verso il basso", doc.gravity, (v) => edit(() => { doc.gravity = v; })));
     return out;
   }
+  /** posizione del ciclo in cui cade un valore: gradi di manovella, o secondi */
+  const when = (d: MechDoc, c: Cycle, i: number) => { const s = c.samples[i]!; return c.byAngle ? `a ${fmt(crankAngle(d, s.angle), 1)}°` : `a ${fmt(s.t, 2)} s`; };
+  const muOf = (d: MechDoc, c: Cycle): number[] | null => { const f = family(d); return f && c.samples.map((s) => transmission(d, c, s, f)); };
   function resultPanel(): Node[] {
     const c = cycle!, out: Node[] = [h2("Risultati")];
-    const deg = (n: number) => `${fmt(n, 1)}°`;
+    const deg = (n: number) => `${fmt(n, 1)}°`, wild = !!c.limits || c.stop !== null, F = forces(), ref = reference();
     out.push(table([["Ciclo", `${fmt(c.period, 3)} s`], ...(c.limits ? [["Corsa del motore", deg(c.limits.max - c.limits.min)] as [string, string]] : [])]));
-    if (c.limits) out.push(note("Vicino ai fine corsa le velocità crescono senza limite: i massimi non sono significativi."));
+    if (wild) out.push(note("Vicino al blocco velocità e forze crescono senza limite: i massimi non sono significativi."));
+    if (ref) out.push(compareTable(ref));
+    for (const y of doc.cylinders) {
+      const L = c.samples.map((s) => cylinderLength(c, s, y)), e = extremes(L), f = F?.drivers.find((d) => d.id === y.id), x = f && !wild ? extremes(f.effort) : null;
+      out.push(h3(`Cilindro ${y.name}`), table([["Corsa", `${fmt(e.max - e.min, 1)} mm`], ["Lunghezza", `${fmt(e.min, 1)} … ${fmt(e.max, 1)} mm`],
+        ...(x && x.max > 1e-6 ? [["Spinta massima", `${fmt(x.max, 1)} N ${when(doc, c, x.iMax)}`] as [string, string]] : []),
+        ...(x && x.min < -1e-6 ? [["Tiro massimo", `${fmt(-x.min, 1)} N ${when(doc, c, x.iMin)}`] as [string, string]] : [])]));
+    }
+    if (F && !wild) for (const m of doc.motors) {
+      const d = F.drivers.find((x) => x.id === m.id)!, t = extremes(d.effort.map(Math.abs)), w = extremes(d.power);
+      out.push(h3(d.name), table([["Coppia massima", `${fmt(t.max, 3)} N·m ${when(doc, c, t.iMax)}`], ["Potenza massima", `${fmt(w.max, 2)} W ${when(doc, c, w.iMax)}`]]));
+    }
+    if (F && !wild) out.push(h3("Reazioni massime"), table([...F.joints.map((j): [string, string] => [`Cerniera ${pointOf(doc, j.point)!.name}`, `${fmt(Math.max(...j.force), 1)} N`]),
+      ...F.guides.map((j): [string, string] => [`Guida di ${pointOf(doc, j.point)!.name}`, `${fmt(Math.max(...j.force), 1)} N`])]));
+    const mu = muOf(doc, c);
+    if (mu) {
+      const e = extremes(mu), t = table([["Minimo", `${deg(e.min)} ${when(doc, c, e.iMin)}`]]);
+      if (e.min < 40) t.querySelector("td:last-child")!.classList.add("warn");
+      out.push(h3("Angolo di trasmissione"), t);
+      if (e.min < 40) out.push(note("Sotto 40° il meccanismo trasmette male la spinta e può incepparsi."));
+    }
     for (const g of doc.guides) {
       const t = travelOf(doc, c, g.point);
       if (!t) continue;
       out.push(h3(`Corsoio ${pointOf(doc, g.point)!.name}`), table([["Corsa", `${fmt(t.max - t.min, 2)} mm`], ...t.dead.slice(0, 6).map((d, i): [string, string] => [`Punto morto ${i + 1}`, `manovella a ${deg(d.angle)}`])]));
     }
+    for (const g of doc.guides) {
+      const u = slotUse(doc, c, g.point);
+      if (u) out.push(h3(`Perno ${pointOf(doc, g.point)!.name} nell'asola ${u.name}`), table([["Corsa del perno", `${fmt(u.max - u.min, 2)} mm`], ["Margine all'inizio", `${fmt(Math.max(0, u.min), 2)} mm`], ["Margine alla fine", `${fmt(Math.max(0, u.length - u.max), 2)} mm`]]));
+    }
     for (const p of movingPoints(doc).filter((q) => q.trace)) {
-      const i = c.index.get(p.id)! * 2, xs = c.samples.map((s) => s.q[i]!), ys = c.samples.map((s) => s.q[i + 1]!), v = peak(c, p.id, "v"), a = peak(c, p.id, "a");
+      const i = c.index.get(p.id)! * 2, xs = c.samples.map((s) => s.q[i]!), ys = c.samples.map((s) => s.q[i + 1]!), v = extremes(valuesOf(doc, c, "v", p.id)), a = extremes(valuesOf(doc, c, "a", p.id));
       const head = h3(`Punto ${p.name}`);
       const sw = el("span", { className: "swatch" });
       sw.style.background = colorOf(p.id);
       head.prepend(sw);
       out.push(head, table([["Ingombro X × Y", `${fmt(Math.max(...xs) - Math.min(...xs), 1)} × ${fmt(Math.max(...ys) - Math.min(...ys), 1)} mm`],
-        ...(c.limits ? [] : [["Velocità massima", `${fmt(v.value, 3)} m/s a ${deg(crankAngle(doc, v.travelled))}`], ["Accelerazione massima", `${fmt(a.value, 2)} m/s² a ${deg(crankAngle(doc, a.travelled))}`]] as [string, string][])]));
+        ...(wild ? [] : [["Velocità massima", `${fmt(v.max, 3)} m/s ${when(doc, c, v.iMax)}`], ["Accelerazione massima", `${fmt(a.max, 2)} m/s² ${when(doc, c, a.iMax)}`]] as [string, string][])]));
     }
     const sw = movingLinks(doc).flatMap((l): [string, string][] => { const w = swingOf(doc, c, l.id); return w === null ? [] : [[linkTitle(l), deg(w)]]; });
     if (sw.length) out.push(h3("Oscillazione delle aste"), table(sw));
     for (const m of doc.motors) out.push(h3(`Motore in ${pointOf(doc, m.pivot)!.name}`), ...motorFields(m));
+    if (!hasLoads(doc)) out.push(note("Per coppie e forze aggiungi in Disegno un carico a un punto o una massa a un'asta."));
     out.push(note("Trascina un punto del disegno, il cursore in basso o il grafico per portare il meccanismo in una posizione precisa."));
     return out;
   }
+  /** stesse grandezze per il meccanismo aperto e per la variante */
+  function compareTable(ref: { doc: MechDoc; c: Cycle; name: string }): Node {
+    const rows: [string, string, string][] = [];
+    const both = (name: string, f: (d: MechDoc, c: Cycle) => number | null | undefined, dec: number, unit: string) => {
+      const a = f(doc, cycle!), b = f(ref.doc, ref.c);
+      if (a != null || b != null) rows.push([`${name} [${unit}]`, a == null ? "–" : fmt(a, dec), b == null ? "–" : fmt(b, dec)]);
+    };
+    both("Ciclo", (_, c) => c.period, 2, "s");
+    for (const g of doc.guides) both(`Corsa ${pointOf(doc, g.point)!.name}`, (d, c) => { const t = c.index.has(g.point) ? travelOf(d, c, g.point) : null; return t && t.max - t.min; }, 2, "mm");
+    for (const p of movingPoints(doc).filter((q) => q.trace)) {
+      both(`Velocità max ${p.name}`, (_, c) => (c.index.has(p.id) ? peak(c, p.id, "v").value : null), 3, "m/s");
+      both(`Acceler. max ${p.name}`, (_, c) => (c.index.has(p.id) ? peak(c, p.id, "a").value : null), 2, "m/s²");
+    }
+    both("Trasmissione min", (d, c) => { const m = muOf(d, c); return m && Math.min(...m); }, 1, "°");
+    const most = (type: "motor" | "cylinder") => (d: MechDoc, c: Cycle) => { const f = d === doc ? forces() : computeForces(d, c), l = f?.drivers.filter((x) => x.type === type) ?? []; return l.length ? Math.max(...l.flatMap((x) => x.effort.map(Math.abs))) : null; };
+    both("Coppia max", most("motor"), 3, "N·m");
+    both("Forza cilindri max", most("cylinder"), 1, "N");
+    const t = el("table", { className: "res wide" }, el("tr", {}, el("td"), el("th", { textContent: "Aperto" }), el("th", { textContent: ref.name })), ...rows.map((r) => el("tr", {}, ...r.map((x) => el("td", { textContent: x })))));
+    return el("div", {}, h3("Confronto"), t);
+  }
   function renderPanel() {
     const box = $("#properties"), top = box.scrollTop;
-    const p = sel.size === 1 ? pointOf(doc, [...sel][0]!) : undefined, l = sel.size === 1 ? linkOf(doc, [...sel][0]!) : undefined;
-    const nodes = sim && cycle ? resultPanel() : p ? pointPanel(p) : l ? linkPanel(l) : sel.size > 1
-      ? [h2(`${sel.size} elementi selezionati`), note("Unisci in un corpo rigido blocca tra loro i punti e le aste scelti."), el("div", { className: "actions" }, button("Unisci in un corpo rigido", () => runCommand("join")), button("Elimina", () => runCommand("delete"), "danger"))]
+    const p = sel.size === 1 ? pointOf(doc, [...sel][0]!) : undefined, l = sel.size === 1 ? linkOf(doc, [...sel][0]!) : undefined, y = sel.size === 1 ? cylinderOf(doc, [...sel][0]!) : undefined, k = sel.size === 1 ? slotOf(doc, [...sel][0]!) : undefined;
+    const nodes = sim && cycle ? resultPanel() : p ? pointPanel(p) : l ? linkPanel(l) : y ? cylinderPanel(y) : k ? slotPanel(k) : sel.size > 1
+      ? [h2(`${sel.size} elementi selezionati`), ...pairFields(), note("Unisci in un corpo rigido blocca tra loro i punti e le aste scelti."), el("div", { className: "actions" }, button("Unisci in un corpo rigido", () => runCommand("join")), button("Elimina", () => runCommand("delete"), "danger"))]
       : docPanel();
     box.replaceChildren(...nodes);
     box.scrollTop = top;
@@ -449,8 +701,12 @@ export function start() {
       }
       box.replaceChildren(el("div", { className: "palette-title", textContent: "Elementi" }), grid,
         note("Per un corpo con più di due punti: seleziona aste e punti e premi Unisci (U)."),
-        note("Le misure si cambiano nel pannello a destra: le altre aste restano uguali."));
-    } else {
+        note("Le misure si cambiano nel pannello a destra: le altre aste restano uguali."),
+        note("Doppio clic su un'asta: la quoti da sola con distanze, angoli e linee di costruzione, e la blocchi."));
+    } else if (rail === "synth") box.replaceChildren(...synthPalette());
+    else if (rail === "variants") box.replaceChildren(...variantPalette());
+    else if (rail === "image") box.replaceChildren(...imagePalette());
+    else {
       for (const x of EXAMPLES) {
         const b = el("button", { className: "palette-item", title: x.note });
         b.innerHTML = `${thumbnail(x.build())}<span></span><small></small>`;
@@ -462,6 +718,121 @@ export function start() {
       box.replaceChildren(el("div", { className: "palette-title", textContent: "Meccanismi pronti" }), grid, note("Si aggiungono accanto a quello che c'è già nel foglio."));
     }
   }
+  const title = (t: string) => el("div", { className: "palette-title", textContent: t });
+
+  // --- ricerca da traiettoria ---------------------------------------------------------------
+  /** curva voluta: a mano libera com'è, a punti con una curva morbida che ci passa (Catmull–Rom) */
+  function goalCurve(): Pt[] {
+    const p = goal.pts, n = p.length;
+    if (goal.free || n < 3) return p;
+    const at = (i: number) => (goal.closed ? p[(i + n) % n]! : p[Math.max(0, Math.min(n - 1, i))]!), out: Pt[] = [];
+    for (let i = 0; i < (goal.closed ? n : n - 1); i++) for (let j = 0; j < 12; j++) {
+      const t = j / 12, [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+      const f = (k: "x" | "y") => 0.5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t ** 3);
+      out.push({ x: f("x"), y: f("y") });
+    }
+    if (!goal.closed) out.push(p[n - 1]!);
+    return out;
+  }
+  function goalChanged() { goal.found = null; goal.run++; goal.busy = false; goal.placed.clear(); renderPalette(); render(); }
+  function synthPalette(): Node[] {
+    const draw = button(goal.pts.length ? "Ridisegna la traiettoria" : "Disegna la traiettoria", () => { goal.pts = []; goalChanged(); setTool("curve"); refresh(); });
+    const out: Node[] = [title("Ricerca da traiettoria"), note("Disegna il percorso che un punto deve fare: Motiontrack cerca quadrilateri e biella-manovella che lo seguono.")];
+    const stack = el("div", { className: "stack" }, draw);
+    if (goal.pts.length > 1) {
+      stack.append(check("Traiettoria chiusa", goal.closed, (v) => { goal.closed = v; goalChanged(); }));
+      const go = button(goal.busy ? "Interrompi" : "Cerca meccanismi", () => { if (goal.busy) goalChanged(); else void search(); }, "primary");
+      stack.append(go);
+    }
+    if (goal.busy) { const p = el("progress", { max: 1, value: goal.done }); p.setAttribute("aria-label", "Avanzamento della ricerca"); stack.append(p); }
+    out.push(stack);
+    if (goal.found) {
+      if (!goal.found.length) out.push(note("Nessun meccanismo trovato: prova con una traiettoria più semplice."));
+      else {
+        const grid = el("div", { className: "palette-grid" });
+        goal.found.forEach((r, i) => {
+          const b = el("button", { className: "palette-item", title: "Metti questo meccanismo nel foglio al posto dell'ultimo provato" });
+          b.innerHTML = `${thumbnail(r.doc, 88, 62, solutionCurve(r.doc))}<b></b><small></small>`;
+          b.querySelector("b")!.textContent = `${i + 1}. ${r.kind === "fourbar" ? "Quadrilatero" : "Biella-manovella"}`;
+          b.querySelector("small")!.textContent = `scarto medio ${fmt(r.mean, 2)} mm, massimo ${fmt(r.max, 2)} mm`;
+          b.onclick = () => placeSolution(r);
+          grid.append(b);
+        });
+        out.push(title("Risultati"), grid, note("Fai clic per provarli uno alla volta sul foglio. Lo scarto è la distanza tra la traiettoria disegnata e quella ottenuta."));
+      }
+    }
+    return out;
+  }
+  async function search() {
+    const run = ++goal.run;
+    goal.busy = true; goal.done = 0; goal.found = null;
+    setTool("select"); refresh(); renderPalette();
+    const found = await synthesize(goalCurve(), goal.closed, async (f) => {
+      goal.done = f;
+      const p = $<HTMLProgressElement>("#palette progress");
+      if (p) p.value = f;
+      await new Promise((r) => setTimeout(r));
+      return goal.run === run;
+    });
+    if (goal.run !== run) return;
+    goal.busy = false; goal.found = found; goal.placed.clear();
+    renderPalette();
+  }
+  function placeSolution(r: Solution) {
+    edit(() => {
+      const old = new Set([...goal.placed].filter((id) => pointOf(doc, id)));
+      if (old.size) removeItems(doc, old);
+      goal.placed = new Set(mergeDoc(doc, r.doc, 0, 0));
+      sel.clear();
+    });
+    fit();
+  }
+
+  // --- varianti --------------------------------------------------------------------------
+  const plain = (d: MechDoc): MechDoc => { const { background: _, ...rest } = structuredClone(d); return { ...rest, variants: [] }; };
+  function variantPalette(): Node[] {
+    const add = button("Salva come variante", () => {
+      edit(() => { let n = 1; while (doc.variants.some((v) => v.name === `Variante ${n}`)) n++; doc.variants.push({ id: newId(doc, "v"), name: `Variante ${n}`, doc: plain(doc) }); });
+      renderPalette();
+    }, "primary");
+    const list = doc.variants.map((v) => {
+      const name = el("input", { type: "text", value: v.name, maxLength: 60 });
+      name.setAttribute("aria-label", "Nome della variante");
+      name.onchange = () => { edit(() => { const t = name.value.trim(); if (!t) return false; doc.variants.find((x) => x.id === v.id)!.name = t; }); renderPalette(); };
+      const on = compare === v.id;
+      return el("div", { className: `variant${on ? " on" : ""}` }, name, el("div", { className: "row" },
+        button(on ? "Togli confronto" : "Confronta", () => { compare = on ? null : v.id; if (compare && !reference()) { compare = null; toast("Questa variante non si muove: non si può confrontare"); } renderPalette(); refresh(); }),
+        button("Apri", () => { edit(() => { const { variants, background } = doc; doc = { ...structuredClone(v.doc), name: doc.name, variants, ...(background ? { background } : {}) }; sel.clear(); }); renderPalette(); fit(); }),
+        button("Elimina", () => { edit(() => { doc.variants = doc.variants.filter((x) => x.id !== v.id); }); renderPalette(); }, "danger")));
+    });
+    return [title("Varianti"), el("div", { className: "stack" }, add, ...list),
+      note("Salva il meccanismo, cambialo e premi Confronta: la variante compare tratteggiata nel disegno e nei grafici, con i valori affiancati nei Risultati."), ...(list.length ? [note("Apri sostituisce il meccanismo sul foglio. Ctrl+Z torna indietro.")] : [])];
+  }
+
+  // --- immagine di sfondo ------------------------------------------------------------------
+  function imagePalette(): Node[] {
+    const g = doc.background, pick = button(g ? "Cambia immagine…" : "Scegli immagine…", () => $<HTMLInputElement>("#image-input").click(), g ? "" : "primary");
+    const out: Node[] = [title("Immagine di sfondo"), note("Una foto o un disegno da ricalcare. Resta nel progetto e nel file.")];
+    const stack = el("div", { className: "stack" }, pick);
+    out.push(stack);
+    if (!g) return out;
+    const get = () => doc.background!, again = <T>(fn: (n: number) => T) => (n: number) => { fn(n); queueMicrotask(renderPalette); };
+    const op = el("input", { type: "range", min: 5, max: 100, value: Math.round(g.opacity * 100) });
+    op.oninput = () => { backdrop.querySelector("image")?.setAttribute("opacity", String(Number(op.value) / 100)); };
+    op.onchange = () => edit(() => { get().opacity = Number(op.value) / 100; });
+    stack.append(button("Sposta trascinando", () => { setTool("image"); refresh(); }), button("Imposta la scala…", () => { calib = []; setTool("calibrate"); refresh(); renderPalette(); }));
+    if (calib.length === 2) stack.append(field("Distanza", dist(calib[0]!, calib[1]!), "mm", (n) => {
+      const b = get(), [a, c] = calib as [Pt, Pt], k = n / dist(a, c);
+      b.x = a.x + (b.x - a.x) * k; b.y = a.y + (b.y - a.y) * k; b.width *= k;
+      calib = []; setTool("select"); queueMicrotask(() => { renderPalette(); fit(); });
+    }, (n) => n > 0, "Distanza reale"), note("Scrivi la distanza reale tra i due punti e premi Invio."));
+    stack.append(field("X", g.x, "mm", again((n) => { get().x = n; }), Number.isFinite, "X dello sfondo"), field("Y", g.y, "mm", again((n) => { get().y = n; }), Number.isFinite, "Y dello sfondo"),
+      field("Larghezza", g.width, "mm", again((n) => { get().width = n; }), (n) => n > 0, "Larghezza dello sfondo"),
+      el("label", { className: "field" }, el("span", { textContent: "Opacità" }), op),
+      button("Togli immagine", () => { edit(() => { delete doc.background; }); calib = []; renderPalette(); }, "danger"));
+    return out;
+  }
+
   function insert(src: MechDoc) {
     if (!doc.points.length) { src = { ...src }; open(src, null, true); return; }
     edit(() => {
@@ -470,7 +841,7 @@ export function start() {
     });
     fit();
   }
-  function setTool(t: Tool) { tool = t; pending = null; if (t !== "select") sel.clear(); }
+  function setTool(t: Tool) { tool = t; pending = null; if (t !== "calibrate" && calib.length) { calib = []; queueMicrotask(renderPalette); } if (t !== "select") sel.clear(); }
 
   // --- azioni degli strumenti --------------------------------------------------------------
   function putMotor(pivot: string, link: string) {
@@ -482,22 +853,24 @@ export function start() {
     if (tool === "ground") {
       edit(() => {
         if (h?.type === "point") { setKind(h.p.id, h.p.kind === "ground" ? "free" : "ground"); sel = new Set([h.p.id]); }
-        else if (h) { const p = addOnLink(h.l, w, e); p.kind = "ground"; sel = new Set([p.id]); }
+        else if (h?.type === "link") { const p = addOnLink(h.l, w, e); p.kind = "ground"; sel = new Set([p.id]); }
         else { const s = snapPt(w, e); sel = new Set([addPoint(doc, s.x, s.y, "ground").id]); }
       });
     } else if (tool === "guide") {
       if (h?.type !== "point") { toast("Fai clic su un punto da far scorrere"); return; }
       const p = h.p;
       edit(() => {
+        const slot = hitSlot({ x: p.x, y: p.y }, p.id);
         const under = hitLinks({ x: p.x, y: p.y }).find((l) => !l.points.includes(p.id));
         if (guideOf(doc, p.id)) setKind(p.id, "free");
+        else if (slot) setKind(p.id, `slot:${slot.id}`);
         else if (under) { const [a, b] = basePair(doc, under.id); setKind(p.id, `${under.id}/${a}/${b}`); }
         else setKind(p.id, "guide");
         sel = new Set([p.id]);
       });
     } else if (tool === "motor") {
       const pivotOf = (l: MLink) => l.points.find((id) => pointOf(doc, id)!.kind === "ground");
-      const link = h?.type === "link" ? h.l : h ? linksAt(doc, h.p.id)[0] : undefined;
+      const link = h?.type === "link" ? h.l : h?.type === "point" ? linksAt(doc, h.p.id)[0] : undefined;
       const pivot = h?.type === "point" ? (h.p.kind === "ground" ? h.p.id : undefined) : link && pivotOf(link);
       if (!link || !pivot) { toast("Il motore va su una cerniera a telaio con un'asta collegata"); return; }
       edit(() => {
@@ -506,7 +879,7 @@ export function start() {
         sel = new Set([link.id]);
       });
     } else if (tool === "trace") {
-      if (!h) { toast("Fai clic su un'asta o su un punto"); return; }
+      if (!h || h.type === "cylinder" || h.type === "slot") { toast("Fai clic su un'asta o su un punto"); return; }
       edit(() => {
         if (h.type === "point") { const p = pointOf(doc, h.p.id)!; p.trace = !p.trace; sel = new Set([p.id]); }
         else { const p = addOnLink(h.l, w, e); p.trace = true; sel = new Set([p.id]); }
@@ -516,8 +889,8 @@ export function start() {
   /** nuovo punto del corpo, sull'asse se si tratta di un'asta semplice */
   function addOnLink(l: MLink, w: Pt, e: { altKey: boolean }): MPoint {
     let q = snapPt(w, e);
-    if (l.points.length === 2) {
-      const [a, b] = l.points.map((id) => pointOf(doc, id)!) as MPoint[] as [MPoint, MPoint], L = dist(a, b) || 1;
+    if (corePoints(doc, l).length === 2) {
+      const [a, b] = corePoints(doc, l).map((id) => pointOf(doc, id)!) as MPoint[] as [MPoint, MPoint], L = dist(a, b) || 1;
       const t = Math.min(L, Math.max(0, snapV(((w.x - a.x) * (b.x - a.x) + (w.y - a.y) * (b.y - a.y)) / L, e)));
       q = { x: a.x + (t * (b.x - a.x)) / L, y: a.y + (t * (b.y - a.y)) / L };
     }
@@ -528,26 +901,48 @@ export function start() {
   function finishLink(e: PointerEvent) {
     const s = pending!, w = toWorld(e);
     pending = null;
-    const end = hit(w), to = end?.type === "point" ? end.p : snapPt(w, e);
+    if (tool === "slot") { finishSlot(s.link!, s.from, w, e); return; }
+    const end = hit(w), to = end?.type === "point" ? end.p : end?.type === "slot" ? nearestInSlot(pathOfSlot(end.s), w) : snapPt(w, e);
     if (dist(s.from, to) < 1e-6 || (end?.type === "point" && end.p.id === s.id)) { render(); return; }
     edit(() => {
       const endLink = end?.type === "link" && end.l.id !== s.link && !(s.id && end.l.points.includes(s.id)) ? end.l : null;
-      const a = s.id ? pointOf(doc, s.id)! : s.link ? addOnLink(linkOf(doc, s.link)!, s.from, e) : addPoint(doc, s.from.x, s.from.y);
-      const b = end?.type === "point" ? pointOf(doc, end.p.id)! : endLink ? addOnLink(linkOf(doc, endLink.id)!, w, e) : addPoint(doc, to.x, to.y);
-      const l = addLink(doc, [a.id, b.id]);
+      const inSlot = (id: string, at: Pt) => { const k = slotOf(doc, id)!, q = nearestInSlot(pathOfSlot(k), at), p = addPoint(doc, q.x, q.y); putInSlot(doc, p.id, k.id); return p; };
+      const a = s.id ? pointOf(doc, s.id)! : s.slot ? inSlot(s.slot, s.from) : s.link ? addOnLink(linkOf(doc, s.link)!, s.from, e) : addPoint(doc, s.from.x, s.from.y);
+      const b = end?.type === "point" ? pointOf(doc, end.p.id)! : end?.type === "slot" && !(s.id && linkOf(doc, end.s.link)!.points.includes(s.id)) ? inSlot(end.s.id, w) : endLink ? addOnLink(linkOf(doc, endLink.id)!, w, e) : addPoint(doc, to.x, to.y);
+      if (tool === "cylinder" && doc.cylinders.some((c) => (c.a === a.id && c.b === b.id) || (c.a === b.id && c.b === a.id))) { toast("Tra questi due punti c'è già un cilindro"); return false; }
+      const l = tool === "cylinder" ? addCylinder(doc, a.id, b.id) : addLink(doc, [a.id, b.id]);
       sel = new Set([l.id]);
+    });
+  }
+  function finishSlot(link: string, from: Pt, to: Pt, e: { altKey: boolean }) {
+    const l = linkOf(doc, link)!, core = corePoints(doc, l).map((id) => pointOf(doc, id)!);
+    edit(() => {
+      let a = snapPt(from, e), b = snapPt(to, e);
+      if (core.length === 2 && !e.altKey) {
+        // in un'asta semplice l'asola sta sull'asse
+        const [A, B] = core as [MPoint, MPoint], L = dist(A, B) || 1, on = (p: Pt): Pt => { const t = snapV(((p.x - A.x) * (B.x - A.x) + (p.y - A.y) * (B.y - A.y)) / L); return { x: A.x + (t * (B.x - A.x)) / L, y: A.y + (t * (B.y - A.y)) / L }; };
+        a = on(from); b = on(to);
+      }
+      if (dist(a, b) * view.k < 6) { toast("L'asola è troppo corta: trascina più lontano"); return false; }
+      const size = Math.max(...core.map((p) => dist(p, core[0]!)));
+      sel = new Set([addSlot(doc, link, a, b, Math.max(2, Math.round(size * 0.05))).id]);
     });
   }
   /** due punti sovrapposti diventano uno solo */
   function mergePoints(from: string, into: string): boolean {
-    if (doc.links.some((l) => l.points.includes(from) && l.points.includes(into))) return false;
+    if (slotEnds(doc).has(from) || slotEnds(doc).has(into) || doc.links.some((l) => l.points.includes(from) && l.points.includes(into)) || doc.cylinders.some((c) => [c.a, c.b].includes(from) && [c.a, c.b].includes(into))) return false;
     const a = pointOf(doc, from)!, b = pointOf(doc, into)!;
     if (a.kind === "ground") b.kind = "ground";
+    if (a.locked) b.locked = true;
     b.trace ||= a.trace;
     const r = (id: string) => (id === from ? into : id);
-    for (const l of doc.links) l.points = l.points.map(r);
+    for (const l of doc.links) { l.points = l.points.map(r); if (l.sketch) l.sketch = mapSketch(l.sketch, r); }
+    for (const k of doc.slots) if (k.c) k.c = r(k.c);
     for (const g of doc.guides) { g.point = r(g.point); if (g.on.type === "link") { g.on.a = r(g.on.a); g.on.b = r(g.on.b); } }
     for (const m of doc.motors) m.pivot = r(m.pivot);
+    for (const c of doc.cylinders) { c.a = r(c.a); c.b = r(c.b); }
+    const la = loadOf(doc, from), lb = loadOf(doc, into);
+    if (la) { setLoad(doc, into, { fx: la.fx + (lb?.fx ?? 0), fy: la.fy + (lb?.fy ?? 0), resist: la.resist + (lb?.resist ?? 0), mass: la.mass + (lb?.mass ?? 0) }); }
     const seen = new Set<string>();
     doc.guides = doc.guides.filter((g) => b.kind !== "ground" && !seen.has(g.point) && !!seen.add(g.point));
     doc.points = doc.points.filter((p) => p.id !== from);
@@ -556,12 +951,12 @@ export function start() {
   }
 
   // --- puntatore ----------------------------------------------------------------------------
-  type Drag = { kind: "pan"; x: number; y: number } | { kind: "move"; ids: string[]; grab: string | null; start: Pt; before: string; orig: Map<string, Pt>; moved: boolean }
-    | { kind: "marquee"; keep: Set<string> } | { kind: "scrub"; id: string } | null;
-  let drag: Drag = null, space = false;
+  type Drag = { kind: "pan"; x: number; y: number } | { kind: "move"; ids: string[]; grab: string | null; start: Pt; before: string; orig: Map<string, Pt>; was: MechDoc; moved: boolean }
+    | { kind: "marquee"; keep: Set<string> } | { kind: "curve"; pts: Pt[] } | { kind: "image"; from: Pt; x: number; y: number; before: string } | { kind: "scrub"; id: string } | null;
+  let drag: Drag = null, space = false, lastClick = { t: 0, x: 0, y: 0 };
   const touches = new Map<number, Pt>();
   let pinch: { d: number; c: Pt } | null = null;
-  const selPoints = () => new Set([...sel].flatMap((id) => linkOf(doc, id)?.points ?? [id]));
+  const selPoints = () => new Set([...sel].flatMap((id) => { const c = cylinderOf(doc, id), k = slotOf(doc, id); if (k) return [k.a, k.b]; return c ? [c.a, c.b] : linkOf(doc, id)?.points ?? [id]; }));
 
   canvas.addEventListener("pointerdown", (e) => {
     (document.activeElement as HTMLElement | null)?.blur?.();
@@ -585,15 +980,31 @@ export function start() {
       if (p && p.kind !== "ground") { playing = false; drag = { kind: "scrub", id: p.id }; refresh(); } else drag = { kind: "pan", x: e.clientX, y: e.clientY };
       return;
     }
-    if (tool === "link") {
+    if (tool === "curve") { drag = { kind: "curve", pts: [w] }; return; }
+    if (tool === "image") { if (doc.background) drag = { kind: "image", from: w, x: doc.background.x, y: doc.background.y, before: JSON.stringify(doc) }; return; }
+    if (tool === "calibrate") { if (calib.length > 1) calib = []; calib.push(w); renderPalette(); render(); if (calib.length === 2) $<HTMLInputElement>('[aria-label="Distanza reale"]').select(); return; }
+    if (tool === "slot") {
+      if (pending) return;
+      const l = hitLinks(w)[0];
+      if (!l) { toast("L'asola si disegna dentro un'asta: parti da lì"); return; }
+      if (l.locked) { toast("L'elemento è bloccato: sbloccalo dal pannello per aggiungere un'asola"); return; }
+      pending = { from: w, id: null, link: l.id, to: w, downAt: { x: e.clientX, y: e.clientY } };
+      return;
+    }
+    if (tool === "link" || tool === "cylinder") {
       if (pending) return; // secondo clic: si conclude al rilascio
       const h = hit(w), from = h?.type === "point" ? { x: h.p.x, y: h.p.y } : h ? w : snapPt(w, e);
-      pending = { from, id: h?.type === "point" ? h.p.id : null, link: h?.type === "link" ? h.l.id : null, to: from, downAt: { x: e.clientX, y: e.clientY } };
+      pending = { from, id: h?.type === "point" ? h.p.id : null, link: h?.type === "link" ? h.l.id : null, ...(h?.type === "slot" ? { slot: h.s.id } : {}), to: from, downAt: { x: e.clientX, y: e.clientY } };
       render();
       return;
     }
     if (tool !== "select") { clickTool(w, e); return; }
-    const h = hit(w), id = h ? (h.type === "point" ? h.p.id : h.l.id) : null;
+    const h = hit(w);
+    // il disegno si riscrive a ogni clic e il browser non manda «dblclick»: il doppio clic si riconosce da qui
+    const twice = e.timeStamp - lastClick.t < 400 && Math.hypot(e.clientX - lastClick.x, e.clientY - lastClick.y) < 6;
+    lastClick = { t: twice ? 0 : e.timeStamp, x: e.clientX, y: e.clientY };
+    if (twice && !e.shiftKey && (h?.type === "link" || h?.type === "slot")) { editElement(h.type === "link" ? h.l.id : h.s.link); return; }
+    const id = h ? (h.type === "point" ? h.p.id : h.type === "cylinder" ? h.c.id : h.type === "slot" ? h.s.id : h.l.id) : null;
     if (!id) {
       const keep = e.shiftKey ? new Set(sel) : new Set<string>();
       sel = new Set(keep);
@@ -604,8 +1015,9 @@ export function start() {
     }
     if (e.shiftKey) { if (sel.has(id)) sel.delete(id); else sel.add(id); refresh(); return; }
     if (!sel.has(id)) sel = new Set([id]);
-    const ids = [...selPoints()];
-    drag = { kind: "move", ids, grab: h!.type === "point" ? id : ids[0]!, start: w, before: JSON.stringify(doc), orig: new Map(ids.map((i) => { const p = pointOf(doc, i)!; return [i, { x: p.x, y: p.y }]; })), moved: false };
+    const ids = [...selPoints()].filter((i) => !pointOf(doc, i)!.locked);
+    if (!ids.length) { refresh(); return; }
+    drag = { kind: "move", ids, grab: ids.includes(id) ? id : ids[0]!, start: w, before: JSON.stringify(doc), was: structuredClone(doc), orig: new Map(ids.map((i) => { const p = pointOf(doc, i)!; return [i, { x: p.x, y: p.y }]; })), moved: false };
     refresh();
   });
   function pinchState() { const [a, b] = [...touches.values()] as [Pt, Pt]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, c: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }; }
@@ -633,9 +1045,16 @@ export function start() {
     } else if (drag.kind === "marquee") {
       marquee!.b = w;
       const { a, b } = marquee!, inside = (p: Pt) => p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x) && p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y);
-      sel = new Set([...drag.keep, ...doc.points.filter(inside).map((p) => p.id), ...doc.links.filter((l) => l.points.every((id) => inside(pointOf(doc, id)!))).map((l) => l.id)]);
+      sel = new Set([...drag.keep, ...doc.points.filter(inside).map((p) => p.id), ...doc.links.filter((l) => l.points.every((id) => inside(pointOf(doc, id)!))).map((l) => l.id), ...doc.cylinders.filter((c) => inside(pointOf(doc, c.a)!) && inside(pointOf(doc, c.b)!)).map((c) => c.id)]);
       render();
     } else if (drag.kind === "scrub") scrubTo(drag.id, w);
+    else if (drag.kind === "image") { const g = doc.background!; g.x = drag.x + w.x - drag.from.x; g.y = drag.y + w.y - drag.from.y; render(); }
+    else if (drag.kind === "curve") {
+      const l = drag.pts[drag.pts.length - 1]!;
+      if (Math.hypot(w.x - l.x, w.y - l.y) * view.k < 3) return;
+      drag.pts.push(w);
+      if (drag.pts.length > 2) { goal.free = true; goal.pts = drag.pts; goal.closed = false; render(); }
+    }
     else {
       if (!drag.moved && Math.hypot(w.x - drag.start.x, w.y - drag.start.y) * view.k < 4) return;
       drag.moved = true;
@@ -643,7 +1062,9 @@ export function start() {
       const g = snapPt({ x: o.x + w.x - drag.start.x, y: o.y + w.y - drag.start.y }, e);
       const over = drag.ids.length === 1 && !e.altKey ? hitPoint(w, new Set(drag.ids)) : null;
       const t = over ?? g;
-      for (const id of drag.ids) { const p = pointOf(doc, id)!, q = drag.orig.get(id)!; p.x = q.x + t.x - o.x; p.y = q.y + t.y - o.y; }
+      for (const p of doc.points) { const q = drag.orig.get(p.id), w0 = pointOf(drag.was, p.id)!; p.x = q ? q.x + t.x - o.x : w0.x; p.y = q ? q.y + t.y - o.y : w0.y; }
+      // elementi bloccati e asole restano com'erano: gli altri punti seguono
+      if (!settle(drag.was, doc, new Set(drag.ids))) for (const p of doc.points) { const w0 = pointOf(drag.was, p.id)!; p.x = w0.x; p.y = w0.y; }
       recompute();
       refresh();
     }
@@ -660,13 +1081,40 @@ export function start() {
     const d = drag;
     drag = null;
     if (d?.kind === "marquee") { marquee = null; refresh(); }
+    if (d?.kind === "image") { changed(d.before); renderPalette(); }
+    if (d?.kind === "curve") finishStroke(d.pts, e);
     if (d?.kind === "move" && d.moved) {
       if (e.type === "pointercancel") { doc = JSON.parse(d.before) as MechDoc; afterChange(); return; }
       const p = d.ids.length === 1 ? pointOf(doc, d.ids[0]!)! : null;
       const over = p && !e.altKey ? doc.points.find((q) => q.id !== p.id && dist(p, q) < 1e-9) : undefined;
-      if (p && over) { if (mergePoints(p.id, over.id)) sel = new Set([over.id]); else toast("Due punti della stessa asta non si possono unire"); }
+      if (p && over) { if (mergePoints(p.id, over.id)) sel = new Set([over.id]); else toast(slotEnds(doc).has(p.id) || slotEnds(doc).has(over.id) ? "L'estremo di un'asola non si unisce ad altri punti" : "Due punti della stessa asta non si possono unire"); }
+      else if (p && !e.altKey && p.kind === "free" && !guideOf(doc, p.id) && !slotEnds(doc).has(p.id)) {
+        // lasciato sopra un'asola, il punto diventa il suo perno
+        const k = hitSlot(p, p.id);
+        if (k) { putInSlot(doc, p.id, k.id); const w0 = structuredClone(doc); Object.assign(p, nearestInSlot(pathOfSlot(k), p)); settle(w0, doc, new Set([p.id])); toast(`${p.name} scorre nell'asola ${k.name}`); }
+      }
       changed(d.before);
     }
+  }
+  /** un tratto trascinato è la traiettoria a mano libera, un clic aggiunge un punto */
+  function finishStroke(pts: Pt[], e: PointerEvent) {
+    const len = pts.reduce((s, p, i) => (i ? s + dist(p, pts[i - 1]!) : 0), 0);
+    if (pts.length > 2 && len * view.k > 25) {
+      goal.free = true;
+      goal.closed = dist(pts[0]!, pts[pts.length - 1]!) < Math.max(18 / view.k, len * 0.08);
+      // si toglie il tremolio della mano con due medie mobili
+      let p = resample(pts, 80, goal.closed);
+      const n = p.length, at = (i: number) => (goal.closed ? p[(i + n) % n]! : p[Math.max(0, Math.min(n - 1, i))]!);
+      for (let k = 0; k < 2; k++) p = p.map((q, i) => (!goal.closed && (i === 0 || i === n - 1) ? q : { x: (at(i - 1).x + 2 * q.x + at(i + 1).x) / 4, y: (at(i - 1).y + 2 * q.y + at(i + 1).y) / 4 }));
+      goal.pts = p;
+      setTool("select");
+    } else {
+      if (goal.free) { goal.pts = []; goal.free = false; goal.closed = false; }
+      const w = snapPt(pts[0]!, e), first = goal.pts[0];
+      if (first && goal.pts.length > 2 && dist(first, w) * view.k < HIT) { goal.closed = true; setTool("select"); }
+      else if (!goal.pts.some((p) => dist(p, w) < 1e-6)) goal.pts.push(w);
+    }
+    goalChanged(); refresh();
   }
   canvas.addEventListener("pointerup", endPointer);
   canvas.addEventListener("pointercancel", endPointer);
@@ -701,12 +1149,47 @@ export function start() {
   const graphQ = $<HTMLSelectElement>("#graph-q");
   graphQ.append(...QUANTITIES.map((q) => el("option", { value: q.id, textContent: `${q.name} [${q.unit}]` })));
   graphQ.onchange = () => { drawGraph(); render(); };
+  /** valori della variante agli stessi angoli di manovella (o alla stessa frazione del ciclo) */
+  function aligned(ref: { doc: MechDoc; c: Cycle }, v: number[]): number[] {
+    const c = cycle!, r = ref.c, n = r.samples.length - 1, total = r.samples[n]!.angle, m = mainMotor(ref.doc), here = mainMotor(doc);
+    const byAngle = c.byAngle && r.byAngle && !!m && !!here;
+    return c.samples.map((s, i) => {
+      let f = i / (c.samples.length - 1);
+      if (byAngle) f = (((crankAngle(doc, s.angle) - crankAngle(ref.doc, 0)) * Math.sign(m.rpm) + 7200 + (total > 361 ? s.angle - (s.angle % 360) : 0)) % total) / total;
+      const x = Math.min(n, f * n), j = Math.min(n - 1, Math.floor(x));
+      return v[j]! + (x - j) * (v[j + 1]! - v[j]!);
+    });
+  }
+  function seriesFor(q: Quantity): Series[] {
+    const c = cycle!, of = QUANTITIES.find((x) => x.id === q)!.of, F = forces(), ref = reference();
+    if (of !== "other") {
+      const items = of === "point" ? movingPoints(doc).filter((p) => p.trace).map((p) => ({ id: p.id, name: `Punto ${p.name}` })) : movingLinks(doc).map((l) => ({ id: l.id, name: linkTitle(l) }));
+      return items.slice(0, 8).map((it) => {
+        const same = ref && (of === "point" ? ref.c.index.has(it.id) : linkOf(ref.doc, it.id));
+        return { ...it, color: colorOf(it.id), values: valuesOf(doc, c, q, it.id), ...(same ? { ref: aligned(ref, valuesOf(ref.doc, ref.c, q, it.id)) } : {}) };
+      });
+    }
+    if (q === "mu") {
+      const v = muOf(doc, c), r = ref && muOf(ref.doc, ref.c);
+      return v ? [{ id: "mu", name: "Trasmissione", color: "var(--s1)", values: v, ...(ref && r ? { ref: aligned(ref, r) } : {}) }] : [];
+    }
+    if (q === "stroke") return doc.cylinders.map((y) => { const L = c.samples.map((s) => cylinderLength(c, s, y)), lo = Math.min(...L); return { id: y.id, name: `Cilindro ${y.name}`, color: colorOf(y.id), values: L.map((x) => x - lo) }; });
+    if (!F) return [];
+    if (q === "reaction") return F.joints.slice(0, 8).map((j, i) => ({ id: j.point, name: `Cerniera ${pointOf(doc, j.point)!.name}`, color: `var(--s${i + 1})`, values: j.force }));
+    const R = ref && computeForces(ref.doc, ref.c);
+    return F.drivers.filter((d) => q === "power" || d.type === (q === "torque" ? "motor" : "cylinder")).slice(0, 8).map((d) => {
+      const k = q === "power" ? "power" as const : "effort" as const, r = R?.drivers.find((x) => x.id === d.id);
+      return { id: d.id, name: d.name, color: colorOf(d.id), values: d[k], ...(ref && r ? { ref: aligned(ref, r[k]) } : {}) };
+    });
+  }
+  const EMPTY: Partial<Record<Quantity, string>> = {
+    stroke: "Il meccanismo non ha cilindri.", mu: "L'angolo di trasmissione si calcola per quadrilateri e biella-manovella con un solo motore.",
+  };
   function drawGraph() {
     if (!cycle) return;
-    const q = graphQ.value as Quantity, point = QUANTITIES.find((x) => x.id === q)!.of === "point";
-    const items = point ? movingPoints(doc).filter((p) => p.trace).map((p) => ({ id: p.id, name: `Punto ${p.name}`, color: colorOf(p.id) }))
-      : movingLinks(doc).map((l) => ({ id: l.id, name: linkTitle(l), color: colorOf(l.id) }));
-    graph.draw(doc, cycle, q, items.slice(0, 8));
+    const q = graphQ.value as Quantity, of = QUANTITIES.find((x) => x.id === q)!.of;
+    const empty = EMPTY[q] ?? (of === "point" ? "Attiva la traiettoria di un punto per vederlo qui." : !hasLoads(doc) ? "Aggiungi in Disegno un carico a un punto o una massa a un'asta." : q === "torque" ? "Il meccanismo non ha motori." : "Il meccanismo non ha cilindri.");
+    graph.draw(doc, cycle, q, seriesFor(q), empty);
   }
   let last = 0;
   function frame(now: number) {
@@ -724,27 +1207,35 @@ export function start() {
   const drawing = () => !sim;
   const act = (id: string, label: string, title: string, icon: string, run: () => void, extra: Partial<Command<undefined>> = {}): Command<undefined> => ({ id, label, title, icon, run, enabled: drawing, ...extra });
   const JOIN = `<path d="M4 15 L10 4 L16 15 Z"/><circle cx="4" cy="15" r="1.6"/><circle cx="10" cy="4" r="1.6"/><circle cx="16" cy="15" r="1.6"/>`;
-  function transform(fn: (p: Pt) => Pt, angle: (a: number) => number) {
+  function transform(fn: (p: Pt) => Pt, angle: (a: number) => number, mirror = false) {
     edit(() => {
       const ids = sel.size ? selPoints() : new Set(doc.points.map((p) => p.id)), b = bounds(doc.points.filter((p) => ids.has(p.id)));
       if (!b) return;
       const c = snapPt({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 });
       for (const p of doc.points) if (ids.has(p.id)) { const q = fn({ x: p.x - c.x, y: p.y - c.y }); p.x = c.x + q.x; p.y = c.y + q.y; }
       for (const g of doc.guides) if (ids.has(g.point) && g.on.type === "ground") g.on.angle = angle(g.on.angle);
+      for (const l of doc.loads) if (ids.has(l.point)) { const f = fn({ x: l.fx, y: l.fy }); l.fx = f.x || 0; l.fy = f.y || 0; }
+      // allo specchio anche i motori girano al contrario
+      if (mirror) for (const l of doc.links) if (l.sketch && l.points.every((p) => ids.has(p))) mirrorSketch(l.sketch);
+      if (mirror) for (const m of doc.motors) if (ids.has(m.pivot)) { m.rpm = -m.rpm; if (m.swing) m.swing.angle = -m.swing.angle; }
     });
   }
   function join() {
     const ids = [...selPoints()], links = [...sel].filter((id) => linkOf(doc, id));
     if (ids.length < 2) { toast("Seleziona almeno due punti o due aste"); return; }
+    if (links.some((id) => linkOf(doc, id)!.locked)) { toast("Un elemento bloccato non si può unire: prima sbloccalo"); return; }
     edit(() => {
       const keep = links.length ? linkOf(doc, links[0]!)! : null;
       const body = keep ?? { id: newId(doc, "l"), name: String(doc.links.length + 1), points: [] };
       if (!keep) doc.links.push(body);
+      const frame = body.points.slice(0, 2);
       body.points = ids;
+      if (body.sketch && (frame[0] !== ids[0] || frame[1] !== ids[1])) reframeSketch(body, frame.map((p) => pointOf(doc, p)!) as [MPoint, MPoint], ids.slice(0, 2).map((p) => pointOf(doc, p)!) as [MPoint, MPoint]);
       const gone = new Set(links.slice(1)), done = new Set<string>();
       for (const m of doc.motors) if (gone.has(m.link)) m.link = body.id;
       doc.motors = doc.motors.filter((m) => !done.has(m.link) && !!done.add(m.link));
       for (const g of doc.guides) if (g.on.type === "link" && gone.has(g.on.link)) g.on.link = body.id;
+      for (const k of doc.slots) if (gone.has(k.link)) k.link = body.id;
       doc.links = doc.links.filter((l) => !gone.has(l.id));
       prune(doc);
       sel = new Set([body.id]);
@@ -754,23 +1245,28 @@ export function start() {
     const ids = selPoints();
     const part: MechDoc = { ...emptyDoc(), points: doc.points.filter((p) => ids.has(p.id)), links: doc.links.filter((l) => l.points.every((p) => ids.has(p))) };
     const has = new Set(part.links.map((l) => l.id));
-    part.guides = doc.guides.filter((g: MGuide) => ids.has(g.point) && (g.on.type === "ground" || has.has(g.on.link)));
+    part.guides = doc.guides.filter((g: MGuide) => ids.has(g.point) && (g.on.type === "ground" || has.has(guideLink(doc, g)!)));
+    part.slots = doc.slots.filter((k) => has.has(k.link));
     part.motors = doc.motors.filter((m) => has.has(m.link));
+    part.cylinders = doc.cylinders.filter((c) => ids.has(c.a) && ids.has(c.b));
+    part.loads = doc.loads.filter((l) => ids.has(l.point));
     edit(() => { sel = new Set(mergeDoc(doc, part, gridStep() * 3, -gridStep() * 3)); });
   }
+  const pickedLink = () => { const id = sel.size === 1 ? [...sel][0]! : ""; return linkOf(doc, id)?.id ?? slotOf(doc, id)?.link; };
   const some = () => !sim && sel.size > 0, any = () => !sim && doc.points.length > 0;
   const commands: Command<undefined>[] = [
     act("undo", "Annulla", "Annulla", ICON.undo, () => travelBack(undo, redo), { keys: [{ key: "z", mod: true }], enabled: () => !sim && undo.length > 0 }),
     act("redo", "Ripeti", "Ripeti", ICON.redo, () => travelBack(redo, undo), { keys: [{ key: "y", mod: true }, { key: "z", mod: true, shift: true }], enabled: () => !sim && redo.length > 0 }),
     act("duplicate", "Duplica", "Duplica la selezione", ICON.duplicate, duplicate, { keys: [{ key: "d", mod: true }], enabled: some }),
     act("delete", "Elimina", "Elimina la selezione", ICON.delete, () => edit(() => removeItems(doc, sel)), { keys: [{ key: "delete" }, { key: "backspace" }], enabled: some, danger: true }),
-    act("select-all", "Seleziona tutto", "Seleziona tutto il foglio", ICON.selectAll, () => { setTool("select"); sel = new Set([...doc.points, ...doc.links].map((x) => x.id)); refresh(); }, { keys: [{ key: "a", mod: true }], enabled: any }),
+    act("select-all", "Seleziona tutto", "Seleziona tutto il foglio", ICON.selectAll, () => { setTool("select"); sel = new Set([...doc.points, ...doc.links, ...doc.cylinders, ...doc.slots].map((x) => x.id)); refresh(); }, { keys: [{ key: "a", mod: true }], enabled: any }),
     act("join", "Unisci", "Unisci aste e punti selezionati in un solo corpo rigido", JOIN, join, { keys: [{ key: "u" }], enabled: () => !sim && sel.size > 1 }),
+    act("element", "Quota", "Quota e blocca l'elemento selezionato in un foglio a parte", `<path d="M3 15 L17 15M3 12v5M17 12v5"/><path d="M5 9 L15 4" stroke-width="4"/>`, () => { const l = pickedLink(); if (l) editElement(l); }, { keys: [{ key: "q" }], enabled: () => !sim && !!pickedLink() }),
     act("rotate", "Ruota", "Ruota di 90° (la selezione o tutto)", ICON.rotate90, () => transform((p) => ({ x: p.y, y: -p.x }), (a) => a - 90), { keys: [{ key: "r" }], enabled: any }),
-    act("mirror-h", "Specchia ↔", "Specchia sinistra ↔ destra (la selezione o tutto)", ICON.mirrorH, () => transform((p) => ({ x: -p.x, y: p.y }), (a) => -a), { keys: [{ key: "h" }], enabled: any }),
-    act("mirror-v", "Specchia ↕", "Specchia alto ↕ basso (la selezione o tutto)", ICON.mirrorV, () => transform((p) => ({ x: p.x, y: -p.y }), (a) => -a), { enabled: any }),
+    act("mirror-h", "Specchia ↔", "Specchia sinistra ↔ destra (la selezione o tutto)", ICON.mirrorH, () => transform((p) => ({ x: -p.x, y: p.y }), (a) => -a, true), { keys: [{ key: "h" }], enabled: any }),
+    act("mirror-v", "Specchia ↕", "Specchia alto ↕ basso (la selezione o tutto)", ICON.mirrorV, () => transform((p) => ({ x: p.x, y: -p.y }), (a) => -a, true), { enabled: any }),
   ];
-  const LAYOUT = [{ name: "Cronologia", ids: ["undo", "redo"] }, { name: "Modifica", ids: ["duplicate", "delete"] }, { name: "Selezione", ids: ["select-all", "join"] }, { name: "Trasforma", ids: ["rotate", "mirror-h", "mirror-v"] }];
+  const LAYOUT = [{ name: "Cronologia", ids: ["undo", "redo"] }, { name: "Modifica", ids: ["duplicate", "delete"] }, { name: "Selezione", ids: ["select-all", "join", "element"] }, { name: "Trasforma", ids: ["rotate", "mirror-h", "mirror-v"] }];
 
   let toastTimer = 0;
   function toast(t: string) {
@@ -786,7 +1282,7 @@ export function start() {
     const id = !copy && project.id ? project.id : newProjectId();
     try {
       if (copy) doc.name = `${doc.name} (copia)`;
-      saveProject(id, doc);
+      saveProject(id, pack(doc));
       project = { id, dirty: false };
       saveDraft({ id, dirty: false, doc });
       toast(persistent ? "Progetto salvato in questo browser" : "Salvato solo finché la pagina resta aperta: esporta il file per conservarlo");
@@ -825,10 +1321,10 @@ export function start() {
     const m = 50 / view.k, w = b.x1 - b.x0 + 2 * m, h = b.y1 - b.y0 + 2 * m;
     // il file non ha il foglio di stile: si scrivono i colori effettivi del tema chiaro
     const colors: Record<string, string> = { "--ink": "#1d2430", "--text": "#1d2430", "--muted": "#5a6577", "--sheet": "#ffffff", "--accent": "#2563eb", "--accent-soft": "#dbe6fd", "--body": "#e8edf6",
-      "--s1": "#257de0", "--s2": "#f47230", "--s3": "#00b894", "--s4": "#f2a600", "--s5": "#ee7fac", "--s6": "#008a17", "--s7": "#6a4ce2", "--s8": "#ec4647" };
-    const plain = (t: string) => t.replace(/var\((--[\w-]+)\)/g, (_, v: string) => colors[v] ?? "#000000");
+      "--sel": "#ea580c", "--error": "#d92d20", "--s1": "#257de0", "--s2": "#f47230", "--s3": "#00b894", "--s4": "#f2a600", "--s5": "#ee7fac", "--s6": "#008a17", "--s7": "#6a4ce2", "--s8": "#ec4647" };
+    const flat = (t: string) => t.replace(/var\((--[\w-]+)\)/g, (_, v: string) => colors[v] ?? "#000000");
     const css = [...document.styleSheets].flatMap((x) => { try { return [...x.cssRules]; } catch { return []; } }).map((r) => r.cssText).filter((t) => /^\.m-/.test(t)).join("\n");
-    send("svg", `<svg xmlns="http://www.w3.org/2000/svg" width="${w.toFixed(2)}mm" height="${h.toFixed(2)}mm" viewBox="${b.x0 - m} ${-b.y1 - m} ${w} ${h}"><style>${plain(css)}</style>${plain(mechanism(s, true))}</svg>\n`, "image/svg+xml");
+    send("svg", `<svg xmlns="http://www.w3.org/2000/svg" width="${w.toFixed(2)}mm" height="${h.toFixed(2)}mm" viewBox="${b.x0 - m} ${-b.y1 - m} ${w} ${h}"><style>${flat(css)}</style>${imageTag()}${flat(mechanism(s, true))}</svg>\n`, "image/svg+xml");
   }
   const actions: Record<string, () => void> = {
     "mode-draw": () => setMode(false), "mode-sim": () => setMode(true),
@@ -838,9 +1334,10 @@ export function start() {
     "new": () => { open(emptyDoc(), null); toast("Foglio vuoto (Ctrl+Z per tornare indietro)"); },
     "projects": showProjects, "save": () => save(), "save-copy": () => save(true),
     "import": () => $<HTMLInputElement>("#file-input").click(),
-    "export": () => send("motiontrack", JSON.stringify(doc, null, 1), "application/json"),
+    "export": () => send("motiontrack", JSON.stringify(pack(doc), null, 1), "application/json"),
     "export-svg": exportSvg,
-    "export-csv": () => { if (cycle) send("csv", csv(doc, cycle), "text/csv"); else toast("Prima completa il meccanismo: i dati vengono dalla simulazione"); },
+    "export-dxf": () => { if (doc.points.length) send("dxf", toDxf(doc, posAt(sample()), cycle && opts.traces ? tracesOf(doc, cycle, false).map((t) => (t.closed ? [...t.points, t.points[0]!] : t.points)) : [], travels()), "application/dxf"); else toast("Il foglio è vuoto"); },
+    "export-csv": () => { if (cycle) send("csv", csv(doc, cycle, forces()), "text/csv"); else toast("Prima completa il meccanismo: i dati vengono dalla simulazione"); },
     "manual": () => showManual(),
     "close-dialog": closeDialogs,
   };
@@ -854,12 +1351,13 @@ export function start() {
     for (const d of document.querySelectorAll<HTMLDetailsElement>("details.menu[open]")) if (!d.contains(t) || (b && d.id === "file-menu")) d.open = false;
     if (t.classList.contains("overlay")) closeDialogs();
     const r = t.closest<HTMLElement>("[data-rail]");
-    if (r) { rail = r.dataset.rail as typeof rail; renderPalette(); refresh(); }
+    if (r) { rail = r.dataset.rail as Rail; if (!TOOLS.some((x) => x.id === tool)) setTool("select"); renderPalette(); refresh(); }
     const m = t.closest<HTMLElement>("[data-manual-anchor]");
     if (m) { e.preventDefault(); const cur = document.querySelector("#manual-tabs [aria-selected=true]")?.textContent; showManual(m.dataset.manualPart || MANUAL_PARTS.find((p) => p.title === cur)?.file, m.dataset.manualAnchor); }
     if (b) runCommand(b.dataset.act!);
   });
   document.addEventListener("keydown", (e) => {
+    if (elementOpen()) return; // l'ambiente dell'elemento ha i suoi tasti
     const t = e.target as HTMLElement;
     if (e.key === "Escape") {
       const openDialog = [...document.querySelectorAll<HTMLElement>(".overlay")].some((o) => !o.hidden);
@@ -883,7 +1381,7 @@ export function start() {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key.toLowerCase() === "f") { fit(); return; }
     const k = TOOLS.find((x) => x.key === e.key.toLowerCase());
-    if (k && !sim) { setTool(k.id); refresh(); }
+    if (k && !sim) { setTool(k.id); if (rail !== "draw") { rail = "draw"; renderPalette(); } refresh(); }
   });
   document.addEventListener("keyup", (e) => { if (e.key === " ") space = false; });
 
@@ -892,6 +1390,20 @@ export function start() {
     input.value = "";
     if (!f) return;
     try { open(parseDoc(await f.text()), null, true); } catch (err) { toast(`File non aperto: ${(err as Error).message}`); }
+  };
+  $<HTMLInputElement>("#image-input").onchange = async (e) => {
+    const input = e.target as HTMLInputElement, f = input.files?.[0];
+    input.value = "";
+    if (!f) return;
+    try {
+      const { key, ratio } = await loadImage(f), old = doc.background;
+      edit(() => {
+        // la prima volta l'immagine riempie quello che si vede del foglio
+        const w = (canvas.clientWidth * 0.8) / view.k, a = { x: (canvas.clientWidth * 0.1 - view.x) / view.k, y: (view.y - canvas.clientHeight * 0.08) / view.k };
+        doc.background = old ? { ...old, image: key, ratio } : { image: key, ratio, x: snapV(a.x), y: snapV(a.y), width: Math.max(1, Math.round(w)), opacity: 0.5 };
+      });
+      renderPalette();
+    } catch { toast("Immagine non leggibile: usa un file PNG, JPEG o WebP"); }
   };
   const examples = $<HTMLSelectElement>("#examples");
   examples.append(...EXAMPLES.map((x) => el("option", { value: x.id, textContent: x.name })));
@@ -905,10 +1417,10 @@ export function start() {
   $("#app-version").textContent = `v${__APP_VERSION__}`;
   $("#cmdbar").innerHTML = barHtml(commands, LAYOUT);
   for (const [id, icon] of [["zoom-out", ICON.zoomOut], ["zoom-in", ICON.zoomIn], ["fit", ICON.fit]] as const) $(`#view-tools [data-act="${id}"]`).innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${icon}</svg>`;
-  const labels: [keyof typeof opts, string][] = [["grid", "Griglia"], ["snap", "Aggancio alla griglia (Alt lo sospende)"], ["traces", "Traiettorie"], ["names", "Nomi dei punti"], ["lengths", "Lunghezze delle aste"], ["vectors", "Vettori velocità in Simula"]];
+  const labels: [keyof typeof opts, string][] = [["grid", "Griglia"], ["snap", "Aggancio alla griglia (Alt lo sospende)"], ["traces", "Traiettorie"], ["names", "Nomi dei punti"], ["lengths", "Lunghezze delle aste"], ["vectors", "Vettori velocità in Simula"], ["loads", "Carichi"], ["image", "Immagine di sfondo"]];
   $("#view-filter-body").append(...labels.map(([k, t]) => check(t, opts[k], (v) => { opts[k] = v; refresh(); })));
   const d = loadDraft();
-  if (d?.doc.points.length) { doc = d.doc; project = { id: d.id, dirty: d.dirty }; } else doc = EXAMPLES[0]!.build();
+  if (d && (d.doc.points.length || d.doc.background)) { doc = unpack(d.doc); project = { id: d.id, dirty: d.dirty }; } else doc = EXAMPLES[0]!.build();
   recompute();
   renderPalette();
   refresh();

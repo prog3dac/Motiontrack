@@ -1,18 +1,21 @@
 /** Grandezze ricavate dal ciclo: corse, punti morti, massimi, tabella dei dati. */
-import { type MechDoc, guideOf, linkOf, pointOf } from "../model/doc";
-import { type Cycle, linkValue, pointValue, unwrap } from "./cycle";
+import { corePoints, type MechDoc, guideOf, linkOf, pointOf, slotEnds, slotOf } from "../model/doc";
+import { slotPath } from "../model/slots";
+import { type Cycle, linkValue, pointValue, type Sample, unwrap } from "./cycle";
+import { mainMotor } from "./drive";
+import type { Forces } from "./forces";
 import { buildSystem } from "./system";
 
-/** angolo assoluto (rispetto a +X, antiorario) della manovella del primo motore nella posizione disegnata */
+/** angolo assoluto (rispetto a +X, antiorario) della manovella nella posizione disegnata */
 export function crankAngle0(doc: MechDoc): number {
-  const m = doc.motors[0]!, p = pointOf(doc, m.pivot)!;
-  const far = linkOf(doc, m.link)!.points.map((id) => pointOf(doc, id)!)
+  const m = mainMotor(doc)!, p = pointOf(doc, m.pivot)!;
+  const far = corePoints(doc, linkOf(doc, m.link)!).map((id) => pointOf(doc, id)!)
     .reduce((a, b) => (Math.hypot(b.x - p.x, b.y - p.y) > Math.hypot(a.x - p.x, a.y - p.y) + 1e-9 ? b : a), p);
   return (Math.atan2(far.y - p.y, far.x - p.x) * 180) / Math.PI;
 }
-/** angolo assoluto della manovella, tra 0 e 360 */
+/** angolo assoluto della manovella, tra 0 e 360; serve un motore a rotazione continua */
 export function crankAngle(doc: MechDoc, travelled: number): number {
-  const a = (((crankAngle0(doc) + Math.sign(doc.motors[0]!.rpm) * travelled) % 360) + 360) % 360;
+  const a = (((crankAngle0(doc) + Math.sign(mainMotor(doc)!.rpm) * travelled) % 360) + 360) % 360;
   return a > 359.9995 ? 0 : a;
 }
 
@@ -34,7 +37,8 @@ export function travelOf(doc: MechDoc, c: Cycle, point: string): Travel | null {
   let min = Math.min(...s), max = Math.max(...s);
   const dead: Travel["dead"] = [];
   const vmax = Math.max(...v.map(Math.abs));
-  if (vmax > 1e-9) for (let k = 1; k < s.length; k++) {
+  // con un moto a programma le soste sono scelte, non punti morti
+  if (c.byAngle || c.limits) if (vmax > 1e-9) for (let k = 1; k < s.length; k++) {
     const a = v[k - 1]!, b = v[k]!;
     if (a * b > 0 || a === b) continue;
     const f = a / (a - b), A = c.samples[k - 1]!, B = c.samples[k]!;
@@ -62,23 +66,51 @@ export function peak(c: Cycle, point: string, k: "v" | "a"): { value: number; tr
   return best;
 }
 
+/** minimo e massimo di una serie, con l'indice del campione */
+export function extremes(v: number[]): { min: number; max: number; iMin: number; iMax: number } {
+  let iMin = 0, iMax = 0;
+  v.forEach((x, i) => { if (x < v[iMin]!) iMin = i; if (x > v[iMax]!) iMax = i; });
+  return { min: v[iMin]!, max: v[iMax]!, iMin, iMax };
+}
+
 export const movingPoints = (doc: MechDoc) => {
   const s = buildSystem(doc);
   return doc.points.filter((p) => s.col[2 * s.index.get(p.id)!]! >= 0);
 };
 export const movingLinks = (doc: MechDoc) => doc.links.filter((l) => l.points.some((id) => pointOf(doc, id)!.kind !== "ground"));
 
+export function cylinderLength(c: Cycle, s: Sample, y: { a: string; b: string }): number {
+  const i = c.index.get(y.a)! * 2, j = c.index.get(y.b)! * 2;
+  return Math.hypot(s.q[i]! - s.q[j]!, s.q[i + 1]! - s.q[j + 1]!);
+}
+
 /** tabella di tutto il ciclo, con punto e virgola e virgola decimale (Excel in italiano) */
-export function csv(doc: MechDoc, c: Cycle): string {
+export function csv(doc: MechDoc, c: Cycle, forces: Forces | null = null): string {
+  const main = mainMotor(doc);
   const n = (x: number) => { const s = x.toFixed(4); return (Number(s) === 0 ? "0,0000" : s.replace(".", ",")); };
   const q = (s: string) => (/[;"\n]/.test(s) || /^[=+\-@]/.test(s) ? `"${(/^[=+\-@]/.test(s) ? "'" : "") + s.replace(/"/g, '""')}"` : s);
-  const pts = movingPoints(doc), links = movingLinks(doc);
-  const head = ["t [s]", "manovella [°]",
+  const ends = slotEnds(doc), pts = movingPoints(doc).filter((p) => !ends.has(p.id)), links = movingLinks(doc);
+  const head = ["t [s]", ...(main ? ["manovella [°]"] : []),
     ...pts.flatMap((p) => ["x [mm]", "y [mm]", "vx [m/s]", "vy [m/s]", "v [m/s]", "a [m/s²]"].map((h) => `${p.name} ${h}`)),
-    ...links.flatMap((l) => ["angolo [°]", "ω [rad/s]", "α [rad/s²]"].map((h) => `asta ${l.name} ${h}`))];
+    ...links.flatMap((l) => ["angolo [°]", "ω [rad/s]", "α [rad/s²]"].map((h) => `asta ${l.name} ${h}`)),
+    ...doc.cylinders.map((y) => `cilindro ${y.name} lunghezza [mm]`),
+    ...(forces?.drivers.map((d) => `${d.name} ${d.type === "motor" ? "coppia [N·m]" : "forza [N]"}`) ?? []),
+    ...(forces?.joints.map((j) => `${pointOf(doc, j.point)!.name} reazione [N]`) ?? [])];
   const angles = links.map((l) => unwrap(c.samples.map((s) => linkValue(doc, c, s, l.id, "angle"))));
-  const rows = c.samples.map((s, i) => [s.t, crankAngle(doc, s.angle),
+  const rows = c.samples.map((s, i) => [s.t, ...(main ? [crankAngle(doc, s.angle)] : []),
     ...pts.flatMap((p) => (["x", "y", "vx", "vy", "v", "a"] as const).map((k) => pointValue(s, c.index.get(p.id)!, k))),
-    ...links.flatMap((l, j) => [angles[j]![i]!, linkValue(doc, c, s, l.id, "omega"), linkValue(doc, c, s, l.id, "alpha")])].map(n).join(";"));
+    ...links.flatMap((l, j) => [angles[j]![i]!, linkValue(doc, c, s, l.id, "omega"), linkValue(doc, c, s, l.id, "alpha")]),
+    ...doc.cylinders.map((y) => cylinderLength(c, s, y)),
+    ...(forces?.drivers.map((d) => d.effort[i]!) ?? []), ...(forces?.joints.map((j) => j.force[i]!) ?? [])].map(n).join(";"));
   return "\ufeff" + [head.map(q).join(";"), ...rows].join("\r\n") + "\r\n";
+}
+
+/** tratto di asola percorso dal perno nel ciclo, mm dall'estremo `a` */
+export function slotUse(doc: MechDoc, c: Cycle, point: string): { min: number; max: number; length: number; name: string } | null {
+  const g = guideOf(doc, point);
+  if (g?.on.type !== "slot") return null;
+  const s = slotOf(doc, g.on.slot)!, xy = (q: Float64Array, id: string) => { const i = c.index.get(id)! * 2; return { x: q[i]!, y: q[i + 1]! }; };
+  let min = Infinity, max = -Infinity, length = 0;
+  for (const { q } of c.samples) { const w = slotPath(xy(q, s.a), xy(q, s.b), s.c ? xy(q, s.c) : undefined), t = w.along(xy(q, point)); min = Math.min(min, t); max = Math.max(max, t); length = w.length; }
+  return { min, max, length, name: s.name };
 }
