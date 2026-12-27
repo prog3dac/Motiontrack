@@ -62,10 +62,10 @@ La legge dà l'alzata s in funzione dell'angolo di camma φ. Da s si ricava la p
 - punteria: W = W₀ + s·u, con u direzione della guida, dalla parte che allontana dal centro;
 - leva oscillante: W ruota di s gradi attorno alla sua cerniera, sempre allontanandosi.
 
-In una camma interna l'alzata va invece verso il centro. In una lineare φ è la corsa della piastra in mm e l'alzata allontana dalla sua guida.
+In una lineare φ è la corsa della piastra in mm e l'alzata allontana dalla sua guida.
 
 **Rullo.** Togliendo a W il moto della camma si ha la **curva primitiva**, cioè il percorso del centro del rullo visto dalla camma. Il **profilo** è la curva
-parallela, più interna del raggio del rullo; più esterna in una camma interna. Una gola ha tutte e due le curve.
+parallela, più interna del raggio del rullo. Una gola ha tutte e due le curve.
 
 - Angolo di pressione: tra la normale alla curva e la direzione in cui si muove il rullo. Per una punteria tan α = |s′ − e| / h, con s′ derivata dell'alzata
   in mm/rad, e disassamento (positivo dal lato in cui la rotazione solleva) e h altezza del rullo sul centro, misurata lungo la guida. Per una lineare tan α = |s′| se la guida è perpendicolare alla piastra.

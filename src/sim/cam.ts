@@ -64,7 +64,7 @@ export function camDir(doc: MechDoc, c: MCam): 1 | -1 {
 
 /** tipi adatti a come si muovono la camma e il suo cedente */
 export function camTypes(c: MCam): CamType[] {
-  return c.linear ? ["roller", "groove"] : ["roller", "groove", "rib", "ring", "twin"];
+  return c.linear ? ["roller", "groove", "rib"] : ["roller", "groove", "rib", "twin"];
 }
 /** la camma trattiene il cedente anche quando questo tenderebbe a staccarsi */
 export const isPositive = (c: MCam) => c.type === "groove" || c.type === "rib" || c.type === "twin";
@@ -120,8 +120,7 @@ function setup(doc: MechDoc, c: MCam) {
   const rail = guideOf(doc, c.pivot)?.on, th = rail?.type === "ground" ? rail.angle * rad : 0;
   const along = { x: dir * Math.cos(th), y: dir * Math.sin(th) }, side = Y * along.x - X * along.y > 0 ? 1 : -1, up = { x: -side * along.y, y: side * along.x };
   if (c.linear && Math.abs(X * up.x + Y * up.y) < 1e-6 * far) return null;
-  // l'alzata allontana il cedente dalla camma; in una camma interna lo spinge verso il centro
-  const inward = c.type === "ring" ? -1 : 1, s0 = lawAt(c.law, c.phase, c.linear)[0], base = { f, O, Q, X, Y, mark, dir, along, up, inward, s0 };
+  const s0 = lawAt(c.law, c.phase, c.linear)[0], base = { f, O, Q, X, Y, mark, dir, along, up, s0 };
   if (f.type === "slide") {
     let x = Math.cos(f.angle * rad), y = Math.sin(f.angle * rad);
     const out = c.linear ? x * up.x + y * up.y : X * x + Y * y;
@@ -138,19 +137,19 @@ function setup(doc: MechDoc, c: MCam) {
 export function camMotion(doc: MechDoc, c: MCam): CamMotion | null {
   const S = setup(doc, c);
   if (!S) return null;
-  const { f, X, Y, dir, along, up, inward, s0, u, E, R, away } = S, linear = !!c.linear, r = c.roller, per = linear ? 1 : rad, slide = f.type === "slide";
+  const { f, X, Y, dir, along, up, s0, u, E, R, away } = S, linear = !!c.linear, r = c.roller, per = linear ? 1 : rad, slide = f.type === "slide";
   const body = followerBody(doc, c, f), M0 = body && pointOf(doc, body.point)!, arm = M0 && { x: M0.x - S.Q.x, y: M0.y - S.Q.y };
   const law = (phi: number) => lawAt(c.law, phi / per, linear);
   /** punto del cedente che nella posizione disegnata è in (x, y), quando l'alzata vale s */
   const pose = (x: number, y: number, s: number): XY => {
-    if (slide) return { x: x + (s - s0) * inward * u.x, y: y + (s - s0) * inward * u.y };
-    const v = turned(x - E.x, y - E.y, inward * away * (s - s0) * rad);
+    if (slide) return { x: x + (s - s0) * u.x, y: y + (s - s0) * u.y };
+    const v = turned(x - E.x, y - E.y, away * (s - s0) * rad);
     return { x: E.x + v.x, y: E.y + v.y };
   };
   /** velocità e accelerazione di un punto (x, y) del cedente */
   const rates = (x: number, y: number, v: number, a: number): [number, number, number, number] => {
-    if (slide) return [v * inward * u.x, v * inward * u.y, a * inward * u.x, a * inward * u.y];
-    const w = inward * away * v * rad, al = inward * away * a * rad, rx = x - E.x, ry = y - E.y;
+    if (slide) return [v * u.x, v * u.y, a * u.x, a * u.y];
+    const w = away * v * rad, al = away * a * rad, rx = x - E.x, ry = y - E.y;
     return [-w * ry, w * rx, -al * ry - w * w * rx, al * rx - w * w * ry];
   };
   /** dove sta il punto della spinta sul corpo del cedente */
@@ -163,7 +162,7 @@ export function camMotion(doc: MechDoc, c: MCam): CamMotion | null {
   const hand = linear ? (along.y * up.x - along.x * up.y > 0 ? 1 : -1) : dir;
 
   /** rullo con il centro in (x0, y0); `out` −1 se tocca il profilo dall'interno */
-  const roller = (x0: number, y0: number, out = inward) => (phi: number): CamPoint => {
+  const roller = (x0: number, y0: number, out = 1) => (phi: number): CamPoint => {
     const [s, v, a] = law(phi), { x, y } = pose(x0, y0, s), [dx, dy, ddx, ddy] = rates(x, y, v, a);
     // tangente e curvatura della curva primitiva, tolto il moto della camma
     const tx = linear ? dx - along.x : dx + dir * y, ty = linear ? dy - along.y : dy - dir * x, T = Math.hypot(tx, ty) || 1;
@@ -174,7 +173,7 @@ export function camMotion(doc: MechDoc, c: MCam): CamMotion | null {
       rho: curv > 1e-9 ? 1 / curv - r : Infinity, rho2: c.type === "groove" && curv < -1e-9 ? -1 / curv - r : Infinity };
   };
   const low = pose(X, Y, 0), top = Math.max(...c.law.map((s) => s.to)), pitch = linear ? low.x * up.x + low.y * up.y : Math.hypot(low.x, low.y);
-  const base = pitch - inward * r;
+  const base = pitch - r;
   let mate: CamMotion["mate"];
   if (c.type === "rib") {
     // il rullo interno sta di fronte a quello esterno, nella direzione in cui si muove il cedente
@@ -210,12 +209,12 @@ export function camMotion(doc: MechDoc, c: MCam): CamMotion | null {
 export function camPath(doc: MechDoc, c: MCam, base: number): ((f: number) => [number, number, number, number]) | null {
   const S = setup(doc, c);
   if (!S) return null;
-  const { f, O, X, Y, up, inward, s0, u, E, R, away } = S, pitch = base + inward * c.roller, height = X * up.x + Y * up.y;
+  const { f, O, X, Y, up, s0, u, E, R, away } = S, pitch = base + c.roller, height = X * up.x + Y * up.y;
   if (f.type === "slide") {
     const now = X * u.x + Y * u.y, e = X * u.y - Y * u.x;
     if (!c.linear && !(pitch > Math.abs(e))) return null;
-    const zero = c.linear ? now + (pitch - height) / (u.x * up.x + u.y * up.y) : Math.sqrt(pitch * pitch - e * e), move = zero + inward * s0 - now;
-    if (!c.linear && !(zero + inward * s0 > 0)) return null;
+    const zero = c.linear ? now + (pitch - height) / (u.x * up.x + u.y * up.y) : Math.sqrt(pitch * pitch - e * e), move = zero + s0 - now;
+    if (!c.linear && !(zero + s0 > 0)) return null;
     return (k) => [O.x + X + k * move * u.x, O.y + Y + k * move * u.y, u.x, u.y];
   }
   const rx = X - E.x, ry = Y - E.y, F = Math.hypot(E.x, E.y);
@@ -229,7 +228,7 @@ export function camPath(doc: MechDoc, c: MCam, base: number): ((f: number) => [n
     const k = (F * F + R * R - pitch * pitch) / (2 * F * R);
     zero = Math.abs(k) < 1 ? Math.acos(k) : NaN;
   }
-  const end = zero + inward * s0 * rad;
+  const end = zero + s0 * rad;
   if (!(c.linear ? Math.abs(end) < Math.PI / 2 : end > 0 && end < Math.PI)) return null;
   return (k) => { const v = turned(rx, ry, away * k * (end - now)); return [O.x + E.x + v.x, O.y + E.y + v.y, -v.y / R, v.x / R]; };
 }
@@ -267,9 +266,14 @@ export function camShape(c: MCam, m: CamMotion, step = 0.5): { solids: XY[][][];
   const p = camProfile(c, m, step), closed = !m.linear;
   if (c.type === "rib" && m.mate) {
     const q = camProfile(c, m, step, c.roller, m.mate), r = reachOf(p);
+    if (m.linear) {
+      // la nervatura sta sulla faccia di una piastra che la sporge dai due lati
+      const h = (a: XY) => a.x * m.up.x + a.y * m.up.y, at = (a: XY, v: number): XY => ({ x: a.x + (v - h(a)) * m.up.x, y: a.y + (v - h(a)) * m.up.y }), a = p[0]!, b = p[p.length - 1]!;
+      const roof = Math.max(...p.map(h)) + c.roller, floor = Math.min(0, Math.min(...q.map(h)) - 2.5 * c.roller);
+      return { solids: [[[at(a, roof), at(b, roof), at(b, floor), at(a, floor)]], [[...p, ...[...q].reverse()]]], cuts: [{ points: p, closed }, { points: q, closed }] };
+    }
     return { solids: [[circle(r + Math.max(2.5 * c.roller, 0.12 * r))], [p, q]], cuts: [{ points: p, closed }, { points: q, closed }] };
   }
-  if (c.type === "ring") { const r = reachOf(p); return { solids: [[circle(r + Math.max(1.5 * c.roller, 0.12 * r)), p]], cuts: [{ points: p, closed }] }; }
   const other = c.type === "groove" ? camProfile(c, m, step, -c.roller) : null, cuts = [{ points: p, closed }, ...(other ? [{ points: other, closed }] : [])];
   if (m.linear) {
     // il pezzo va dal profilo alla retta della guida; con la gola prosegue oltre
@@ -323,7 +327,7 @@ export function camReport(c: MCam, m: CamMotion): CamReport {
       if (bend > 0.002 || (c.type === "groove" && bend < -0.002)) rho = Math.min(rho, -c.roller);
     }
     if (rho < r.radius) { r.radius = rho; r.radiusAt = a / m.per; }
-    r.outer = Math.max(r.outer, Math.hypot(p.x, p.y) + (c.type === "ring" || c.type === "groove" ? c.roller : -c.roller));
+    r.outer = Math.max(r.outer, Math.hypot(p.x, p.y) + (c.type === "groove" ? c.roller : -c.roller));
   });
   r.press /= rad;
   return r;
@@ -332,6 +336,7 @@ export function camReport(c: MCam, m: CamMotion): CamReport {
 export function ribRange(c: MCam, m: CamMotion): [number, number] {
   const p = camProfile(c, m, 3), q = camProfile(c, m, 1, c.roller, m.mate!), w = p.map((a) => q.reduce((d, b, i) => {
     const e = q[(i + 1) % q.length]!, ux = e.x - b.x, uy = e.y - b.y, t = Math.max(0, Math.min(1, ((a.x - b.x) * ux + (a.y - b.y) * uy) / (ux * ux + uy * uy || 1)));
+    if (m.linear && i === q.length - 1) return d;
     return Math.min(d, Math.hypot(b.x + t * ux - a.x, b.y + t * uy - a.y));
   }, Infinity));
   return [Math.min(...w), Math.max(...w)];

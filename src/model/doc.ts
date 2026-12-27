@@ -135,10 +135,10 @@ export interface MCamStep { deg: number; to: number; profile: Profile }
 
 /**
  * Come la camma tocca il cedente: rullo sul profilo esterno, rullo in una gola, nervatura chiusa
- * stretta tra due rulli (detta anche camma a verme), rullo dentro un anello, due camme coniugate con un rullo ciascuna.
+ * stretta tra due rulli (detta anche camma a verme), due camme coniugate con un rullo ciascuna.
  */
-export type CamType = "roller" | "groove" | "rib" | "ring" | "twin";
-export const CAM_TYPES: CamType[] = ["roller", "groove", "rib", "ring", "twin"];
+export type CamType = "roller" | "groove" | "rib" | "twin";
+export const CAM_TYPES: CamType[] = ["roller", "groove", "rib", "twin"];
 /**
  * Camma calettata sul corpo `link`, che ruota attorno alla cerniera a telaio `pivot`; se è `linear` il corpo trasla sulla guida di `pivot`.
  * Muove il punto `point`, che sta su una guida fissa (alzata in mm) o su un'asta incernierata a telaio (alzata in gradi): è il centro

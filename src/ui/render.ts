@@ -71,7 +71,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
   for (const c of doc.cams) {
     const m = camMotion(doc, c), O = pos(c.pivot), hurt = o.bad?.has(c.id) ? " bad" : "", on = sel.has(c.id);
     if (!m || !(m.base > 0)) continue;
-    // un pezzo può essere scavato: anello e gola sono i vuoti tra i suoi contorni
+    // un pezzo può essere scavato: gola e nervatura sono comprese tra i suoi contorni
     const turn = m.linear ? 0 : turnOf(doc, c, m, pos), base = !m.linear ? `<circle class="m-base" stroke-width="${f(1.2 * k)}" stroke-dasharray="${f(6 * k)} ${f(4 * k)}" r="${f(m.base)}"/>` : "";
     out.push(`<g class="m-cam${on ? " sel" : ""}${hurt}" transform="translate(${f(O.x)} ${f(-O.y)}) rotate(${f((-turn * 180) / Math.PI)})">` +
       `${camShape(c, m, 1).solids.map((loops, i, all) => `<path class="m-disc${i < all.length - 1 ? " back" : ""}" fill-rule="evenodd" stroke-width="${f(1.8 * k)}" d="${loops.map((l) => pathOf(l, true)).join("")}"/>`).join("")}${on ? base : ""}</g>`);
@@ -232,7 +232,8 @@ export function drawSkeleton(s: MSketch, k: number): string {
 
 /** rulli del cedente, e il braccio che porta il secondo, se c'è */
 export function followerShape(doc: MechDoc, c: MCam, m: CamMotion, pos: (id: string) => Pt): { rollers: (Pt & { r: number })[]; arms: Pt[][] } {
-  const Q = pos(c.point), O = pos(c.pivot);
+  // il contatto è riferito al foglio: una piastra trasla, quindi si parte da dov'è disegnata
+  const Q = pos(c.point), O = pointOf(doc, c.pivot)!;
   if (!m.mate) return { rollers: [{ ...Q, r: c.roller }], arms: [] };
   const p = m.mate.at(camAngle(doc, c, m, pos)), B = { x: O.x + p.x, y: O.y + p.y };
   return { rollers: [{ ...Q, r: c.roller }, { ...B, r: c.roller }], arms: [[c.type === "twin" && m.type === "rocker" && m.body ? pos(m.body.point) : Q, B]] };

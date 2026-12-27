@@ -612,11 +612,11 @@ export function start() {
     return out;
   }
   const CAM_LIFT = { slide: "mm", rocker: "°" } as const;
-  const CAM_NAMES: Record<CamType, string> = { roller: "Rullo", groove: "Rullo in gola", rib: "A nervatura", ring: "Interna", twin: "Coniugate" };
+  const CAM_NAMES: Record<CamType, string> = { roller: "Rullo", groove: "Rullo in gola", rib: "A nervatura", twin: "Coniugate" };
+  const PLATE_NAMES: Partial<Record<CamType, string>> = { roller: "Rullino singolo", groove: "Rullino in cava", rib: "Doppio rullino" };
   const CAM_NOTES: Partial<Record<CamType, string>> = {
     groove: "La gola guida il rullo nei due versi: non serve una molla. Nella realtà il rullo ha un piccolo gioco e cambia fianco quando la spinta si inverte.",
     rib: "Detta anche a verme: una nervatura chiusa sul disco, stretta tra due rulli dello stesso cedente. Quello esterno spinge all'andata, quello interno al ritorno: non serve una molla.",
-    ring: "Il rullo sta dentro l'anello e l'alzata lo spinge verso il centro.",
     twin: "Due camme sullo stesso albero e due rulli sullo stesso cedente: una lo spinge all'andata, l'altra al ritorno. Il secondo profilo si ricava dal primo.",
   };
   /** cambia la camma tenendo il raggio base (o portandolo a `base`): si sposta il cedente, le aste restano uguali */
@@ -636,7 +636,7 @@ export function start() {
     const c = camOf(doc, id)!, was = camMotion(doc, c);
     c.type = type;
     if (type === "twin") c.base2 ??= Math.max(1, Math.round((was?.base ?? 20) * 2) / 2);
-    if (type === "rib") c.rib ??= Math.max(1, Math.round((was?.base ?? 50) * 0.24) / 2);
+    if (type === "rib") c.rib ??= Math.max(1, Math.round(c.linear ? c.roller * 2 : (was?.base ?? 50) * 0.24) / 2);
     if (was && !camMotion(doc, c)) { toast("Qui questo tipo non si può costruire: sposta prima il cedente"); return false; }
     return true;
   }
@@ -726,9 +726,10 @@ export function start() {
   function camPanel(c: MCam): Node[] {
     const m = camMotion(doc, c), f = followerOf(doc, c), roll = pointOf(doc, c.point)!.name, types = camTypes(c), at = c.linear ? "mm" : "°";
     const out: Node[] = [h2(`Camma ${c.name}`), textField("Nome", c.name, (s) => { camOf(doc, c.id)!.name = s; }),
-      choice("Tipo", c.type, (types.includes(c.type) ? types : [c.type, ...types]).map((t): [string, string] => [t, CAM_NAMES[t]]), (v) => setCamType(c.id, v as CamType))];
+      choice("Tipo", c.type, (types.includes(c.type) ? types : [c.type, ...types]).map((t): [string, string] => [t, (c.linear && PLATE_NAMES[t]) || CAM_NAMES[t]]), (v) => setCamType(c.id, v as CamType))];
     if (f) out.push(choice("Cedente", f.type, [["slide", "Punteria"], ["rocker", "Leva oscillante"]], (v) => setFollower(c.id, v === "rocker")));
-    if (CAM_NOTES[c.type]) out.push(note(CAM_NOTES[c.type]!));
+    if (c.linear && c.type === "rib") out.push(note("Una nervatura sulla piastra, stretta tra due rullini dello stesso cedente: uno lo spinge all'andata, l'altro al ritorno. Non serve una molla."));
+    else if (CAM_NOTES[c.type]) out.push(note(CAM_NOTES[c.type]!));
     if (!m || !f) out.push(note(f ? "La camma così non si può costruire: il motivo è negli avvisi in alto." : `Il cedente ${roll} deve stare su una guida fissa, oppure su un'asta con una cerniera a telaio.`));
     else {
       const r = camReport(c, m);
@@ -984,8 +985,8 @@ export function start() {
         grid.append(b);
       }
       const kinds = el("select", {}, el("optgroup", { label: "Camme a disco" }, ...Object.entries(CAM_NAMES).map(([v, t]) => el("option", { value: v, textContent: t }))),
-        el("optgroup", { label: "Camma a piastra" }, el("option", { value: "linear", textContent: "Lineare" })));
-      kinds.value = camKind; kinds.setAttribute("aria-label", "Tipo di camma nuova"); kinds.onchange = () => { camKind = kinds.value as typeof camKind; };
+        el("optgroup", { label: "Camme lineari" }, ...Object.entries(PLATE_NAMES).map(([v, t]) => el("option", { value: `linear-${v}`, textContent: t }))));
+      kinds.value = `${camLinear ? "linear-" : ""}${camKind}`; kinds.setAttribute("aria-label", "Tipo di camma nuova"); kinds.onchange = () => { camLinear = kinds.value.startsWith("linear-"); camKind = kinds.value.replace("linear-", "") as CamType; };
       const lever = el("select", {}, el("option", { value: "", textContent: "Punteria" }), el("option", { value: "1", textContent: "Leva oscillante" }));
       lever.value = camLever ? "1" : ""; lever.setAttribute("aria-label", "Cedente della camma nuova"); lever.onchange = () => { camLever = !!lever.value; };
       box.replaceChildren(el("div", { className: "palette-title", textContent: "Elementi" }), grid,
@@ -1231,7 +1232,9 @@ export function start() {
     });
   }
   /** tipo che lo strumento Camma dà alle camme nuove */
-  let camKind: CamType | "linear" = "roller";
+  let camKind: CamType = "roller";
+  /** le camme nuove sono piastre che traslano invece di dischi */
+  let camLinear = false;
   /** nel vuoto lo strumento Camma crea una leva oscillante invece di una punteria */
   let camLever = false;
   /** cedente nuovo per il rullo Q, che si muove nella direzione (ux, uy): uno stelo in due guide, o una leva che oscilla attorno a una cerniera a telaio */
@@ -1242,7 +1245,7 @@ export function start() {
   }
   /** dalla camma al cedente: nel vuoto nasce il cedente scelto, su un'asta il contatto ne diventa un punto */
   function finishCam(start: string | null, from: Pt, w: Pt, e: PointerEvent) {
-    const h = hit(w), p = h?.type === "point" ? h.p : null, to = p ?? snapPt(w, e), linear = camKind === "linear" || (!!start && guideOf(doc, start)?.on.type === "ground");
+    const h = hit(w), p = h?.type === "point" ? h.p : null, to = p ?? snapPt(w, e), linear = camLinear || (!!start && guideOf(doc, start)?.on.type === "ground");
     if (p && p.id === start) { render(); return; }
     const g = p && guideOf(doc, p.id);
     if (p && (p.kind === "ground" || doc.cams.some((c) => c.point === p.id) || (g && g.on.type !== "ground") || (start && linksAt(doc, start).some((l) => l.points.includes(p.id))))) {
@@ -1261,7 +1264,7 @@ export function start() {
       if (m && !linear) c.law = defaultLaw(round((P * 0.35) / m.unit));
       if (m && linear) for (const s of c.law) if (s.to) s.to = round((P * 0.22) / m.unit);
       if (!m) toast("Metti il cedente su una guida fissa o su un'asta con una cerniera a telaio");
-      else if (camKind !== "linear" && camKind !== "roller" && !setCamType(c.id, camKind)) { c.type = "roller"; toast("Con questo cedente il tipo scelto non si può costruire: ho messo un rullo sul profilo"); }
+      else if (camKind !== "roller" && !setCamType(c.id, camKind)) { c.type = "roller"; toast("Con questo cedente il tipo scelto non si può costruire: ho messo un rullo sul profilo"); }
       made = c.id;
     });
     if (made) { setTool("select"); sel = new Set([made]); refresh(); fit(); }
@@ -1349,7 +1352,7 @@ export function start() {
     }
     if (tool === "cam" && !pending) {
       const h = hit(w), slides = h?.type === "point" && guideOf(doc, h.p.id)?.on.type === "ground";
-      if (camKind === "linear" && h?.type === "point" && !slides) { toast("Una camma lineare trasla: parti da un corsoio su guida fissa o da un punto vuoto"); return; }
+      if (camLinear && h?.type === "point" && !slides) { toast("Una camma lineare trasla: parti da un corsoio su guida fissa o da un punto vuoto"); return; }
       if (h?.type === "point" && h.p.kind !== "ground" && !slides) { toast("La camma gira attorno a una cerniera a telaio: parti da lì o da un punto vuoto"); return; }
     }
     if (tool === "link" || tool === "cylinder" || tool === "cam") {

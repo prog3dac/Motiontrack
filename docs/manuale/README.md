@@ -102,16 +102,22 @@ Le **camme a disco** girano attorno a un asse perpendicolare al foglio:
 | Rullo | Rullo sul profilo esterno. Con raggio 0 è una punta | No |
 | Rullo in gola | Il rullo corre in una gola scavata nel disco | Sì |
 | A nervatura | Detta anche a verme. Una nervatura chiusa sul disco, stretta tra due rulli dello stesso cedente, uno interno e uno esterno | Sì |
-| Interna | Il rullo sta dentro un anello e l'alzata lo spinge verso il centro | No |
 | Coniugate | Due camme sullo stesso albero, due rulli sullo stesso cedente. Il secondo profilo si ricava dal primo | Sì |
 
 Dove la camma non trattiene il cedente serve una molla, un peso o un'altra forza che lo tenga a contatto.
 
-La camma **lineare** non è a disco: è una piastra che trasla su una guida, con il rullo sul profilo o in una gola. Solo la gola trattiene il cedente.
-Per disegnarla parti da un corsoio su guida fissa, oppure dal vuoto: in quel caso nascono la piastra, le sue guide e il cilindro che la tira. La piastra può
+Le **camme lineari** sono piastre che traslano su una guida:
+
+| Tipo | Come lavora | Trattiene il cedente |
+|---|---|---|
+| Rullino singolo | Il rullino appoggia sul profilo della piastra | No |
+| Rullino in cava | Il rullino corre in una cava della piastra | Sì |
+| Doppio rullino | Due rullini dello stesso cedente stringono una nervatura della piastra | Sì |
+
+Per disegnarne una parti da un corsoio su guida fissa, oppure dal vuoto: in quel caso nascono la piastra, le sue guide e il cilindro che la tira. La piastra può
 essere mossa anche da una biella. Deve avere due punti su guide parallele, altrimenti potrebbe girare.
 
-In una camma **a nervatura** la distanza tra i due rulli è fissa, mentre la spinta si inclina durante la salita e la discesa. Per restare a contatto con entrambi la nervatura
+Nelle camme **a nervatura**, a disco o lineari, la distanza tra i due rulli è fissa, mentre la spinta si inclina durante la salita e la discesa. Per restare a contatto con entrambi la nervatura
 si assottiglia un po' in quei tratti: il pannello riporta lo **spessore reale** e un avviso compare sotto la metà di quello scritto. Lavorandola a spessore costante,
 nei tratti inclinati i rulli forzerebbero. Per questo nel DXF ci sono i due fianchi veri. Su una leva i rulli stanno uno di fronte all'altro, perpendicolari al braccio.
 
@@ -123,7 +129,7 @@ Un clic sulla camma apre il suo pannello:
 
 | Misura | Significato |
 |---|---|
-| Raggio base | Distanza del profilo dal centro ad alzata zero. In una camma interna è il raggio più grande. Per una lineare è l'altezza sulla guida della piastra |
+| Raggio base | Distanza del profilo dal centro ad alzata zero. Per una lineare è l'altezza sulla guida della piastra |
 | Spessore | Della nervatura. Con il diametro dei rulli dà la distanza tra i loro centri |
 | Raggio base 2 | Quello della seconda camma coniugata. Da qui si ricava la distanza tra i rulli, o l'angolo tra i bracci |
 | Raggio rullo | 0 per una punta |
@@ -151,7 +157,7 @@ In entrambi i casi aiuta un raggio base più grande o un tratto più lungo.
 
 Nel calcolo il cedente resta sempre a contatto. Con dei carichi, i Risultati riportano la **spinta** della camma: dove è negativa il cedente si staccherebbe, oppure,
 nei tipi che lo trattengono, lavora il lato opposto (l'altro fianco della gola o l'altro rullo). Il gioco tra i due lati è zero. La molla si può
-rappresentare con una forza costante sul cedente. I profili si esportano in scala 1:1 con il DXF; il bordo esterno di dischi, anelli e piastre serve solo al disegno e non viene esportato.
+rappresentare con una forza costante sul cedente. I profili si esportano in scala 1:1 con il DXF; il bordo esterno di dischi e piastre serve solo al disegno e non viene esportato.
 
 ## Quotare e bloccare un elemento
 

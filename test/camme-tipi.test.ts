@@ -5,6 +5,7 @@ import { camAngle, camMotion, camPlace, camReport, camShape, lawAt, ribRange } f
 import { computeCycle, type Cycle, type Sample, withBase } from "../src/sim/cycle";
 import { computeForces } from "../src/sim/forces";
 import { buildSystem, jacobian } from "../src/sim/system";
+import { followerShape } from "../src/ui/render";
 
 interface XY { x: number; y: number }
 const rad = Math.PI / 180;
@@ -40,7 +41,7 @@ function linear(type: CamType = "roller", { tilt = 0, cw = false, follow = "slid
     setLoad(d, t.id, { fy: -30, mass: 1 });
   } else { const h = addPoint(d, ...at(80, 60), "ground"); addLink(d, [h.id, q.id]); setLoad(d, q.id, { fy: -30, mass: 1 }); }
   const L = follow === "slide" ? 12 : 9;
-  Object.assign(addCam(d, plate.id, p.id, q.id, 6, [step(35, L), step(15, L), step(40, 3, "poly5")]), { type, linear: true, ...(cw ? { cw } : {}) });
+  Object.assign(addCam(d, plate.id, p.id, q.id, 6, [step(35, L), step(15, L), step(40, 3, "poly5")]), { type, linear: true, ...(type === "rib" ? { rib: 6 } : {}), ...(cw ? { cw } : {}) });
   return d;
 }
 const posOf = (c: Cycle, s: Sample) => (id: string): XY => { const i = c.index.get(id)! * 2; return { x: s.q[i]!, y: s.q[i + 1]! }; };
@@ -50,8 +51,8 @@ const toCurve = (p: XY[], q: XY) => {
   return best;
 };
 const all: [string, () => MechDoc][] = [
-  ...(["groove", "rib", "ring", "twin"] as CamType[]).flatMap((t) => [60, -60].flatMap((rpm): [string, () => MechDoc][] => [[`${t} su guida, ${rpm}`, () => tappet(t, { rpm, offset: 6, phase: 50 })], [`${t} con leva, ${rpm}`, () => rocker(t, { rpm, phase: 50 })]])),
-  ...(["roller", "groove"] as CamType[]).flatMap((t) => [false, true].flatMap((cw): [string, () => MechDoc][] => [[`lineare ${t} inclinata, ${cw}`, () => linear(t, { tilt: 25, cw, lean: 75 })], [`lineare ${t} con bilanciere, ${cw}`, () => linear(t, { cw, follow: "rocker" })]])),
+  ...(["groove", "rib", "twin"] as CamType[]).flatMap((t) => [60, -60].flatMap((rpm): [string, () => MechDoc][] => [[`${t} su guida, ${rpm}`, () => tappet(t, { rpm, offset: 6, phase: 50 })], [`${t} con leva, ${rpm}`, () => rocker(t, { rpm, phase: 50 })]])),
+  ...(["roller", "groove", "rib"] as CamType[]).flatMap((t) => [false, true].flatMap((cw): [string, () => MechDoc][] => [[`lineare ${t} inclinata, ${cw}`, () => linear(t, { tilt: 25, cw, lean: 75 })], [`lineare ${t} con bilanciere, ${cw}`, () => linear(t, { cw, follow: "rocker" })]])),
 ];
 
 describe("tutti i tipi di camma", () => {
@@ -78,7 +79,7 @@ describe("tutti i tipi di camma", () => {
       if (n % 7) return;
       const inv = camPlace(d, k, m, pos), O = inv({ x: 0, y: 0 }), back = (w: XY): XY => { const e = inv({ x: 1, y: 0 }), c = e.x - O.x, z = e.y - O.y; return { x: c * (w.x - O.x) + z * (w.y - O.y), y: -z * (w.x - O.x) + c * (w.y - O.y) }; };
       for (const cut of shape.cuts.slice(0, k.type === "groove" ? 2 : 1)) expect(toCurve(cut.points, back(Q))).toBeCloseTo(k.roller, 2);
-      if (m.mate) { const e = m.mate, p = e.at(phi), O1 = { x: O.x + p.x, y: O.y + p.y }; expect(toCurve(shape.cuts[1]!.points, back(O1))).toBeCloseTo(k.roller, 2); }
+      if (m.mate) { const B = followerShape(d, k, m, pos).rollers[1]!, O1 = { x: B.x, y: B.y }; expect(toCurve(shape.cuts[1]!.points, back(O1))).toBeCloseTo(k.roller, 2); }
     });
     expect(seen).toBeGreaterThan(0.95 * camReport(k, m).lift);
   });
@@ -116,17 +117,27 @@ describe("tutti i tipi di camma", () => {
 
 describe("camma a nervatura", () => {
   it("i rulli stanno di fronte nella direzione del moto e la nervatura non supera lo spessore scritto", () => {
-    for (const d of [tappet("rib"), rocker("rib")]) {
+    for (const d of [tappet("rib"), rocker("rib"), linear("rib")]) {
       const k = d.cams[0]!, m = camMotion(d, k)!, [lo, hi] = ribRange(k, m);
-      expect(m.mate!.gap).toBe(6 + 16);
-      for (let a = 0; a < 6; a += 0.3) {
+      expect(m.mate!.gap).toBe(6 + 2 * k.roller);
+      for (let i = 0; i < 20; i++) {
+        const a = i * (k.linear ? 4.5 : 0.3);
         const p = m.at(a), q = m.mate!.at(a), L = Math.hypot(p.x - q.x, p.y - q.y);
-        expect(L).toBeCloseTo(22, 9);
+        expect(L).toBeCloseTo(m.mate!.gap, 9);
         expect(Math.abs((p.x - q.x) * p.dy - (p.y - q.y) * p.dx)).toBeLessThan(1e-6);
         expect(p.nx * q.nx + p.ny * q.ny).toBeLessThan(-0.9);
       }
       expect(hi).toBeCloseTo(6, 2); expect(lo).toBeLessThan(6); expect(lo).toBeGreaterThan(3);
     }
+  });
+  it("su una piastra il rullino di sotto trattiene il cedente", () => {
+    const d = linear("rib"); d.loads[0]!.fy = 60;
+    const cy = computeCycle(d)!, f = computeForces(d, cy)!.cams[0]!.force;
+    expect(Math.max(...f)).toBeLessThan(0);
+  });
+  it("un tipo che non c'è più si riapre come rullo", () => {
+    const d = tappet("roller"), s = JSON.parse(JSON.stringify(d)); s.cams[0].type = "ring";
+    expect(parseDoc(JSON.stringify(s)).cams[0]!.type).toBe("roller");
   });
   it("avvisa se il rullo interno non ci sta", () => {
     expect(analyse(tappet("rib", { y: 28 })).issues[0]!.text).toMatch(/rullo interno/);
