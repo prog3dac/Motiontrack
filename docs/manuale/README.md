@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione 0.6.0.
+Aggiornato alla versione 0.6.1.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -183,6 +183,7 @@ Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori man
 
 - Barra spaziatrice: avvia e ferma. Frecce sinistra e destra: un passo alla volta.
 - Trascina un punto del disegno, il cursore in basso o il grafico per scegliere la posizione.
+- Le traiettorie sono sempre in primo piano, sopra elementi, nomi e quote. Si nascondono da **Mostra**.
 - Le frecce sui punti con traiettoria sono le velocità.
 - Il pannello Risultati riporta corsa e punti morti dei corsoi, massimi di velocità e accelerazione, oscillazione delle aste.
 - Il grafico mostra una grandezza alla volta: moto dei punti con traiettoria e delle aste, corsa dei cilindri, angolo di trasmissione, coppie, spinte, potenze, reazioni.
