@@ -105,7 +105,7 @@ export function start() {
   let marquee: { a: Pt; b: Pt } | null = null;
   /** riscrive le spunte di «Mostra» */
   let syncView = () => {};
-  type Drag = { kind: "pan"; x: number; y: number } | { kind: "move"; ids: string[]; grab: string | null; start: Pt; before: string; orig: Map<string, Pt>; was: MechDoc; moved: boolean; /** elemento da scegliere da solo se era un semplice clic */ only?: string }
+  type Drag = { kind: "pan"; x: number; y: number } | { kind: "move"; ids: string[]; grab: string | null; start: Pt; before: string; orig: Map<string, Pt>; was: MechDoc; moved: boolean; /** perché non si può spostare */ no?: string; /** elemento da scegliere da solo se era un semplice clic */ only?: string }
     | { kind: "marquee"; keep: Set<string> } | { kind: "curve"; pts: Pt[] } | { kind: "image"; from: Pt; x: number; y: number; before: string } | { kind: "scrub"; id: string } | null;
   let drag: Drag = null, hoverSnap = false;
   /** collegamento indicato nel pannello, da mettere in evidenza sul foglio */
@@ -1378,11 +1378,17 @@ export function start() {
       return el("div", { className: "layer-row" }, check(y.name, !y.hidden, () => toggleLayer(y.id)), b);
     }), button("Mostra tutti", () => showLayers(() => true)));
   }
+  /** cerniere «Fisso» nella selezione: la tengono ferma, quindi si possono liberare tutte da qui */
+  function fixedFields(): HTMLElement[] {
+    const held = [...selPoints()].map((id) => pointOf(doc, id)!).filter((p) => p.locked);
+    return held.length ? [note(`${held.length > 1 ? `Le cerniere ${held.map((p) => p.name).join(", ")} hanno` : `La cerniera ${held[0]!.name} ha`} il vincolo Fisso: la selezione non si sposta.`),
+      button("Togli Fisso", () => edit(() => { for (const p of held) delete pointOf(doc, p.id)!.locked; }, true))] : [];
+  }
   function renderPanel() {
     const box = $("#properties"), top = box.scrollTop;
     const p = sel.size === 1 ? pointOf(doc, [...sel][0]!) : undefined, l = sel.size === 1 ? linkOf(doc, [...sel][0]!) : undefined, y = sel.size === 1 ? cylinderOf(doc, [...sel][0]!) : undefined, k = sel.size === 1 ? slotOf(doc, [...sel][0]!) : undefined, cam = sel.size === 1 ? camOf(doc, [...sel][0]!) : undefined;
     const nodes = sim && cycle ? resultPanel() : p ? pointPanel(p) : l ? linkPanel(l) : y ? cylinderPanel(y) : k ? slotPanel(k) : cam ? camPanel(cam) : sel.size > 1
-      ? [h2(`${sel.size} elementi selezionati`), ...pairFields(), note("Unisci in un corpo rigido blocca tra loro i punti e le aste scelti."), el("div", { className: "actions" }, button("Unisci in un corpo rigido", () => runCommand("join")), button("Elimina", () => runCommand("delete"), "danger"))]
+      ? [h2(`${sel.size} elementi selezionati`), ...pairFields(), ...fixedFields(), note("Unisci in un corpo rigido blocca tra loro i punti e le aste scelti."), el("div", { className: "actions" }, button("Unisci in un corpo rigido", () => runCommand("join")), button("Elimina", () => runCommand("delete"), "danger"))]
       : docPanel();
     if (!sim && sel.size) {
       const last = nodes[nodes.length - 1] as Element, fields = layerFields();
@@ -1773,6 +1779,18 @@ export function start() {
     const own = doc.cams.find((x) => x.point === id), rail = own && guideOf(doc, id)?.on;
     if (rail?.type === "ground") return [id, ...linksAt(doc, id).filter((l) => l.points.every((p) => { const o = guideOf(doc, p)?.on; return o?.type === "ground" && o.angle === rail.angle; })).flatMap((l) => l.points)]; const c = cylinderOf(doc, id), k = slotOf(doc, id); if (k) return [k.a, k.b]; return c ? [c.a, c.b] : linkOf(doc, id)?.points ?? [id]; }));
 
+  /** la selezione è fatta di più elementi: i punti di un'asta scelta non contano a parte */
+  const several = () => { const own = new Set([...sel].flatMap((id) => (pointOf(doc, id) ? [] : [...selPoints([id])]))); return [...sel].filter((id) => !own.has(id)).length > 1; };
+  /** punti da spostare con la selezione. `hidden`: riferimenti invisibili delle camme, che seguono sempre il loro centro. `no`: perché non si può spostare */
+  function movers(): { ids: string[]; hidden: string[]; no?: string } {
+    const all = [...selPoints()], fixed = all.map((id) => pointOf(doc, id)!).filter((p) => p.locked), marks = new Map<string, string>();
+    for (const c of doc.cams) { const l = linkOf(doc, c.link)!; if (isCamBody(doc, l)) marks.set(l.points.find((p) => p !== c.pivot)!, c.pivot); }
+    const ids = all.filter((id) => !pointOf(doc, id)!.locked && !marks.has(id)), hidden = [...marks].filter(([, o]) => ids.includes(o)).map(([m]) => m);
+    // con una cerniera ferma il resto della selezione si deformerebbe invece di spostarsi
+    const no = fixed.length && (!ids.length || several()) ? `${fixed.length > 1 ? `Le cerniere ${fixed.map((p) => p.name).join(", ")} hanno` : `La cerniera ${fixed[0]!.name} ha`} il vincolo Fisso: toglilo dal pannello per spostare ${several() ? "tutta la selezione" : "l'elemento"}` : undefined;
+    return { ids, hidden, ...(no ? { no } : {}) };
+  }
+
   /** ultima pressione: col tasto destro non si disegna e non si trascina; `held` finché è premuto il sinistro */
   let right = false, held = false;
   canvas.addEventListener("pointerdown", (e) => {
@@ -1824,9 +1842,9 @@ export function start() {
     if (tool !== "select") { clickTool(w, e); return; }
     const h = hit(w);
     // il disegno si riscrive a ogni clic e il browser non manda «dblclick»: il doppio clic si riconosce da qui
-    const twice = e.timeStamp - lastClick.t < 400 && Math.hypot(e.clientX - lastClick.x, e.clientY - lastClick.y) < 6;
-    lastClick = { t: twice ? 0 : e.timeStamp, x: e.clientX, y: e.clientY };
-    if (twice && !e.shiftKey && (h?.type === "link" || h?.type === "slot")) { editElement(h.type === "link" ? h.l.id : h.s.link); return; }
+    const twice = !e.shiftKey && e.timeStamp - lastClick.t < 400 && Math.hypot(e.clientX - lastClick.x, e.clientY - lastClick.y) < 6;
+    lastClick = { t: twice || e.shiftKey ? 0 : e.timeStamp, x: e.clientX, y: e.clientY };
+    if (twice && (h?.type === "link" || h?.type === "slot")) { editElement(h.type === "link" ? h.l.id : h.s.link); return; }
     const id = h ? (h.type === "point" ? h.p.id : h.type === "cylinder" ? h.c.id : h.type === "slot" ? h.s.id : h.type === "cam" ? h.k.id : h.l.id) : null;
     if (!id) {
       const keep = e.shiftKey ? new Set(sel) : new Set<string>();
@@ -1840,9 +1858,9 @@ export function start() {
     // si può afferrare la selezione anche da una sua cerniera, asola o camma: si sposta comunque tutta
     const all = selPoints(), part = !sel.has(id) && sel.size > 1 && [...selPoints([id])].every((i) => all.has(i));
     if (!sel.has(id) && !part) sel = new Set([id]);
-    const ids = [...selPoints()].filter((i) => !pointOf(doc, i)!.locked);
-    if (!ids.length) { if (part) sel = new Set([id]); refresh(); return; }
-    drag = { kind: "move", ...(part ? { only: id } : {}), ids, grab: ids.includes(id) ? id : ids[0]!, start: w, before: JSON.stringify(doc), was: structuredClone(doc), orig: new Map(ids.map((i) => { const p = pointOf(doc, i)!; return [i, { x: p.x, y: p.y }]; })), moved: false };
+    const { ids, hidden, no } = movers();
+    if (!ids.length && !no) { refresh(); return; }
+    drag = { kind: "move", ...(part ? { only: id } : {}), ...(no ? { no } : {}), ids, grab: ids.includes(id) ? id : ids[0]!, start: w, before: JSON.stringify(doc), was: structuredClone(doc), orig: new Map([...ids, ...hidden].map((i) => { const p = pointOf(doc, i)!; return [i, { x: p.x, y: p.y }]; })), moved: false };
     refresh();
   });
   /** primo estremo di un'asta, di un cilindro o di una camma */
@@ -1853,8 +1871,9 @@ export function start() {
   /** ultimo spostamento con le frecce: finché si continua, Annulla lo toglie in un colpo solo */
   let run: { undo: string; sel: string; t: number } | null = null;
   function nudgeSelection(dx: number, dy: number) {
-    const before = JSON.stringify(doc), picked = [...sel].join(), now = performance.now(), ids = [...selPoints()];
-    if (!nudge(doc, ids, dx, dy)) { toast("La selezione non si sposta in questa direzione: la tengono quote, vincoli o cerniere con il vincolo Fisso"); return; }
+    const before = JSON.stringify(doc), picked = [...sel].join(), now = performance.now(), { ids, hidden, no } = movers();
+    if (no) { toast(no); return; }
+    if (!nudge(doc, [...ids, ...hidden], dx, dy)) { toast("La selezione non si sposta in questa direzione: la tengono quote, vincoli o cerniere con il vincolo Fisso"); return; }
     const same = !!run && run.sel === picked && now - run.t < 1000 && undo[undo.length - 1] === run.undo, was = undo.slice();
     changed(before);
     if (same) undo = was;
@@ -1906,16 +1925,17 @@ export function start() {
     }
     else {
       if (!drag.moved && Math.hypot(w.x - drag.start.x, w.y - drag.start.y) * view.k < 4) return;
+      if (drag.no) { toast(drag.no); drag = null; return; }
       drag.moved = true;
       const o = drag.orig.get(drag.grab!)!;
       const g = snapPt({ x: o.x + w.x - drag.start.x, y: o.y + w.y - drag.start.y }, e);
-      const over = drag.ids.length === 1 && !e.altKey ? hitPoint(w, new Set(drag.ids)) : null;
+      const over = drag.ids.length === 1 && !e.altKey ? hitPoint(w, new Set(drag.orig.keys())) : null;
       if (over) caught = null;
       const t = over ?? g;
       for (const p of doc.points) { const q = drag.orig.get(p.id), w0 = pointOf(drag.was, p.id)!; p.x = q ? q.x + t.x - o.x : w0.x; p.y = q ? q.y + t.y - o.y : w0.y; }
       // quote, vincoli e asole restano rispettati: gli altri punti seguono
       for (const l of doc.links) if (l.sketch?.cons.length) l.sketch = structuredClone(linkOf(drag.was, l.id)!.sketch!);
-      if (!settle(drag.was, doc, new Set(drag.ids))) for (const p of doc.points) { const w0 = pointOf(drag.was, p.id)!; p.x = w0.x; p.y = w0.y; }
+      if (!settle(drag.was, doc, new Set(drag.orig.keys()))) for (const p of doc.points) { const w0 = pointOf(drag.was, p.id)!; p.x = w0.x; p.y = w0.y; }
       recompute();
       refresh();
     }

@@ -88,6 +88,27 @@ await key("ArrowUp");
 near((await draft()).points.find((p) => p.id === g.id), g.x, g.y, "Fisso");
 assert.match(await page.textContent("#toast"), /vincolo Fisso/);
 
+// camma scelta dai suoi punti: il riferimento nascosto segue il centro, con le frecce e col mouse
+await page.selectOption("#examples", "bilanciere-camma"); await key("Escape");
+const cam = await draft(), seenPts = cam.points.filter((p) => p.id !== cam.links.find((l) => l.id === cam.cams[0].link).points[1]);
+const pickAll = async () => { await key("Escape"); await page.keyboard.down("Shift"); for (const p of (await draft()).points.filter((p) => seenPts.some((q) => q.id === p.id))) await page.mouse.click(...await px(p)); await page.keyboard.up("Shift"); };
+const all = async (dx, dy, msg) => { for (const [k, p] of (await draft()).points.entries()) near(p, cam.points[k].x + dx, cam.points[k].y + dy, `${msg}, ${p.name}`); };
+await pickAll(); await key("Shift+ArrowRight"); await all(10, 0, "camma con le frecce");
+await key("Control+z"); await pickAll();
+const g0 = await px(cam.points[3]);
+await page.mouse.move(...g0); await page.mouse.down(); await page.mouse.move(g0[0] + 40, g0[1] - 20, { steps: 4 }); await page.mouse.up();
+assert.equal(await page.locator("#element:visible").count(), 0, "non si apre l'Editor");
+const m0 = (await draft()).points[0], [mx, my] = [m0.x - cam.points[0].x, m0.y - cam.points[0].y];
+assert.ok(Math.hypot(mx, my) > 5); await all(mx, my, "camma col mouse");
+await key("Control+z");
+// una cerniera «Fisso» nella selezione: non si deforma niente, si dice quale e si libera dal pannello
+await key("Escape"); await page.mouse.click(...await px(cam.points[0])); await page.getByLabel(/^Fisso/).check();
+await key("Control+a"); await key("ArrowRight"); await all(0, 0, "ferma con le frecce");
+assert.match(await page.textContent("#toast"), /La cerniera A ha il vincolo Fisso/);
+await page.mouse.move(...g0); await page.mouse.down(); await page.mouse.move(g0[0] + 40, g0[1] - 20, { steps: 4 }); await page.mouse.up(); await all(0, 0, "ferma col mouse");
+await page.getByRole("button", { name: "Togli Fisso" }).click(); await key("ArrowRight"); await all(1, 0, "liberata");
+await page.selectOption("#examples", "quadrilatero"); await key("Escape"); await page.mouse.click(...await px(g)); await page.getByLabel(/^Fisso/).check();
+
 // in Simula le frecce restano ai passi del ciclo
 await page.click("#btn-sim"); await key(" ");
 const before = await draft(), t0 = await page.inputValue("#scrub");
