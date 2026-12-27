@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione 0.6.0
+Aggiornato alla versione 0.6.0.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -33,6 +33,7 @@ La sezione **Disegna** contiene gli elementi:
 - Un **corpo** con più di due punti si ottiene selezionando aste e punti e premendo Unisci (U). Se l'asta è semplice, basta aggiungerle un punto e poi spostarlo.
 - Spostare un punto cambia le lunghezze delle aste collegate.
 - I punti si agganciano alla griglia. Alt sospende l'aggancio.
+- Canc elimina la selezione. Da un punto con una cerniera a telaio o una guida toglie prima il vincolo (con la cerniera anche il motore) e le aste restano; premuto di nuovo elimina il punto. Un'asta che rimane con un solo punto sparisce. Togliendo la cerniera al centro di una camma sparisce anche la camma.
 - Rotella: zoom. Spazio e trascinamento, o tasto centrale: sposta la vista. Due dita su tablet.
 
 ## Scheletro di riferimento

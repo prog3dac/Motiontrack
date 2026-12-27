@@ -3,7 +3,7 @@ import readmeText from "../../docs/manuale/README.md?raw";
 import calcoliText from "../../docs/manuale/calcoli.md?raw";
 import { EXAMPLES } from "../examples";
 import {
-  addCam, addCamBody, addCylinder, camOf, defaultLaw, isCamBody, type MCam, type MCamStep, addGroundGuide, addLink, addPoint, addSlot, corePoints, cylinderOf, defaultProgram, dist, emptyDoc, guideLink, guideOf, isEmptySketch, linkOf, linksAt, loadOf, mergePoints, type MCylinder,
+  addCam, addCamBody, addCylinder, camOf, defaultLaw, isCamBody, type MCam, type MCamStep, addGroundGuide, addLink, addPoint, addSlot, corePoints, cylinderOf, defaultProgram, dist, emptyDoc, freePoints, guideLink, guideOf, heldPoints, isEmptySketch, linkOf, linksAt, loadOf, mergePoints, type MCylinder,
   type MechDoc, mergeDoc, type MGuide, type MLink, type MPoint, mirrorSketch, type MSlot, newId, parseDoc, pointOf, type Profile, type Program, prune, putInSlot, reframeSketch, removeItems, setLoad, slotEnds, slotOf, slotsOf,
 } from "../model/doc";
 import { toDxf } from "../model/dxf";
@@ -504,8 +504,26 @@ export function start() {
       field("Forza X", l.fx, "N", (n) => setLoad(doc, p.id, { fx: n })), field("Forza Y", l.fy, "N", (n) => setLoad(doc, p.id, { fy: n })),
       field("Resistenza", l.resist, "N", (n) => setLoad(doc, p.id, { resist: n }), (n) => n >= 0), field("Massa", l.mass, "kg", (n) => setLoad(doc, p.id, { mass: n }), (n) => n >= 0),
       note("La resistenza si oppone sempre al moto del punto."));
-    out.push(el("div", { className: "actions" }, button("Elimina punto", () => runCommand("delete"), "danger")));
+    // tolto il punto, un'asta con due soli punti e un cilindro non esistono più: il pulsante lo dice
+    const lost = [...doc.links.filter((x) => x.points.includes(p.id) && x.points.length < 3 && !isCamBody(doc, x)).map((x) => linkTitle(x).replace(/^./, (c) => c.toLowerCase())), ...doc.cylinders.filter((c) => c.a === p.id || c.b === p.id).map((c) => `cilindro ${c.name}`), ...doc.cams.filter((c) => c.point === p.id || c.pivot === p.id).map((c) => `camma ${c.name}`)];
+    out.push(el("div", { className: "actions" },
+      ...(heldPoints(doc, new Set([p.id])).length ? [button(p.kind === "ground" ? "Togli cerniera" : g?.on.type === "slot" ? "Togli dall'asola" : "Togli guida", () => runCommand("delete"))] : []),
+      button(`Elimina punto${lost.length === 1 ? ` e ${lost[0]}` : lost.length ? ` e ${lost.length} elementi collegati` : ""}`, () => edit(() => removeItems(doc, new Set([p.id]))), "danger")));
     return out;
+  }
+  /** Canc: da un punto vincolato toglie prima la cerniera o la guida, così le aste restano; poi elimina */
+  function removeSelection() {
+    const held = heldPoints(doc, sel);
+    if (!held.length) { edit(() => removeItems(doc, sel)); return; }
+    const still = held.find((p) => p.locked);
+    if (still) { toast(`La cerniera ${still.name} è bloccata`); return; }
+    const motor = doc.motors.some((m) => held.some((p) => p.id === m.pivot)), [p] = held;
+    const what = held.length > 1 ? "Tolti i vincoli dai punti scelti" : p!.kind === "ground" ? `Tolta la cerniera a telaio${motor ? " con il motore" : ""} da ${p!.name}` : `${p!.name} non scorre più sulla guida`;
+    const cams = doc.cams.map((c) => c.name);
+    edit(() => freePoints(doc, new Set(held.map((x) => x.id))));
+    const gone = cams.filter((n) => !doc.cams.some((c) => c.name === n)), also = gone.length ? `. ${gone.length > 1 ? `Eliminate anche le camme ${gone.join(", ")}` : `Eliminata anche la camma ${gone[0]}`}` : "";
+    if (!held.some((x) => pointOf(doc, x.id))) { toast(what + also); return; }
+    toast(`${what}${also}. Premi ancora Canc per eliminare ${held.length > 1 ? "i punti" : "il punto"}`);
   }
   function setKind(id: string, v: string) {
     const p = pointOf(doc, id)!;
@@ -1447,7 +1465,7 @@ export function start() {
     act("undo", "Annulla", "Annulla", ICON.undo, () => travelBack(undo, redo), { keys: [{ key: "z", mod: true }], enabled: () => !sim && undo.length > 0 }),
     act("redo", "Ripeti", "Ripeti", ICON.redo, () => travelBack(redo, undo), { keys: [{ key: "y", mod: true }, { key: "z", mod: true, shift: true }], enabled: () => !sim && redo.length > 0 }),
     act("duplicate", "Duplica", "Duplica la selezione", ICON.duplicate, duplicate, { keys: [{ key: "d", mod: true }], enabled: some }),
-    act("delete", "Elimina", "Elimina la selezione", ICON.delete, () => edit(() => removeItems(doc, sel)), { keys: [{ key: "delete" }, { key: "backspace" }], enabled: some, danger: true }),
+    act("delete", "Elimina", "Elimina la selezione. Da un punto toglie prima la cerniera o la guida", ICON.delete, removeSelection, { keys: [{ key: "delete" }, { key: "backspace" }], enabled: some, danger: true }),
     act("select-all", "Seleziona tutto", "Seleziona tutto il foglio", ICON.selectAll, () => { setTool("select"); sel = new Set([...doc.points, ...doc.links, ...doc.cylinders, ...doc.slots, ...doc.cams].map((x) => x.id)); refresh(); }, { keys: [{ key: "a", mod: true }], enabled: any }),
     act("join", "Unisci", "Unisci aste e punti selezionati in un solo corpo rigido", JOIN, join, { keys: [{ key: "u" }], enabled: () => !sim && sel.size > 1 }),
     act("element", "Quota", "Quota e blocca l'elemento selezionato in un foglio a parte", `<path d="M3 15 L17 15M3 12v5M17 12v5"/><path d="M5 9 L15 4" stroke-width="4"/>`, () => { const l = pickedLink(); if (l) editElement(l); }, { keys: [{ key: "q" }], enabled: () => !sim && !!pickedLink() }),

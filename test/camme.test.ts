@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EXAMPLES } from "../src/examples";
-import { addCam, addCamBody, addGroundGuide, addLink, addPoint, defaultLaw, emptyDoc, isCamBody, type MCamStep, type MechDoc, mergeDoc, mergePoints, parseDoc, pointOf, removeItems, setLoad } from "../src/model/doc";
+import { freePoints, addCam, addCamBody, addGroundGuide, addLink, addPoint, defaultLaw, emptyDoc, isCamBody, type MCamStep, type MechDoc, mergeDoc, mergePoints, parseDoc, pointOf, removeItems, setLoad } from "../src/model/doc";
 import { analyse } from "../src/sim/analysis";
 import { camMotion, camProfile, camReport, camSeries, lawAt, rollerDistance } from "../src/sim/cam";
 import { computeCycle, withRoller, withRotation } from "../src/sim/cycle";
@@ -166,6 +166,13 @@ describe("modello", () => {
     expect([d.cams.length, d.motors.length, d.links.length]).toEqual([1, 1, 3]);
     removeItems(d, new Set([d.cams[0]!.point]));
     expect([d.cams.length, d.motors.length]).toEqual([0, 0]);
+  });
+  it("togliendo la cerniera del centro la camma sparisce con il suo corpo, togliendo la guida resta", () => {
+    const d = tappet();
+    freePoints(d, new Set(["p3"]));
+    expect(d.cams.length).toBe(1);
+    freePoints(d, new Set(["p1"]));
+    expect([d.cams.length, d.motors.length, d.links.map((l) => l.points)]).toEqual([0, 0, [["p3", "p4"]]]);
   });
   it("legge i file di prima e scarta i dati rotti", () => {
     const old = JSON.parse(JSON.stringify(tappet())) as Partial<MechDoc>;

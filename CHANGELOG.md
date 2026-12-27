@@ -10,6 +10,11 @@
 - Legge polinomiale 3-4-5, anche per motori alternati e cilindri.
 - Due meccanismi pronti: «Camma con punteria» e «Camma con bilanciere».
 
+## 0.5.2 (27 dicembre 2026)
+
+- Canc su un punto con una cerniera a telaio o una guida toglie prima il vincolo, e le aste restano. Premuto di nuovo elimina il punto.
+- Nel pannello del punto ci sono due pulsanti: uno toglie la cerniera o la guida, l'altro elimina il punto e dice quali elementi vanno via con lui.
+
 ## 0.5.1 (27 dicembre 2026)
 
 - Corretto: unendo una cerniera a telaio a un altro punto sparivano le guide di tutti i corsoi del foglio.

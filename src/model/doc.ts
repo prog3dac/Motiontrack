@@ -335,6 +335,21 @@ export function setLoad(d: MechDoc, point: string, patch: Partial<MLoad>): void 
   if (l.fx || l.fy || l.resist || l.mass) d.loads.push(l);
 }
 
+/** punti da liberare prima di eliminarli: se si scelgono solo punti di aste o cilindri, quelli con una cerniera a telaio o una guida */
+export function heldPoints(d: MechDoc, ids: ReadonlySet<string>): MPoint[] {
+  const used = usedPoints(d);
+  return [...ids].every((id) => used.has(id)) ? d.points.filter((p) => ids.has(p.id) && (p.kind === "ground" || guideOf(d, p.id))) : [];
+}
+/** toglie cerniere a telaio e guide dai punti, che restano mobili sulle loro aste. Con la cerniera va via il motore */
+export function freePoints(d: MechDoc, ids: ReadonlySet<string>): void {
+  // una camma senza il suo centro non esiste più, e nemmeno il corpo che serviva solo a lei
+  const cams = d.cams.filter((c) => ids.has(c.pivot));
+  if (cams.length) removeItems(d, new Set(cams.map((c) => c.id)));
+  for (const p of d.points) if (ids.has(p.id)) { p.kind = "free"; delete p.locked; }
+  d.guides = d.guides.filter((g) => !ids.has(g.point));
+  prune(d);
+}
+
 /** toglie gli elementi e quello che senza di loro non ha più senso */
 export function removeItems(d: MechDoc, ids: ReadonlySet<string>): void {
   const linked = usedPoints(d);
