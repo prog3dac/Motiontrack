@@ -1,6 +1,6 @@
 {
   "name": "motiontrack",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Disegno e simulazione cinematica di manovellismi piani",
   "type": "module",
   "private": true,
@@ -10,7 +10,7 @@
     "preview": "vite preview --host 127.0.0.1 --port 4174 --strictPort",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "e2e": "node test/e2e/editor.mjs"
+    "e2e": "node test/e2e/editor.mjs && node test/e2e/funzioni.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

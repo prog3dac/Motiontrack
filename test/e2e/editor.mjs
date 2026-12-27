@@ -114,6 +114,7 @@ for (const id of await page.$$eval("#examples option", (o) => o.map((x) => x.val
   await shot(`es-${id}`);
   await page.click("#btn-draw");
 }
+await page.selectOption("#examples", "glifo");
 await page.click('[data-rail="ready"]');
 await page.click(".palette-item >> nth=2");
 assert.match(await status(), /2 GDL/, "due meccanismi nello stesso foglio");

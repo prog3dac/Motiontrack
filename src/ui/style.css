@@ -77,3 +77,32 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
 .field input, .field select { color: var(--text); }
 /* il messaggio sta sotto le barre: in basso coprirebbe il grafico */
 #toast { bottom: auto; top: 112px; transform: translate(-50%, -20px); z-index: 40; }
+
+/* cilindri e carichi */
+.m-barrel { fill: var(--body); stroke: var(--ink); }
+.m-rod { fill: none; stroke: var(--sheet); }
+.m-cyl.sel .m-barrel { fill: var(--accent-soft); stroke: var(--accent); }
+.m-cyl.sel .m-edge { stroke: var(--accent); }
+.m-cyl.bad .m-barrel { stroke: var(--error); }
+.m-force { fill: none; stroke: var(--sel); }
+.m-force-tip { fill: var(--sel); }
+.m-load { fill: var(--sel); font-family: system-ui, sans-serif; font-weight: 600; paint-order: stroke; stroke: var(--sheet); stroke-linejoin: round; }
+.m-target { fill: none; stroke: var(--sel); stroke-width: 2.4; stroke-dasharray: 7 5; vector-effect: non-scaling-stroke; }
+.m-vertex { fill: var(--sel); }
+
+/* sezioni Ricerca, Varianti e Sfondo */
+#palette .stack { display: grid; gap: 8px; }
+#palette .stack > button { width: 100%; }
+#palette .field { grid-template-columns: 78px 1fr; }
+#palette .field .unit { grid-template-columns: minmax(0, 1fr) 26px; }
+#palette progress { width: 100%; accent-color: var(--accent); }
+.palette-item b { font-weight: 600; font-size: 11.5px; }
+.variant { border: 1px solid var(--border); border-radius: 8px; padding: 8px; display: grid; gap: 6px; }
+.variant.on { border-color: var(--accent); background: var(--accent-soft); }
+.variant b { overflow-wrap: anywhere; }
+.variant .row { display: flex; flex-wrap: wrap; gap: 4px; }
+.variant .row button { font-size: 12px; padding: 3px 7px; }
+.res th { text-align: right; font-weight: 600; font-size: 11.5px; color: var(--muted); padding: 2px 0 2px 8px; }
+.res.wide td:not(:first-child) { text-align: right; padding-left: 8px; font-variant-numeric: tabular-nums; }
+.res .warn { color: var(--warning); font-weight: 600; }
+.g-ref { stroke-dasharray: 5 4; opacity: .65; }

@@ -1,5 +1,5 @@
 /** Meccanismi pronti: gli stessi della sezione «Meccanismi» e del menu Esempi. */
-import { addGroundGuide, addLink, addPoint, emptyDoc, newId, type MechDoc, type MPoint } from "./model/doc";
+import { addCylinder, addGroundGuide, addLink, addPoint, emptyDoc, type MCylinder, newId, setLoad, type MechDoc, type MPoint } from "./model/doc";
 
 type XY = [number, number];
 const rad = (d: number) => (d * Math.PI) / 180;
@@ -103,6 +103,43 @@ function hoecken(): MechDoc {
   return d;
 }
 
+/** ginocchiera: vicino all'allineamento la spinta sulla slitta cresce molto */
+function togglePress(): MechDoc {
+  const m = new Mech("Pressa a ginocchiera");
+  const a = m.ground([0, 200]), k = m.point([-50, 110]), s = m.point([0, 20], true), d = m.ground([-220, 110]);
+  m.link(a, k); m.link(k, s);
+  m.slide(s, 90);
+  const c = addCylinder(m.doc, d.id, k.id);
+  c.stroke = 45;
+  setLoad(m.doc, s.id, { fy: 2000 });
+  return m.doc;
+}
+function lift(): MechDoc {
+  const m = new Mech("Sollevatore a cilindro");
+  const a = m.ground([0, 0]), b = m.point([100, 0]), e = m.point([240, 0], true), g = m.ground([60, -110]);
+  m.link(a, e, b);
+  const c = addCylinder(m.doc, g.id, b.id);
+  c.stroke = 60;
+  setLoad(m.doc, e.id, { mass: 20 });
+  return m.doc;
+}
+/** ciclo A+ B+ B− A−: il secondo cilindro è montato sulla leva mossa dal primo */
+function sequence(): MechDoc {
+  const m = new Mech("Due cilindri in sequenza");
+  const a = m.ground([0, 0]), b = m.point([110, 0]), e = m.point([200, 0]), g = m.ground([70, -120]), f = m.point([300, 40], true);
+  const arm = m.link(a, e, b);
+  m.link(e, f);
+  addCylinder(m.doc, g.id, b.id);
+  const h = m.point([150, 60]);
+  arm.points.push(h.id);
+  addCylinder(m.doc, h.id, f.id);
+  const [A, B] = m.doc.cylinders as [MCylinder, MCylinder];
+  A.stroke = 50; B.stroke = 25;
+  A.program = { delay: 0, out: 1, hold: 2.2, back: 1, rest: 0.4, profile: "cycloidal" };
+  B.program = { delay: 1.1, out: 0.9, hold: 0.2, back: 0.9, rest: 1.5, profile: "cycloidal" };
+  return m.doc;
+}
+
 export interface Example { id: string; name: string; note: string; build: () => MechDoc }
 export const EXAMPLES: Example[] = [
   { id: "biella", name: "Biella-manovella", note: "Rotazione in moto alternativo", build: () => sliderCrank() },
@@ -114,4 +151,7 @@ export const EXAMPLES: Example[] = [
   { id: "scozzese", name: "Quadro scozzese", note: "Moto sinusoidale puro", build: scotchYoke },
   { id: "hoecken", name: "Hoecken", note: "Tratto quasi rettilineo", build: hoecken },
   { id: "jansen", name: "Gamba di Jansen", note: "Meccanismo che cammina, 7 corpi mobili", build: jansen },
+  { id: "sollevatore", name: "Sollevatore", note: "Leva mossa da un cilindro, con carico", build: lift },
+  { id: "ginocchiera", name: "Pressa a ginocchiera", note: "La spinta cresce a fine corsa", build: togglePress },
+  { id: "sequenza", name: "Cilindri in sequenza", note: "Ciclo A+ B+ B− A−", build: sequence },
 ];

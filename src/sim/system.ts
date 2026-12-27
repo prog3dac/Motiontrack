@@ -5,12 +5,15 @@
  *
  * Le stesse formule sono spiegate in docs/manuale/calcoli.md.
  */
-import { type MechDoc, linkOf } from "../model/doc";
+import { type MechDoc, linkOf, usedPoints } from "../model/doc";
+import { cylinderDrive, motorDrive } from "./drive";
 
 type Vec = Float64Array;
 
 /** riga dello jacobiano: coppie (coordinata, derivata) */
-interface Row {
+export interface Row {
+  /** corpo o cilindro che esercita la forza del vincolo; null per le guide a telaio */
+  owner: string | null;
   phi(q: Vec, t: number): number;
   jac(q: Vec, t: number, add: (coord: number, v: number) => void): void;
   /** −∂Φ/∂t: termine noto delle velocità (0 se il vincolo non dipende dal tempo) */
@@ -27,11 +30,13 @@ export interface System {
   /** numero di incognite */
   n: number;
   rows: Row[];
-  /** quante delle righe (le ultime) sono dei motori */
+  /** quante delle righe (le ultime) sono degli azionamenti: prima i motori, poi i cilindri */
   motorRows: number;
   /** dimensione caratteristica in mm, per le tolleranze */
   size: number;
   index: Map<string, number>;
+  /** elemento di ogni riga di azionamento e braccio che trasforma la forza del vincolo in coppia (mm) o in spinta (1) */
+  drivers: { id: string; type: "motor" | "cylinder"; arm(q: Vec): number }[];
 }
 
 /** base del riferimento di un corpo: i suoi primi due punti, oppure i due più lontani se i primi sono troppo vicini */
@@ -65,7 +70,7 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
   doc.points.forEach((p, i) => { q0[2 * i] = p.x; q0[2 * i + 1] = p.y; });
 
   // un punto mobile senza aste né guide resta dov'è: non è un grado di libertà del meccanismo
-  const used = new Set([...doc.links.flatMap((l) => l.points)]);
+  const used = usedPoints(doc);
   const col = new Int32Array(2 * N).fill(-1);
   let n = 0;
   doc.points.forEach((p, i) => {
@@ -88,6 +93,7 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
     size = Math.max(size, L);
     // distanza costante: (|d|² − L²) / 2L = 0
     rows.push({
+      owner: l.id,
       phi: (q) => ((q[b]! - q[a]!) ** 2 + (q[b + 1]! - q[a + 1]!) ** 2 - L * L) / (2 * L),
       jac: (q, _t, add) => {
         const ex = (q[b]! - q[a]!) / L, ey = (q[b + 1]! - q[a + 1]!) / L;
@@ -102,9 +108,11 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
       const [u, v] = ov?.local?.point === id ? [ov.local.u, ov.local.v] : localOf(doc, l.id, id);
       const al = u / L, be = v / L;
       rows.push({
+        owner: l.id,
         phi: (q) => q[p]! - q[a]! - al * (q[b]! - q[a]!) + be * (q[b + 1]! - q[a + 1]!),
         jac: (_q, _t, add) => { add(p, 1); add(a, al - 1); add(b, -al); add(b + 1, be); add(a + 1, -be); },
       }, {
+        owner: l.id,
         phi: (q) => q[p + 1]! - q[a + 1]! - al * (q[b + 1]! - q[a + 1]!) - be * (q[b]! - q[a]!),
         jac: (_q, _t, add) => { add(p + 1, 1); add(a + 1, al - 1); add(b + 1, -al); add(b, -be); add(a, be); },
       });
@@ -117,6 +125,7 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
       const th = (g.on.angle * Math.PI) / 180, nx = -Math.sin(th), ny = Math.cos(th);
       const x0 = q0[p]!, y0 = q0[p + 1]!;
       rows.push({
+        owner: null,
         phi: (q) => nx * (q[p]! - x0) + ny * (q[p + 1]! - y0),
         jac: (_q, _t, add) => { add(p, nx); add(p + 1, ny); },
       });
@@ -128,6 +137,7 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
       // distanza dalla retta a–b uguale a quella disegnata (0 se il punto è sulla retta)
       const h = (dx0 * (q0[p + 1]! - q0[a + 1]!) - dy0 * (q0[p]! - q0[a]!)) / L;
       rows.push({
+        owner: g.on.link,
         phi: (q) => ((q[b]! - q[a]!) * (q[p + 1]! - q[a + 1]!) - (q[b + 1]! - q[a + 1]!) * (q[p]! - q[a]!)) / L - h,
         jac: (q, _t, add) => {
           const dx = q[b]! - q[a]!, dy = q[b + 1]! - q[a + 1]!, rx = q[p]! - q[a]!, ry = q[p + 1]! - q[a + 1]!;
@@ -139,7 +149,8 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
     }
   }
 
-  let motorRows = 0;
+  // --- azionamenti: gli unici vincoli che dipendono dal tempo ---
+  const drivers: System["drivers"] = [];
   for (const m of doc.motors) {
     const p = at(m.pivot);
     const l = linkOf(doc, m.link)!;
@@ -150,24 +161,44 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
       if (e > d) { d = e; far = at(id); }
     }
     if (far < 0) continue;
-    const k = far, w = (m.rpm * 2 * Math.PI) / 60;
+    const k = far, drive = motorDrive(m);
     const th0 = Math.atan2(q0[k + 1]! - q0[p + 1]!, q0[k]! - q0[p]!);
-    motorRows++;
+    const cs = (t: number): [number, number] => { const th = th0 + drive(t).s; return [Math.cos(th), Math.sin(th)]; };
+    drivers.push({ id: m.id, type: "motor", arm: (q) => Math.hypot(q[k]! - q[p]!, q[k + 1]! - q[p + 1]!) });
     rows.push({
-      phi: (q, t) => Math.cos(th0 + w * t) * (q[k + 1]! - q[p + 1]!) - Math.sin(th0 + w * t) * (q[k]! - q[p]!),
-      jac: (_q, t, add) => {
-        const c = Math.cos(th0 + w * t), s = Math.sin(th0 + w * t);
-        add(k + 1, c); add(p + 1, -c); add(k, -s); add(p, s);
-      },
-      nu: (q, t) => w * (Math.sin(th0 + w * t) * (q[k + 1]! - q[p + 1]!) + Math.cos(th0 + w * t) * (q[k]! - q[p]!)),
+      owner: m.link,
+      phi: (q, t) => { const [c, s] = cs(t); return c * (q[k + 1]! - q[p + 1]!) - s * (q[k]! - q[p]!); },
+      jac: (_q, t, add) => { const [c, s] = cs(t); add(k + 1, c); add(p + 1, -c); add(k, -s); add(p, s); },
+      nu: (q, t) => { const [c, s] = cs(t); return drive(t).v * (s * (q[k + 1]! - q[p + 1]!) + c * (q[k]! - q[p]!)); },
       gamma: (q, v, t) => {
-        const c = Math.cos(th0 + w * t), s = Math.sin(th0 + w * t);
+        const [c, s] = cs(t), { v: w, a: al } = drive(t);
         const dx = q[k]! - q[p]!, dy = q[k + 1]! - q[p + 1]!, vx = v[k]! - v[p]!, vy = v[k + 1]! - v[p + 1]!;
-        return w * w * (c * dy - s * dx) + 2 * w * (s * vy + c * vx);
+        return w * w * (c * dy - s * dx) + 2 * w * (s * vy + c * vx) + al * (s * dy + c * dx);
       },
     });
   }
-  return { q0, col, n, rows, motorRows, size, index };
+  for (const y of doc.cylinders) {
+    const a = at(y.a), b = at(y.b), drawn = Math.hypot(q0[b]! - q0[a]!, q0[b + 1]! - q0[a + 1]!);
+    const L0 = change?.link === y.id && change.length !== undefined ? change.length : drawn;
+    if (!(drawn > 1e-9) || !(L0 > 1e-9)) continue;
+    size = Math.max(size, L0);
+    const drive = cylinderDrive(y);
+    drivers.push({ id: y.id, type: "cylinder", arm: (q) => Math.hypot(q[b]! - q[a]!, q[b + 1]! - q[a + 1]!) / L0 });
+    rows.push({
+      owner: y.id,
+      phi: (q, t) => ((q[b]! - q[a]!) ** 2 + (q[b + 1]! - q[a + 1]!) ** 2 - (L0 + drive(t).s) ** 2) / (2 * L0),
+      jac: (q, _t, add) => {
+        const ex = (q[b]! - q[a]!) / L0, ey = (q[b + 1]! - q[a + 1]!) / L0;
+        add(b, ex); add(b + 1, ey); add(a, -ex); add(a + 1, -ey);
+      },
+      nu: (_q, t) => { const d = drive(t); return ((L0 + d.s) * d.v) / L0; },
+      gamma: (_q, v, t) => {
+        const d = drive(t);
+        return (d.v * d.v + (L0 + d.s) * d.a - (v[b]! - v[a]!) ** 2 - (v[b + 1]! - v[a + 1]!) ** 2) / L0;
+      },
+    });
+  }
+  return { q0, col, n, rows, motorRows: drivers.length, size, index, drivers };
 }
 
 /** jacobiano denso, una riga per vincolo */
@@ -222,8 +253,13 @@ export class Factor {
   }
   /** soluzione ai minimi quadrati di J·x = b */
   solve(b: ArrayLike<number>): Float64Array {
-    const { n, L, J } = this, x = new Float64Array(n);
+    const { n, J } = this, x = new Float64Array(n);
     J.forEach((r, k) => { const bk = b[k]!; if (bk !== 0) for (let i = 0; i < n; i++) x[i]! += r[i]! * bk; });
+    return this.solveNormal(x);
+  }
+  /** soluzione di JᵀJ·x = b */
+  solveNormal(b: Float64Array): Float64Array {
+    const { n, L } = this, x = Float64Array.from(b);
     for (let i = 0; i < n; i++) {
       let s = x[i]!;
       for (let k = 0; k < i; k++) s -= L[i]![k]! * x[k]!;
@@ -256,6 +292,12 @@ export function solvePosition(s: System, guess: Vec, t: number, maxIter = 25): V
     for (let c = 0; c < q.length; c++) { const k = s.col[c]!; if (k >= 0) q[c]! += f * dx[k]!; }
   }
   return null;
+}
+
+/** previsione al primo ordine della posizione al tempo t, partendo da una posizione esatta q */
+export function tangent(s: System, q: Vec, t: number): Vec {
+  const dx = new Factor(jacobian(s, q, t), s.n).solve(s.rows.map((r) => -r.phi(q, t)));
+  return q.map((x, c) => (s.col[c]! >= 0 ? x + dx[s.col[c]!]! : x));
 }
 
 /** velocità e accelerazioni di tutte le coordinate nella posizione q */

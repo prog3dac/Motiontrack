@@ -62,10 +62,11 @@ describe("esempi", () => {
   for (const e of EXAMPLES) it(e.name, () => {
     const d = e.build(), a = analyse(d);
     expect(a.issues).toEqual([]);
-    expect(a.dof).toBe(1);
+    expect(a.dof).toBe(e.id === "sequenza" ? 2 : 1);
     const c = checkRigid(d);
     expect(c.closed).toBe(true);
     expect(!!c.limits).toBe(e.id === "bilanciere");
+    expect(c.stop).toBeNull();
     expect(parseDoc(JSON.stringify(d))).toEqual(d);
   });
   it("il quadro scozzese dà un moto sinusoidale", () => {
