@@ -1,5 +1,5 @@
 /** Leggi di moto degli azionamenti: spostamento, velocità e accelerazione in funzione del tempo. */
-import { type MCylinder, type MechDoc, type MMotor, type MotionStep, motionOf, type Profile, type Program } from "../model/doc";
+import { type MCylinder, type MechDoc, type MMotion, type MMotor, type MotionStep, motionOf, type Profile, type Program } from "../model/doc";
 
 export interface Motion { s: number; v: number; a: number }
 
@@ -49,6 +49,36 @@ export function runLaw(law: MotionStep[], t: number): Motion {
     u -= s.time; from = s.to;
   }
   return { s: base + from, v: 0, a: 0 };
+}
+
+/** durata del tratto più breve in cui ci si muove */
+export const moveTime = (law: MotionStep[]) => Math.min(...law.filter((s, i) => s.to !== (law[i - 1]?.to ?? 0) || (s.y ?? 0) !== (law[i - 1]?.y ?? 0)).map((s) => s.time));
+
+/** spostamento voluto al tempo t: una coordinata lungo la guida o attorno alla cerniera, due (X e Y) per una traiettoria */
+export function targetLaw(w: MMotion, law = w.law): ((t: number) => Motion)[] {
+  if (w.on.type !== "path") return [(t) => runLaw(law, t)];
+  const ys = law.map((s) => ({ ...s, to: s.y ?? 0 }));
+  // con la stessa legge nei due versi ogni tratto è dritto
+  return w.smooth ? [spline(law), spline(ys)] : [(t) => runLaw(law, t), (t) => runLaw(ys, t)];
+}
+/** curva chiusa per le posizioni, con velocità e accelerazione continue: polinomi di terzo grado nel tempo */
+function spline(law: MotionStep[]): (t: number) => Motion {
+  const n = law.length, h = law.map((s) => s.time), T = lawTime(law), to = (i: number) => law[(i + n) % n]!.to, y = (i: number) => to(i - 1);
+  // accelerazioni nei nodi: la velocità è la stessa ai due lati di ognuno
+  const M = law.map((_, i) => {
+    const r = new Array<number>(n + 1).fill(0), a = h[(i + n - 1) % n]!, b = h[i]!;
+    r[(i + n - 1) % n]! += a; r[i]! += 2 * (a + b); r[(i + 1) % n]! += b;
+    r[n] = 6 * ((y(i + 1) - y(i)) / b - (y(i) - y(i - 1)) / a);
+    return r;
+  });
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (j !== i) { const k = M[j]![i]! / M[i]![i]!; if (k) for (let c = i; c <= n; c++) M[j]![c]! -= k * M[i]![c]!; }
+  const acc = M.map((r, i) => r[n]! / r[i]!);
+  return (t) => {
+    let u = ((t % T) + T) % T, i = 0;
+    while (i < n - 1 && u >= h[i]!) u -= h[i++]!;
+    const d = h[i]!, p = y(i), q = y(i + 1), a = acc[i]!, b = acc[(i + 1) % n]!, v = (q - p) / d - (d * (2 * a + b)) / 6;
+    return { s: p + u * (v + u * (a / 2 + (u * (b - a)) / (6 * d))), v: v + u * (a + (u * (b - a)) / (2 * d)), a: a + (u * (b - a)) / d };
+  };
 }
 
 const scale = (m: Motion, k: number): Motion => ({ s: m.s * k, v: m.v * k, a: m.a * k });

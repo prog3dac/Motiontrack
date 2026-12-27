@@ -5,7 +5,7 @@
 import { activeMotions, cylinderOf, linkOf, type MCam, type MechDoc, type MotionStep, motionOf, type MPoint, pointOf } from "../model/doc";
 import { camDir, camPath } from "./cam";
 import { derivedCurve } from "./camlaw";
-import { isSteady, lawTime, mainMotor, programTime } from "./drive";
+import { isSteady, lawTime, mainMotor, moveTime, programTime } from "./drive";
 import { basePair, buildSystem, localOf, type Override, solveMotion, solvePosition, type System, tangent } from "./system";
 
 export interface Sample {
@@ -119,7 +119,7 @@ export function computeCycle(doc: MechDoc, degStep = 1): Cycle | null {
   const laws: MotionStep[][] = [...motors.flatMap((m) => (m.law ? [m.law] : [])), ...cylinders.flatMap((c) => (c.axis ? [c.axis.law] : [])), ...own(doc.slides).map((s) => s.axis.law), ...activeMotions(doc).map((m) => m.law)];
   /** durata di ogni ciclo a programma e del suo movimento più rapido */
   const programs = [...timed.map((p) => ({ time: programTime(p), move: Math.min(p.out, p.back) })),
-    ...laws.map((l) => ({ time: lawTime(l), move: Math.min(...l.filter((s, i) => s.to !== (i ? l[i - 1]!.to : 0)).map((s) => s.time)) }))];
+    ...laws.map((l) => ({ time: lawTime(l), move: moveTime(l) }))];
   const periods = [...rpms.map((r) => 60 / r), ...programs.map((p) => p.time)];
   if (periods.some((p) => !(p > 0))) return null;
   const T = commonPeriod(periods);

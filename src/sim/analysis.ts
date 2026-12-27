@@ -1,5 +1,5 @@
 /** Gradi di libertà e controllo del meccanismo. */
-import { activeMotions, corePoints, type MechDoc, dist, driverIds, driverName, guideOf, linkOf, type MotionStep, motionOf, pointOf, slotOf, targetName, usedPoints } from "../model/doc";
+import { activeMotions, corePoints, type MechDoc, dist, driverIds, driverName, guideOf, isDriving, linkOf, type MotionStep, motionOf, pointOf, slotOf, targetId, targetName, usedPoints } from "../model/doc";
 import { slotPath } from "../model/slots";
 import { camMotion, camReport, camTypes, followerOf, isPlate, pressLimit, ribRange } from "./cam";
 import { camLaw } from "./camlaw";
@@ -46,14 +46,19 @@ export function analyse(doc: MechDoc): Analysis {
   /** una legge a posizioni deve tornare dove è partita, o fare giri interi */
   const closes = (law: MotionStep[], what: string, ids: string[], turns: boolean) => {
     const end = law[law.length - 1]!.to;
-    if (law.every((s) => !s.to)) err(`${what} non ha nessuna posizione diversa da zero.`, ids);
+    // con più azionamenti uno può restare fermo
+    if (law.every((s) => !s.to)) { if (driverIds(doc).length < 2) err(`${what} non ha nessuna posizione diversa da zero.`, ids); }
     else if (Math.abs(turns ? end - 360 * Math.round(end / 360) : end) > 1e-6) err(`${what} non torna alla partenza: l'ultima posizione deve essere 0${turns ? " o un numero intero di giri (360°)" : ""}.`, ids);
   };
   for (const w of doc.motions) {
-    const ids = [w.on.type === "slide" ? w.on.point : w.on.link], name = targetName(doc, w.on);
+    const ids = [targetId(w.on)], name = targetName(doc, w.on);
     // senza azionamento il movimento è sospeso: il meccanismo segue le leggi proprie
-    if (w.driver) closes(w.law, `Il movimento voluto di ${name}`, ids, w.on.type === "turn");
-    else warn(`Il movimento voluto di ${name} è sospeso: scegli nel suo pannello quale azionamento ricavare.`, ids);
+    if (!isDriving(w)) warn(w.on.type === "path" ? `La traiettoria voluta di ${name} è sospesa: scegli nel suo pannello due azionamenti da ricavare.` :`Il movimento voluto di ${name} è sospeso: scegli nel suo pannello quale azionamento ricavare.`, ids);
+    else if (w.on.type === "path") {
+      const end = w.law[w.law.length - 1]!;
+      if (w.law.every((s) => !s.to && !s.y)) err(`La traiettoria voluta di ${name} non ha nessuna posizione diversa dalla partenza.`, ids);
+      else if (Math.hypot(end.to, end.y ?? 0) > 1e-6) err(`La traiettoria voluta di ${name} non torna alla partenza: l'ultima posizione deve essere 0, 0.`, ids);
+    } else closes(w.law, `Il movimento voluto di ${name}`, ids, w.on.type === "turn");
   }
   for (const s of doc.slides) if (!motionOf(doc, s.id)) closes(s.axis.law, `L'attuatore ${s.name}`, [s.point], false);
   for (const m of doc.motors) {
@@ -119,7 +124,7 @@ export function analyse(doc: MechDoc): Analysis {
     } else if (dof === 0) err("Il meccanismo è bloccato: ha 0 gradi di libertà. Togli un'asta, una cerniera a telaio o una guida.");
     else if (!drivers) err("Manca il motore: mettilo su una cerniera a telaio, oppure usa un cilindro o un attuatore lineare.");
     else if (rAll - r < s.motorRows) err(activeMotions(doc).length ? "Il movimento voluto non si può imporre: è già determinato dal resto del meccanismo, oppure la posizione disegnata è un punto morto." : "C'è un azionamento di troppo, oppure la posizione disegnata è un punto morto.",
-      [...doc.motions.map((w) => (w.on.type === "slide" ? w.on.point : w.on.link)), ...doc.motors.map((m) => m.pivot), ...doc.cylinders.map((c) => c.id), ...doc.slides.map((s) => s.point)]);
+      [...doc.motions.map((w) => targetId(w.on)), ...doc.motors.map((m) => m.pivot), ...doc.cylinders.map((c) => c.id), ...doc.slides.map((s) => s.point)]);
     else if (rAll < s.n) err(`I gradi di libertà sono ${dof} ma gli azionamenti sono ${drivers}: ${dof - drivers === 1 ? "manca un vincolo o un motore" : `mancano ${dof - drivers} vincoli o motori`}.`);
   }
   return { dof, drivers, issues, ok: !issues.some((i) => i.level === "error") };

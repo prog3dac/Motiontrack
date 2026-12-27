@@ -115,7 +115,7 @@ export interface Program {
 }
 
 /** tratto di un movimento a posizioni: in `time` secondi si arriva a `to`, misurato dalla posizione disegnata. Se ci si era già è una sosta */
-export interface MotionStep { time: number; to: number; profile: Profile }
+export interface MotionStep { time: number; to: number; profile: Profile; /** solo nelle traiettorie: `to` è lo spostamento in X e questo quello in Y, mm */ y?: number }
 
 /** asse elettrico: va in qualsiasi posizione. I limiti sono facoltativi e servono solo per gli avvisi */
 export interface MAxis {
@@ -136,13 +136,17 @@ export const AXIS_LIMITS = ["stroke", "speed", "accel", "force"] as const;
 export interface MSlide { id: string; name: string; point: string; axis: MAxis }
 
 /**
- * Movimento voluto di un corsoio (mm lungo la guida) o di un corpo incernierato a telaio (gradi).
+ * Movimento voluto di un corsoio (mm lungo la guida), di un corpo incernierato a telaio (gradi) o di un punto libero nel piano.
  * L'azionamento `driver` non segue più la sua legge: si ricava da qui. Vuoto se è ancora da scegliere.
+ * Una traiettoria ne ricava due insieme, `driver` e `second`: finché non ci sono entrambi il movimento è sospeso.
  */
 export interface MMotion {
   id: string;
   driver: string;
-  on: { type: "slide"; point: string } | { type: "turn"; link: string; pivot: string };
+  second?: string;
+  on: { type: "slide"; point: string } | { type: "turn"; link: string; pivot: string } | { type: "path"; point: string };
+  /** traiettoria: curva continua per le posizioni, senza fermarsi; altrimenti tratti dritti, ognuno con la sua legge */
+  smooth?: boolean;
   law: MotionStep[];
 }
 
@@ -403,18 +407,35 @@ export function driverName(d: MechDoc, id: string): string {
 }
 /** elemento di un movimento voluto, da mettere in una frase */
 export function targetName(d: MechDoc, on: MMotion["on"]): string {
-  return on.type === "slide" ? pointOf(d, on.point)!.name : corePoints(d, linkOf(d, on.link)!).map((p) => pointOf(d, p)!.name).join("–");
+  return on.type !== "turn" ? pointOf(d, on.point)!.name : corePoints(d, linkOf(d, on.link)!).map((p) => pointOf(d, p)!.name).join("–");
 }
 /** azionamenti e camme che si possono ricavare da un movimento voluto; prima le camme, che stanno più vicine all'uscita */
 export const sourceIds = (d: MechDoc) => [...d.cams.filter((c) => !c.linear).map((c) => c.id), ...driverIds(d)];
 /** movimenti che comandano: una camma ricavata ha già il movimento nel suo profilo */
-export const activeMotions = (d: MechDoc) => d.motions.filter((m) => m.driver && !d.cams.some((c) => c.id === m.driver));
+export const activeMotions = (d: MechDoc) => d.motions.filter((m) => isDriving(m) && !d.cams.some((c) => motionDrivers(m).includes(c.id)));
+/** azionamenti di un movimento: due per una traiettoria. Una voce vuota è ancora da scegliere */
+export const motionDrivers = (m: MMotion) => (m.on.type === "path" ? [m.driver, m.second ?? ""] : [m.driver]);
+export const isDriving = (m: MMotion) => motionDrivers(m).every(Boolean);
+/** elemento a cui è imposto un movimento */
+export const targetId = (on: MMotion["on"]) => (on.type === "turn" ? on.link : on.point);
+/** toglie un azionamento dal movimento che lo comanda */
+export function releaseDriver(d: MechDoc, id: string): void {
+  for (const m of d.motions) { if (m.driver === id) m.driver = ""; if (m.second === id) delete m.second; }
+}
 /** movimento voluto da cui si ricava l'azionamento */
-export const motionOf = (d: MechDoc, driver: string) => d.motions.find((m) => m.driver === driver);
-export const sameTarget = (a: MMotion["on"], b: MMotion["on"]) => (a.type === "slide" ? b.type === "slide" && a.point === b.point : b.type === "turn" && a.link === b.link);
+export const motionOf = (d: MechDoc, driver: string) => d.motions.find((m) => isDriving(m) && motionDrivers(m).includes(driver));
+export const sameTarget = (a: MMotion["on"], b: MMotion["on"]) => a.type === b.type && targetId(a) === targetId(b);
 /** il primo azionamento ancora libero diventa quello da ricavare */
 export function addMotion(d: MechDoc, on: MMotion["on"]): MMotion {
-  const m: MMotion = { id: newId(d, "w"), driver: sourceIds(d).find((x) => !motionOf(d, x)) ?? "", on, law: defaultSteps(20) };
+  const free = sourceIds(d).filter((x) => !d.motions.some((m) => motionDrivers(m).includes(x)));
+  if (on.type === "path") {
+    // due camme o due azionamenti: insieme non si ricavano
+    const cams = free.filter((x) => d.cams.some((c) => c.id === x)), pair = cams.length > 1 ? cams : free.filter((x) => !cams.includes(x)), [a, b] = pair.length > 1 ? pair : [];
+    const w: MMotion = { id: newId(d, "w"), driver: a ?? "", ...(b ? { second: b } : {}), on, law: [[20, 0], [20, 20], [0, 20], [0, 0]].map(([x, y]) => ({ time: 0.5, to: x!, y: y!, profile: "cycloidal" })) };
+    d.motions.push(w);
+    return w;
+  }
+  const m: MMotion = { id: newId(d, "w"), driver: free[0] ?? "", on, law: defaultSteps(20) };
   d.motions.push(m);
   return m;
 }
@@ -501,7 +522,7 @@ export function mergePoints(d: MechDoc, from: string, into: string): string | nu
   for (const m of d.motors) m.pivot = r(m.pivot);
   for (const c of d.cylinders) { c.a = r(c.a); c.b = r(c.b); }
   for (const s of d.slides) s.point = r(s.point);
-  for (const { on } of d.motions) if (on.type === "slide") on.point = r(on.point); else on.pivot = r(on.pivot);
+  for (const { on } of d.motions) if (on.type !== "turn") on.point = r(on.point); else on.pivot = r(on.pivot);
   for (const c of d.cams) { c.pivot = r(c.pivot); c.point = r(c.point); }
   const la = loadOf(d, from), lb = loadOf(d, into);
   if (la) setLoad(d, into, { fx: la.fx + (lb?.fx ?? 0), fy: la.fy + (lb?.fy ?? 0), resist: la.resist + (lb?.resist ?? 0), mass: la.mass + (lb?.mass ?? 0) });
@@ -539,8 +560,11 @@ export function prune(d: MechDoc): void {
   d.slides = d.slides.filter((s) => rail(s.point) && !busy.has(s.point) && !!busy.add(s.point));
   // un movimento senza più il suo azionamento resta: ne aspetta un altro
   const drivers = new Set(sourceIds(d));
-  d.motions = d.motions.filter((m, i) => (m.on.type === "slide" ? rail(m.on.point) : pointOf(d, m.on.pivot)?.kind === "ground" && !!linkOf(d, m.on.link)?.points.includes(m.on.pivot)) && !d.motions.slice(0, i).some((o) => sameTarget(o.on, m.on)));
-  for (const m of d.motions) if (!drivers.delete(m.driver)) m.driver = "";
+  d.motions = d.motions.filter((m, i) => (m.on.type === "slide" ? rail(m.on.point) : m.on.type === "path" ? pointOf(d, m.on.point)?.kind === "free" && !guideOf(d, m.on.point) : pointOf(d, m.on.pivot)?.kind === "ground" && !!linkOf(d, m.on.link)?.points.includes(m.on.pivot)) && !d.motions.slice(0, i).some((o) => sameTarget(o.on, m.on)));
+  for (const m of d.motions) {
+    if (!drivers.delete(m.driver)) m.driver = "";
+    if (m.second !== undefined && !(m.on.type === "path" && drivers.delete(m.second))) delete m.second;
+  }
 }
 
 /** toglie dallo schizzo quello che si riferisce a elementi spariti; `outer` sono i punti e le asole del corpo */
@@ -620,7 +644,7 @@ export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number): stri
   for (const c of src.cylinders) { const n = addCylinder(d, m(c.a), m(c.b)); dm.set(c.id, n.id); Object.assign(n, structuredClone({ stroke: c.stroke, from: c.from, program: c.program, ...(c.axis ? { axis: c.axis } : {}), ...(c.layers ? { layers: c.layers } : {}) })); }
   for (const s of src.slides) { const n = addSlide(d, m(s.point)); n.axis = structuredClone(s.axis); dm.set(s.id, n.id); }
   for (const c of src.cams) dm.set(c.id, Object.assign(addCam(d, lm.get(c.link)!, m(c.pivot), m(c.point), c.roller, structuredClone(c.law)), { type: c.type, phase: c.phase, ...(c.cw ? { cw: true } : {}), ...(c.linear ? { linear: true } : {}), ...(c.base2 !== undefined ? { base2: c.base2 } : {}), ...(c.rib !== undefined ? { rib: c.rib } : {}), ...(c.mm ? { mm: true } : {}) }).id);
-  for (const o of src.motions) d.motions.push({ id: newId(d, "w"), driver: dm.get(o.driver) ?? "", on: o.on.type === "slide" ? { type: "slide", point: m(o.on.point) } : { type: "turn", link: lm.get(o.on.link)!, pivot: m(o.on.pivot) }, law: structuredClone(o.law) });
+  for (const o of src.motions) d.motions.push({ id: newId(d, "w"), driver: dm.get(o.driver) ?? "", ...(o.second && dm.has(o.second) ? { second: dm.get(o.second)! } : {}), ...(o.smooth ? { smooth: true } : {}), on: o.on.type !== "turn" ? { type: o.on.type, point: m(o.on.point) } : { type: "turn", link: lm.get(o.on.link)!, pivot: m(o.on.pivot) }, law: structuredClone(o.law) });
   for (const l of src.loads) setLoad(d, m(l.point), { ...l, point: m(l.point) });
   return [...map.values()];
 }
@@ -657,8 +681,8 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
     return { delay: t(q.delay, 0), out: t(q.out, z.out), hold: t(q.hold, 0), back: t(q.back, z.back), rest: t(q.rest, 0),
       profile: PROFILE_IDS.find((x) => x === q.profile) ?? z.profile };
   };
-  const steps = (v: unknown, to: number): MotionStep[] => {
-    const l = arr<MotionStep>(v).filter((s) => num(s.time) && s.time > 0 && num(s.to)).slice(0, 36).map((s) => ({ time: s.time, to: s.to, profile: PROFILE_IDS.find((x) => x === s.profile) ?? "cycloidal" }));
+  const steps = (v: unknown, to: number, plane = false): MotionStep[] => {
+    const l = arr<MotionStep>(v).filter((s) => num(s.time) && s.time > 0 && num(s.to)).slice(0, 36).map((s) => ({ time: s.time, to: s.to, ...(plane ? { y: num(s.y) ? s.y : 0 } : {}), profile: PROFILE_IDS.find((x) => x === s.profile) ?? "cycloidal" }));
     return l.length ? l : defaultSteps(to);
   };
   const axis = (v: unknown): MAxis => {
@@ -676,8 +700,8 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
   d.cylinders = arr<MCylinder>(r.cylinders).filter((c) => num(c.stroke) && fresh(c.id))
     .map((c) => ({ id: c.id, name: String(c.name ?? c.id), a: c.a, b: c.b, stroke: c.stroke, from: c.from === "out" ? "out" : "in", program: program(c.program), ...(c.axis ? { axis: axis(c.axis) } : {}), ...tags(c.layers) }));
   d.slides = arr<MSlide>(r.slides).filter((s) => fresh(s.id)).map((s) => ({ id: s.id, name: String(s.name ?? s.id), point: s.point, axis: axis(s.axis) }));
-  d.motions = arr<MMotion>(r.motions).filter((m) => (m.on?.type === "slide" || m.on?.type === "turn") && fresh(m.id)).map((m) => ({ id: m.id, driver: String(m.driver ?? ""),
-    on: m.on.type === "slide" ? { type: "slide", point: m.on.point } : { type: "turn", link: m.on.link, pivot: m.on.pivot }, law: steps(m.law, 20) }));
+  d.motions = arr<MMotion>(r.motions).filter((m) => (m.on?.type === "slide" || m.on?.type === "turn" || m.on?.type === "path") && fresh(m.id)).map((m) => ({ id: m.id, driver: String(m.driver ?? ""), ...(typeof m.second === "string" && m.second ? { second: m.second } : {}), ...(m.on.type === "path" && m.smooth === true ? { smooth: true } : {}),
+    on: m.on.type !== "turn" ? { type: m.on.type, point: m.on.point } : { type: "turn", link: m.on.link, pivot: m.on.pivot }, law: steps(m.law, 20, m.on.type === "path") }));
   d.cams = arr<MCam>(r.cams).filter((c) => typeof c.link === "string" && fresh(c.id)).map((c) => {
     const steps = arr<MCamStep>(c.law).filter((s) => num(s.deg) && s.deg > 0 && num(s.to) && s.to >= 0).slice(0, 36), sum = steps.reduce((a, s) => a + s.deg, 0);
     const law = steps.map((s): MCamStep => ({ deg: c.linear === true || Math.abs(sum - 360) < 1e-6 ? s.deg : (s.deg * 360) / sum, to: s.to, profile: PROFILE_IDS.find((x) => x === s.profile) ?? "cycloidal" }));

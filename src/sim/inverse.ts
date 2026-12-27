@@ -2,12 +2,12 @@
  * Dal movimento voluto ai comandi. Il ciclo si calcola con il movimento al posto dell'azionamento (system.ts): qui si legge
  * che cosa deve fare l'azionamento, si controlla che da solo basti a muovere il meccanismo e si ricava una sua legge semplice.
  */
-import { activeMotions, driverIds, driverName, type MechDoc, type MMotion, type MotionStep, motionOf, pointOf, type Program, targetName } from "../model/doc";
+import { activeMotions, driverIds, driverName, type MechDoc, type MMotion, type MotionStep, motionDrivers, motionOf, pointOf, type Program, targetId, targetName } from "../model/doc";
 import type { Issue } from "./analysis";
 import { type CamMotion, camMotion, camReport, pressLimit } from "./cam";
 import { camSteps } from "./camlaw";
 import { computeCycle, type Cycle, linkValue, sampleAt, type Sample, unwrap, withBase } from "./cycle";
-import { lawTime, runLaw } from "./drive";
+import { lawTime, targetLaw } from "./drive";
 import type { Forces } from "./forces";
 import { buildSystem, type DriverType, Factor, jacobian, solvePosition, type System } from "./system";
 
@@ -36,11 +36,12 @@ function railOf(doc: MechDoc, point: string): [number, number] {
   const on = doc.guides.find((g) => g.point === point)!.on, th = on.type === "ground" ? on.angle / DEG : 0;
   return [Math.cos(th), Math.sin(th)];
 }
-/** posizione dell'elemento di un movimento voluto lungo il ciclo: mm o gradi dalla partenza */
-function targetSeries(doc: MechDoc, c: Cycle, on: MMotion["on"]): number[] {
-  if (on.type === "slide") { const p = pointOf(doc, on.point)!, k = c.index.get(on.point)! * 2, [ux, uy] = railOf(doc, on.point); return c.samples.map((s) => (s.q[k]! - p.x) * ux + (s.q[k + 1]! - p.y) * uy); }
+/** posizione dell'elemento di un movimento voluto lungo il ciclo: mm o gradi dalla partenza, o X e Y per una traiettoria */
+function targetSeries(doc: MechDoc, c: Cycle, on: MMotion["on"]): number[][] {
+  if (on.type === "path") { const p = pointOf(doc, on.point)!, k = c.index.get(on.point)! * 2; return c.samples.map((s) => [s.q[k]! - p.x, s.q[k + 1]! - p.y]); }
+  if (on.type === "slide") { const p = pointOf(doc, on.point)!, k = c.index.get(on.point)! * 2, [ux, uy] = railOf(doc, on.point); return c.samples.map((s) => [(s.q[k]! - p.x) * ux + (s.q[k + 1]! - p.y) * uy]); }
   const a = unwrap(c.samples.map((s) => linkValue(doc, c, s, on.link, "angle")));
-  return a.map((x) => x - a[0]!);
+  return a.map((x) => [x - a[0]!]);
 }
 
 /**
@@ -77,13 +78,13 @@ const num = (x: number, dec = 1) => x.toFixed(dec).replace(".", ",");
 /** avvisi che si possono dare solo a ciclo calcolato: movimenti irraggiungibili, punti morti del comando, limiti degli assi */
 export function checkDrives(doc: MechDoc, c: Cycle, forces: Forces | null = null): Issue[] {
   const out: Issue[] = [], warn = (text: string, ids: string[]) => out.push({ level: "warning", text, ids });
-  const used = activeMotions(doc), idOf = (w: MMotion) => (w.on.type === "slide" ? w.on.point : w.on.link);
+  const used = activeMotions(doc), idOf = (w: MMotion) => targetId(w.on);
   if (used.length) {
     if (c.stop !== null) for (const w of used) {
-      const at = runLaw(w.law, c.stop).s, u = w.on.type === "slide" ? " mm" : "°";
-      warn(`Il movimento voluto di ${targetName(doc, w.on)} non è raggiungibile: dopo ${num(c.stop, 2)} s si ferma a ${num(at)}${u}. Riduci la corsa o cambia le misure${doc.cams.length ? "; attraverso una camma in sosta il movimento non si può ricavare" : ""}.`, [idOf(w)]);
+      const at = targetLaw(w).map((f) => num(f(c.stop!).s)), u = unitOf(w);
+      warn(`Il movimento voluto di ${targetName(doc, w.on)} non è raggiungibile: dopo ${num(c.stop, 2)} s si ferma a ${at.length > 1 ? `X ${at[0]}, Y ${at[1]}` : at[0]}${u}. Riduci la corsa o cambia le misure${doc.cams.length ? "; attraverso una camma in sosta il movimento non si può ricavare" : ""}.`, [idOf(w)]);
     } else {
-      const k = leverage(buildSystem(doc), c), top = Math.max(...k.map(Math.abs)), names = used.map((w) => driverName(doc, w.driver)).join(" e ");
+      const k = leverage(buildSystem(doc), c), top = Math.max(...k.map(Math.abs)), names = used.flatMap((w) => motionDrivers(w).map((x) => driverName(doc, x))).join(" e ");
       const mid = k.map(Math.abs).sort((a, b) => a - b)[k.length >> 1]!, flips = (j: number) => j > 0 && k[j]! * k[j - 1]! < 0, low = (j: number) => Math.min(Math.abs(k[j]!), Math.abs(k[j - 1] ?? Infinity)) < mid;
       const weak = k.findIndex((x, j) => Math.abs(x) <= 1e-6 * mid || (flips(j) && low(j))), steep = k.findIndex((x, j) => (Math.abs(x) === top && top > 100 * mid) || (flips(j) && !low(j)));
       if (weak >= 0) warn(`${names}: ${num(c.samples[weak]!.t, 2)} s dopo la partenza c'è un punto morto. Lì la spinta non muove il meccanismo e il comando da solo non decide da che parte prosegue. Riduci la corsa o ricava un altro azionamento.`, used.map(idOf));
@@ -93,9 +94,10 @@ export function checkDrives(doc: MechDoc, c: Cycle, forces: Forces | null = null
   // il profilo ricavato si rimette in moto: l'uscita deve fare quello che si è chiesto
   for (const k of doc.cams) {
     const w = motionOf(doc, k.id);
-    if (!w || !camMotion(doc, k)) continue;
-    const g = gapOf(doc, c, w, camSteps(doc, k, w.law)), u = w.on.type === "slide" ? " mm" : "°", span = Math.max(...w.law.map((s) => Math.abs(s.to)));
-    if (c.stop !== null || c.limits || g.value > 1e-3 * span) warn(`Camma ${k.name}: con il profilo ricavato ${targetName(doc, w.on)} ${c.stop !== null || c.limits ? "si blocca" : `si scosta fino a ${num(g.value, 2)}${u}`}. Il movimento passa da un punto morto, dove il cedente non decide da che parte prosegue: riduci la corsa.`, [k.id, idOf(w)]);
+    // le due camme di una traiettoria si controllano insieme
+    if (!w || w.second === k.id || !camMotion(doc, k)) continue;
+    const g = gapOf(doc, c, w, camSteps(doc, k, w.law)), u = unitOf(w), span = Math.max(...w.law.map((s) => Math.hypot(s.to, s.y ?? 0)));
+    if (c.stop !== null || c.limits || g.value > 1e-3 * span) warn(`${motionDrivers(w).map((x) => driverName(doc, x)).join(" e ")}: con il profilo ricavato ${targetName(doc, w.on)} ${c.stop !== null || c.limits ? "si blocca" : `si scosta fino a ${num(g.value, 2)}${u}`}. Il movimento passa da un punto morto, dove il cedente non decide da che parte prosegue: riduci la corsa.`, [...motionDrivers(w), idOf(w)]);
   }
   for (const id of driverIds(doc)) {
     const y = doc.cylinders.find((x) => x.id === id), s = doc.slides.find((x) => x.id === id), axis = y?.axis ?? s?.axis;
@@ -129,52 +131,67 @@ export interface Fixed {
  * Restituisce il motivo se non si può.
  */
 export function fixDrive(doc: MechDoc, c: Cycle, motion: string): Fixed | string {
-  const w = doc.motions.find((x) => x.id === motion)!, name = driverName(doc, w.driver), cam = doc.cams.find((x) => x.id === w.driver);
-  if (cam) return fixCam(doc, w, cam.id);
+  const w = doc.motions.find((x) => x.id === motion)!, ids = motionDrivers(w);
+  if (w.smooth) return "Una curva continua non si riduce a poche posizioni: il comando completo è nel CSV.";
+  if (doc.cams.some((x) => ids.includes(x.id))) return fixCams(doc, w);
   if (c.stop !== null) return "Il movimento voluto non è raggiungibile.";
-  const s = buildSystem(doc), T = lawTime(w.law), series = driveSeries(doc, c, w.driver);
-  let t = 0;
-  const ends = w.law.map((x) => {
-    t += x.time;
-    const k = sampleAt(c, Math.min(t, c.period * (1 - 1e-12))), q = solvePosition(s, k.q, t) ?? k.q, f = k.t / c.period;
-    // il giro intero si legge dalla serie, la posizione precisa dalle coordinate
-    const near = series.pos[Math.round(f * (series.pos.length - 1))]!, one = driveSeries(doc, { ...c, samples: [c.samples[0]!, { ...k, q }] }, w.driver).pos[1]!;
-    const exact = series.type === "motor" ? one + 360 * Math.round((near - one) / 360) : one;
-    return Math.round(exact * 1e4) / 1e4 || 0;
-  });
+  const s = buildSystem(doc), T = lawTime(w.law), out = structuredClone(doc);
   if (Math.abs(c.period / T - Math.round(c.period / T)) > 1e-6) return "I tempi non sono compatibili con quelli degli altri azionamenti.";
-  const law: MotionStep[] = w.law.map((x, i) => ({ ...x, to: ends[i]! })), out = structuredClone(doc);
   out.motions = out.motions.filter((x) => x.id !== motion);
-  const m = out.motors.find((x) => x.id === w.driver), y = out.cylinders.find((x) => x.id === w.driver), z = out.slides.find((x) => x.id === w.driver);
-  if (m) m.law = law; else if (z) z.axis.law = law; else if (y?.axis) y.axis.law = law;
-  else {
-    const p = asProgram(law);
-    if (!p) return `${name} è pneumatico e ha solo due posizioni: questo movimento ne chiede di più. Usa un attuatore lineare.`;
-    Object.assign(y!, p);
+  for (const id of ids) {
+    const why = settle(id);
+    if (why) return why;
   }
   const g = computeCycle(out);
   if (!g || g.stop !== null) return { doc: out, gap: null };
   return { doc: out, gap: gapOf(out, g, w, w.law) };
+
+  function settle(id: string): string | null {
+    const series = driveSeries(doc, c, id);
+    let t = 0;
+    const ends = w.law.map((x) => {
+      t += x.time;
+      const k = sampleAt(c, Math.min(t, c.period * (1 - 1e-12))), q = solvePosition(s, k.q, t) ?? k.q, f = k.t / c.period;
+      // il giro intero si legge dalla serie, la posizione precisa dalle coordinate
+      const near = series.pos[Math.round(f * (series.pos.length - 1))]!, one = driveSeries(doc, { ...c, samples: [c.samples[0]!, { ...k, q }] }, id).pos[1]!;
+      const exact = series.type === "motor" ? one + 360 * Math.round((near - one) / 360) : one;
+      return Math.round(exact * 1e4) / 1e4 || 0;
+    });
+    const law = w.law.map((x, i): MotionStep => ({ time: x.time, to: ends[i]!, profile: x.profile }));
+    const m = out.motors.find((x) => x.id === id), y = out.cylinders.find((x) => x.id === id), z = out.slides.find((x) => x.id === id);
+    if (m) m.law = law; else if (z) z.axis.law = law; else if (y?.axis) y.axis.law = law;
+    else {
+      const p = asProgram(law);
+      if (!p) return `${driverName(doc, id)} è pneumatico e ha solo due posizioni: questo movimento ne chiede di più. Usa un attuatore lineare.`;
+      Object.assign(y!, p);
+    }
+    return null;
+  }
 }
+const unitOf = (w: MMotion) => (w.on.type === "turn" ? "°" : " mm");
 /** scarto massimo tra il moto di un meccanismo e un movimento voluto */
 function gapOf(doc: MechDoc, c: Cycle, w: MMotion, law: MotionStep[]): { value: number; t: number } {
+  const want = targetLaw(w, law);
   let gap = { value: 0, t: 0 };
-  targetSeries(doc, c, w.on).forEach((x, i) => { const at = c.samples[i]!.t, e = Math.abs(x - runLaw(law, at).s); if (e > gap.value) gap = { value: e, t: at }; });
+  targetSeries(doc, c, w.on).forEach((x, i) => { const at = c.samples[i]!.t, e = Math.hypot(...x.map((v, k) => v - want[k]!(at).s)); if (e > gap.value) gap = { value: e, t: at }; });
   return gap;
 }
 /** la camma ricavata diventa una legge a tratti, con le stesse alzate a fine tratto */
-function fixCam(doc: MechDoc, w: MMotion, id: string): Fixed | string {
-  const c = doc.cams.find((x) => x.id === id)!, m = camMotion(doc, c);
-  if (!m) return "La camma non si può ricavare: il motivo è negli avvisi in alto.";
-  const out = structuredClone(doc), k = out.cams.find((x) => x.id === id)!, steps = m.law.steps;
-  let at = 0;
-  const ends = steps.map((s) => { at += s; return m.law.at(at - 1e-6)[0]; }), low = Math.min(...ends), last = ends[ends.length - 1]!;
-  k.phase = 0;
-  const unit = c.mm ? m.unit : 1;
-  k.law = steps.map((deg, i) => ({ deg, to: Math.max(0, Math.round((Math.abs(ends[i]! - last) < 1e-5 ? last - low : ends[i]! - low) * unit * 1e4) / 1e4), profile: w.law[i]!.profile }));
+function fixCams(doc: MechDoc, w: MMotion): Fixed | string {
+  const out = structuredClone(doc), cams = motionDrivers(w).map((id) => doc.cams.find((x) => x.id === id));
+  for (const c of cams) {
+    const m = c && camMotion(doc, c);
+    if (!m) return "La camma non si può ricavare: il motivo è negli avvisi in alto.";
+    const k = out.cams.find((x) => x.id === c.id)!, steps = m.law.steps;
+    let at = 0;
+    const ends = steps.map((s) => { at += s; return m.law.at(at - 1e-6)[0]; }), low = Math.min(...ends), last = ends[ends.length - 1]!;
+    k.phase = 0;
+    const unit = c.mm ? m.unit : 1;
+    k.law = steps.map((deg, i) => ({ deg, to: Math.max(0, Math.round((Math.abs(ends[i]! - last) < 1e-5 ? last - low : ends[i]! - low) * unit * 1e4) / 1e4), profile: w.law[i]!.profile }));
+  }
   out.motions = out.motions.filter((x) => x.id !== w.id);
   const g = computeCycle(out);
-  return { doc: out, gap: !g || g.stop !== null || g.limits ? null : gapOf(out, g, w, camSteps(doc, c, w.law)) };
+  return { doc: out, gap: !g || g.stop !== null || g.limits ? null : gapOf(out, g, w, camSteps(doc, cams[0]!, w.law)) };
 }
 
 /**

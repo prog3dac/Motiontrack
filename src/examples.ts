@@ -221,6 +221,27 @@ function wantedCam(): MechDoc {
   addMotion(d, { type: "slide", point: slide }).law = [[0.25, 12], [0.15, 12], [0.2, 20], [0.1, 20], [0.3, 0]].map(([time, to]) => ({ time: time!, to: to!, profile: "poly5" }));
   return d;
 }
+/** cinque aste: la punta va dove si vuole nel piano, con due motori */
+function fiveBar(): MechDoc {
+  const m = new Mech("Punta su traiettoria con due motori");
+  const a = m.ground([0, 0]), e = m.ground([90, 0]), b = m.point([-60, 70]), d = m.point([145, 75]), P = m.point([15, 150], true);
+  m.motor(a, m.link(a, b)); m.link(b, P); m.link(P, d); m.motor(e, m.link(e, d));
+  addMotion(m.doc, { type: "path", point: P.id }).law = [[0.4, 0, 25], [0.6, 60, 25], [0.4, 60, 0], [0.3, 60, 0], [0.4, 60, 25], [0.6, 0, 25], [0.4, 0, 0], [0.3, 0, 0]]
+    .map(([time, to, y]) => ({ time: time!, to: to!, y: y!, profile: "poly5" }));
+  return m.doc;
+}
+/** prendi e posa meccanico: due camme sullo stesso albero, una leva muove la punta in X e l'altra in Y */
+function twoCams(): MechDoc {
+  const m = new Mech("Traiettoria con due camme");
+  const o = m.ground([0, 0]), body = addCamBody(m.doc, o.id, 25), d1 = m.ground([-100, 45]), q1 = m.point([0, 60]), e1 = m.point([-100, 165]);
+  const d2 = m.ground([100, -45]), q2 = m.point([0, -60]), e2 = m.point([200, -45]), P = m.point([200, 165], true);
+  m.link(d1, q1, e1); m.link(d2, q2, e2); m.link(e1, P); m.link(e2, P);
+  m.motor(o, body, 60);
+  for (const q of [q1, q2]) addCam(m.doc, body.id, o.id, q.id, 10, defaultLaw(8));
+  addMotion(m.doc, { type: "path", point: P.id }).law = [[0.12, 0, 15], [0.2, 25, 15], [0.12, 25, 0], [0.06, 25, 0], [0.12, 25, 15], [0.2, 0, 15], [0.12, 0, 0], [0.06, 0, 0]]
+    .map(([time, to, y]) => ({ time: time!, to: to!, y: y!, profile: "poly5" }));
+  return m.doc;
+}
 /** leva mossa nei due versi: la massa in fondo al braccio cambia il lato che lavora */
 function camOnRocker(name: string, cam: Partial<MCam>, roller: number): MechDoc {
   const m = new Mech(name);
@@ -271,4 +292,6 @@ export const EXAMPLES: Example[] = [
   { id: "voluto-leva", name: "Sollevatore a posizioni", note: "Si impone la leva, si ricava l'attuatore", build: wantedLift },
   { id: "voluto-corsoio", name: "Corsoio a posizioni", note: "Si impone il corsoio, si ricava il motore", build: wantedSlider },
   { id: "voluto-camma", name: "Camma dal movimento voluto", note: "Si impone la slitta, si ricava il profilo", build: wantedCam },
+  { id: "traiettoria", name: "Punta su traiettoria", note: "Due motori ricavati da un percorso nel piano", build: fiveBar },
+  { id: "traiettoria-camme", name: "Traiettoria con due camme", note: "Prendi e posa: i due profili si ricavano", build: twoCams },
 ];
