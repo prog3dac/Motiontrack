@@ -20,7 +20,7 @@ import { checkDrives, type DriveSeries, driveSeries, type Fixed, fixDrive, propo
 import { computeForces, type Forces, hasLoads } from "../sim/forces";
 import { crankAngle, csv, cylinderLength, extremes, movingLinks, movingPoints, peak, slotUse, swingOf, travelOf } from "../sim/results";
 import { type GuideRail, rails, ranges } from "../sim/rails";
-import { settle, shapeChange } from "../sim/settle";
+import { nudge, shapeChange, settle } from "../sim/settle";
 import { applyShape } from "../sim/apply";
 import { follow, freedom, holds, isDefined, isSet, missing, resize, type Shape, shapeOf } from "../sim/sketch";
 import { resample, type Solution, solutionCurve, synthesize } from "../sim/synthesis";
@@ -101,7 +101,7 @@ export function start() {
   let marquee: { a: Pt; b: Pt } | null = null;
   /** riscrive le spunte di «Mostra» */
   let syncView = () => {};
-  type Drag = { kind: "pan"; x: number; y: number } | { kind: "move"; ids: string[]; grab: string | null; start: Pt; before: string; orig: Map<string, Pt>; was: MechDoc; moved: boolean }
+  type Drag = { kind: "pan"; x: number; y: number } | { kind: "move"; ids: string[]; grab: string | null; start: Pt; before: string; orig: Map<string, Pt>; was: MechDoc; moved: boolean; /** elemento da scegliere da solo se era un semplice clic */ only?: string }
     | { kind: "marquee"; keep: Set<string> } | { kind: "curve"; pts: Pt[] } | { kind: "image"; from: Pt; x: number; y: number; before: string } | { kind: "scrub"; id: string } | null;
   let drag: Drag = null, hoverSnap = false;
   /** collegamento indicato nel pannello, da mettere in evidenza sul foglio */
@@ -243,6 +243,7 @@ export function start() {
     const s = from.pop();
     if (!s) return;
     to.push(JSON.stringify(doc));
+    run = null;
     // annullare una modifica non accende e non spegne i livelli
     const off = new Map(doc.layers?.map((y) => [y.id, y.hidden]));
     doc = JSON.parse(s) as MechDoc;
@@ -1713,7 +1714,7 @@ export function start() {
   let space = false, lastClick = { t: 0, x: 0, y: 0 };
   const touches = new Map<number, Pt>();
   let pinch: { d: number; c: Pt } | null = null;
-  const selPoints = () => new Set([...sel].flatMap((id) => {
+  const selPoints = (of: Iterable<string> = sel) => new Set([...of].flatMap((id) => {
     // con una camma si muove anche il suo cedente, altrimenti cambierebbe il raggio base
     const e = camOf(doc, id), f = e && followerOf(doc, e);
     if (e) return [...linkOf(doc, e.link)!.points, ...(e.linear ? doc.cylinders.filter((y) => [y.a, y.b].some((p) => linkOf(doc, e.link)!.points.includes(p))).flatMap((y) => [y.a, y.b]) : []), e.point, ...(f?.type === "rocker" ? f.link.points : linksAt(doc, e.point).flatMap((l) => l.points))];
@@ -1783,12 +1784,26 @@ export function start() {
       return;
     }
     if (e.shiftKey) { if (sel.has(id)) sel.delete(id); else sel.add(id); refresh(); return; }
-    if (!sel.has(id)) sel = new Set([id]);
+    // si può afferrare la selezione anche da una sua cerniera, asola o camma: si sposta comunque tutta
+    const all = selPoints(), part = !sel.has(id) && sel.size > 1 && [...selPoints([id])].every((i) => all.has(i));
+    if (!sel.has(id) && !part) sel = new Set([id]);
     const ids = [...selPoints()].filter((i) => !pointOf(doc, i)!.locked);
-    if (!ids.length) { refresh(); return; }
-    drag = { kind: "move", ids, grab: ids.includes(id) ? id : ids[0]!, start: w, before: JSON.stringify(doc), was: structuredClone(doc), orig: new Map(ids.map((i) => { const p = pointOf(doc, i)!; return [i, { x: p.x, y: p.y }]; })), moved: false };
+    if (!ids.length) { if (part) sel = new Set([id]); refresh(); return; }
+    drag = { kind: "move", ...(part ? { only: id } : {}), ids, grab: ids.includes(id) ? id : ids[0]!, start: w, before: JSON.stringify(doc), was: structuredClone(doc), orig: new Map(ids.map((i) => { const p = pointOf(doc, i)!; return [i, { x: p.x, y: p.y }]; })), moved: false };
     refresh();
   });
+  /** ultimo spostamento con le frecce: finché si continua, Annulla lo toglie in un colpo solo */
+  let run: { undo: string; sel: string; t: number } | null = null;
+  function nudgeSelection(dx: number, dy: number) {
+    const before = JSON.stringify(doc), picked = [...sel].join(), now = performance.now(), ids = [...selPoints()];
+    if (!nudge(doc, ids, dx, dy)) { toast("La selezione non si sposta in questa direzione: la tengono quote, vincoli o cerniere con il vincolo Fisso"); return; }
+    const same = !!run && run.sel === picked && now - run.t < 1000 && undo[undo.length - 1] === run.undo, was = undo.slice();
+    changed(before);
+    if (same) undo = was;
+    run = { undo: undo[undo.length - 1]!, sel: picked, t: now };
+    const p = ids.length === 1 ? pointOf(doc, ids[0]!) : null, over = p && shown(doc.points).find((q) => q.id !== p.id && dist(p, q) < 1e-9);
+    if (over) toast(`${p.name} è sopra ${over.name} ma non è unito: per unirli trascinalo`);
+  }
   function pinchState() { const [a, b] = [...touches.values()] as [Pt, Pt]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, c: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }; }
 
   canvas.addEventListener("pointermove", (e) => {
@@ -1859,6 +1874,7 @@ export function start() {
     }
     const d = drag;
     drag = null;
+    if (d?.kind === "move" && !d.moved && d.only) { sel = new Set([d.only]); refresh(); }
     if (d?.kind === "marquee") { marquee = null; refresh(); }
     if (d?.kind === "image") { changed(d.before); renderPalette(); }
     if (d?.kind === "curve") finishStroke(d.pts, e);
@@ -2056,6 +2072,9 @@ export function start() {
     part.slides = doc.slides.filter((s) => ids.has(s.point));
     part.motions = doc.motions.filter((m) => (m.on.type === "slide" ? ids.has(m.on.point) : has.has(m.on.link)));
     part.loads = doc.loads.filter((l) => ids.has(l.point));
+    // senza livelli propri le copie vanno in quello attivo, come ogni elemento nuovo
+    const bare = <T extends { layers?: string[] }>(list: T[]) => list.map((e) => { const c = { ...e }; delete c.layers; return c; });
+    part.points = bare(part.points); part.links = bare(part.links); part.cylinders = bare(part.cylinders);
     edit(() => { sel = new Set(mergeDoc(doc, part, gridStep() * 3, -gridStep() * 3)); });
   }
   const pickedLink = () => { const id = sel.size === 1 ? [...sel][0]! : ""; return linkOf(doc, id)?.id ?? slotOf(doc, id)?.link; };
@@ -2196,6 +2215,16 @@ export function start() {
       e.preventDefault(); playing = false;
       time = (time + (e.key === "ArrowRight" ? 1 : -1) * cycle.period / (cycle.samples.length - 1) + cycle.period) % cycle.period;
       refresh();
+      return;
+    }
+    const way = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] } as Record<string, [number, number]>)[e.key];
+    if (way) {
+      if (sim || !sel.size || pick || pending || drag || e.ctrlKey || e.metaKey || t.matches("input[type=range]")) return;
+      e.preventDefault();
+      // tenendo premuto, le ripetizioni rimaste indietro si saltano: al rilascio il disegno si ferma subito
+      if (e.repeat && performance.now() - e.timeStamp > 60) return;
+      const mm = e.altKey ? 0.1 : e.shiftKey ? 10 : 1;
+      nudgeSelection(way[0] * mm, way[1] * mm);
       return;
     }
     const c = commandForKey(commands, e);

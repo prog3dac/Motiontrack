@@ -87,6 +87,16 @@ d = await draft();
 assert.deepEqual(d.links.at(-1).layers, [d.layers[1].id]);
 await page.keyboard.press("Control+z");
 
+// anche le copie vanno nel livello attivo, e gli originali tengono i loro
+await page.click('[data-rail="layers"]');
+const eye = card(0).locator(".eye"); await eye.click(); // si vedono tutti e due i livelli, si disegna nel secondo
+await page.keyboard.press("Control+a"); await page.keyboard.press("Control+d");
+const copied = await draft();
+assert.equal(copied.links.length, 2 * total);
+assert.ok(copied.links.slice(total).every((l) => l.layers.join() === d.layers[1].id), "le copie nel livello attivo");
+assert.deepEqual(copied.links.slice(0, total).map((l) => l.layers), d.links.slice(0, total).map((l) => l.layers), "gli originali non cambiano");
+await page.keyboard.press("Control+z"); await eye.click();
+
 // l'ultimo livello visibile non si spegne; in Simula il menu resta
 await page.click('[data-rail="layers"]');
 await card(1).locator(".eye").click();

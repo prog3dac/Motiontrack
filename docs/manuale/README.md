@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione 0.12.0.
+Aggiornato alla versione 0.14.0.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -34,6 +34,10 @@ La sezione **Disegna** contiene gli elementi:
 - Un **corpo** con più di due punti si ottiene selezionando aste e punti e premendo Unisci (U). Se l'asta è semplice, basta aggiungerle un punto e poi spostarlo.
 - Spostare un punto cambia le lunghezze delle aste collegate, se non sono quotate.
 - I punti si agganciano alla griglia. Alt sospende l'aggancio.
+- Con più elementi selezionati, trascinandone uno si spostano tutti insieme, anche se lo si afferra da una sua cerniera. Un clic senza trascinare sceglie solo la cerniera.
+- **Frecce della tastiera**: spostano la selezione di 1 mm, con Maiusc di 10 mm, con Alt di 0,1 mm. Il passo non dipende dallo zoom né dalla griglia.
+  Valgono le regole del trascinamento: quote e vincoli restano rispettati e le cerniere con il vincolo Fisso stanno ferme. Un punto portato sopra un altro però non si unisce: per unirli va trascinato.
+  Più passi di seguito si annullano con un solo Ctrl+Z.
 - Canc elimina la selezione. Da un punto toglie un passo alla volta: prima la cerniera a telaio (con il motore) o la guida, poi separa le aste unite in quel punto, infine elimina il punto. Un'asta che rimane con un solo punto sparisce. Togliendo la cerniera al centro di una camma sparisce anche la camma.
   Se con un elemento va via anche un attuatore o un movimento voluto, un messaggio lo dice.
 - **Collegamenti**: il pannello dell'elemento scelto elenca a che cosa è legato, punto per punto: altre aste, telaio, guide, asole. Passa su una riga per vederlo sul foglio.
@@ -82,7 +86,7 @@ Cambiano solo la vista. **Il calcolo comprende sempre tutto il foglio**, anche i
 
 - Un elemento può stare in **più livelli insieme**: si vede se almeno uno è visibile. Sta sempre in almeno un livello.
 - Un punto segue gli elementi che unisce: resta visibile finché ne resta visibile uno. Asole e camme seguono l'elemento che le porta, i motori l'asta che muovono.
-- Gli elementi nuovi vanno nel livello evidenziato, che si cambia con **Disegna qui**. Deve essere visibile: se lo nascondi, passa a un altro.
+- Gli elementi nuovi, comprese le copie fatte con **Duplica**, vanno nel livello evidenziato, che si cambia con **Disegna qui**. Deve essere visibile: se lo nascondi, passa a un altro.
 - Quello che è nascosto non si seleziona, non si aggancia e non compare in misure, risultati, grafici, SVG e DXF. Il CSV contiene tutto.
 - Con **Livelli nascosti in trasparenza** il resto del foglio si vede appena, senza poterlo toccare.
 - Se sposti un punto in comune con un elemento nascosto, cambia anche quello: un avviso dice quale. Per proteggerlo, vincolalo nell'Editor.

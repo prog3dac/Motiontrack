@@ -129,6 +129,17 @@ export function settle(before: MechDoc, doc: MechDoc, moved: ReadonlySet<string>
 }
 interface Pt { x: number; y: number }
 
+/** sposta i punti di (dx, dy) come farebbe il trascinamento: le cerniere «Fisso» restano ferme e il resto si riassesta. Falso se non si muove niente: `doc` allora non cambia */
+export function nudge(doc: MechDoc, ids: Iterable<string>, dx: number, dy: number): boolean {
+  const before = structuredClone(doc), moved = new Set([...ids].filter((id) => !pointOf(doc, id)?.locked));
+  // tanti passi da un decimo non devono lasciare code di cifre nelle coordinate
+  const add = (v: number, d: number) => (d ? Math.round((v + d) * 1e9) / 1e9 : v);
+  for (const p of doc.points) if (moved.has(p.id)) { p.x = add(p.x, dx); p.y = add(p.y, dy); }
+  if (moved.size && settle(before, doc, moved) && doc.points.some((p, i) => Math.hypot(p.x - before.points[i]!.x, p.y - before.points[i]!.y) > 1e-6)) return true;
+  Object.assign(doc, before);
+  return false;
+}
+
 /** incognite dello schizzo di un corpo: i suoi punti nel riferimento del corpo, poi nodi e raggi di costruzione */
 function localVector(x: Float64Array, points: number[], part: { at: number; count: number }): Float64Array {
   const n = points.length * 2, out = new Float64Array(n + part.count), [a, b] = points as [number, number];
