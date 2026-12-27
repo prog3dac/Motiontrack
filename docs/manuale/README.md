@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.18.1**.
+Aggiornato alla versione **0.19.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -17,7 +17,8 @@ Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti 
 
 La barra a sinistra sceglie la sezione della palette. Un clic sulla sezione già aperta **nasconde la palette** e lascia più spazio al foglio;
 un clic su una sezione qualsiasi la riapre. Il disegno resta fermo sullo schermo, i tasti degli strumenti funzionano anche a palette nascosta
-e la scelta resta in questo browser. Con il tasto L, o quando serve scrivere la distanza per la scala dello sfondo, la palette si riapre da sola.
+e la scelta resta in questo browser. Quando serve scrivere la distanza per la scala dello sfondo, la palette si riapre da sola.
+**Livelli** apre invece una finestra sul foglio, e la palette resta com'è.
 
 La sezione **Pronti** contiene meccanismi già fatti: si aggiungono al foglio con un clic. Il menu Esempi apre gli stessi in un foglio nuovo.
 La sezione **Disegna** contiene gli elementi:
@@ -106,19 +107,23 @@ Lo scheletro si nasconde da **Mostra**. È lo stesso per tutte le varianti e vie
 I livelli servono quando nel foglio ci sono più meccanismi che si sovrappongono: si lascia visibile solo quello su cui si lavora.
 Cambiano solo la vista. **Il calcolo comprende sempre tutto il foglio**, anche i gradi di libertà e gli errori del controllo.
 
-1. Apri la sezione **Livelli** (L). **Un livello per meccanismo** divide il livello in cui stai disegnando: ogni gruppo di elementi collegati riceve il suo.
+1. Apri la finestra **Livelli** (L), che resta sul foglio mentre lavori e si sposta trascinandone il titolo. **Un livello per meccanismo** divide il livello in cui stai disegnando: ogni gruppo di elementi collegati riceve il suo.
    Due meccanismi che hanno in comune solo una cerniera a telaio contano come separati.
 2. Per dividere a mano, seleziona gli elementi e usa le spunte **Livelli** nel pannello a destra, oppure **Sposta in un livello nuovo**.
-3. L'occhio mostra o nasconde un livello, **Solo questo** nasconde tutti gli altri. Il menu **Livelli** in basso fa lo stesso anche in Simula.
+3. L'occhio mostra o nasconde un livello, **Solo** nasconde tutti gli altri. Il menu **Livelli** in basso fa lo stesso, e riapre la finestra anche in Simula.
 
+- Ogni livello ha un **colore**, che si cambia facendo clic sul quadratino: otto proposti, oppure **Altro**. Con almeno due livelli aste, cilindri, camme e punti isolati lo prendono sul foglio e nell'SVG.
+  Un elemento in più livelli visibili ne alterna i colori. Le cerniere restano neutre, perché possono unire livelli diversi. Selezione ed errori coprono il colore del livello. **Colori dei livelli sul foglio** li toglie.
+- Se la finestra copre il disegno, **Adatta** (F) lo sposta nella parte libera del foglio.
+- Il numero di elementi è un pulsante: seleziona tutto quello che sta in quel livello.
 - Un elemento può stare in **più livelli insieme**: si vede se almeno uno è visibile. Sta sempre in almeno un livello.
 - Un punto segue gli elementi che unisce: resta visibile finché ne resta visibile uno. Asole e camme seguono l'elemento che le porta, i motori l'asta che muovono.
-- Gli elementi nuovi, comprese le copie fatte con **Duplica**, vanno nel livello evidenziato, che si cambia con **Disegna qui**. Deve essere visibile: se lo nascondi, passa a un altro.
+- Gli elementi nuovi, comprese le copie fatte con **Duplica**, vanno nel livello evidenziato, che si cambia con la matita. Deve essere visibile: se lo nascondi, passa a un altro.
 - Quello che è nascosto non si seleziona, non si aggancia e non compare in misure, risultati, grafici, SVG e DXF. Il CSV contiene tutto.
 - Con **Livelli nascosti in trasparenza** il resto del foglio si vede appena, senza poterlo toccare.
 - Se sposti un punto in comune con un elemento nascosto, cambia anche quello: un avviso dice quale. Per proteggerlo, vincolalo nell'Editor.
-- **Elimina** toglie il livello, non gli elementi: quelli che stavano solo lì passano a un altro livello.
-- Mostrare e nascondere non passa da Annulla. I livelli si salvano nel progetto e valgono per tutte le varianti.
+- La **✕** in fondo alla riga elimina il livello, non gli elementi: quelli che stavano solo lì passano a un altro livello.
+- Nomi e colori si annullano con Ctrl+Z, mostrare e nascondere no. I livelli si salvano nel progetto e valgono per tutte le varianti.
 
 ## Asole nelle leve
 

@@ -4,7 +4,7 @@
  * sono quelle che si ricavano dalle coordinate dei punti.
  */
 
-import { settleLayers } from "./layers";
+import { nextColor, settleLayers } from "./layers";
 
 export type PointKind = "free" | "ground";
 
@@ -24,7 +24,7 @@ export interface MPoint {
 }
 
 /** livello del foglio: raggruppa gli elementi da mostrare insieme. Non entra nel calcolo */
-export interface MLayer { id: string; name: string; hidden?: boolean }
+export interface MLayer { id: string; name: string; /** #rrggbb */ color?: string; hidden?: boolean }
 
 /** corpo rigido: un'asta (due punti) o un corpo con più punti */
 export interface MLink {
@@ -718,8 +718,10 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
   }
   if (top && r.skeleton) d.skeleton = readSketch(r.skeleton);
   if (top) {
-    const y = arr<MLayer>(r.layers).filter((x) => fresh(x.id)).map((x): MLayer => ({ id: x.id, name: String(x.name ?? x.id).slice(0, 60), ...(x.hidden === true ? { hidden: true } : {}) }));
+    const y = arr<MLayer>(r.layers).filter((x) => fresh(x.id)).map((x): MLayer => ({ id: x.id, name: String(x.name ?? x.id).slice(0, 60), ...(typeof x.color === "string" && /^#[0-9a-f]{6}$/i.test(x.color) ? { color: x.color.toLowerCase() } : {}), ...(x.hidden === true ? { hidden: true } : {}) }));
     if (y.length && y.every((x) => x.hidden)) delete y[0]!.hidden;
+    // i file di prima dei colori li ricevono all'apertura
+    for (const x of y) x.color ??= nextColor(y);
     if (y.length) d.layers = y;
   }
   if (top) d.variants = arr<MVariant>(r.variants).filter((v) => fresh(v.id)).flatMap((v) => {

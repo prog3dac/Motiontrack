@@ -61,15 +61,19 @@ assert.equal(await visible(), true);
 assert.equal(await rail("draw").getAttribute("aria-expanded"), "true");
 assert.equal(await rail("ready").getAttribute("aria-expanded"), "false");
 
-// il tasto L apre i livelli anche a palette nascosta
+// il tasto L apre e chiude la finestra dei livelli senza toccare la palette
 await rail("draw").click();
 await page.keyboard.press("l");
+assert.equal(await visible(), false);
+assert.equal(await page.locator("#layers-window").isVisible(), true);
+await page.keyboard.press("l");
+assert.equal(await page.locator("#layers-window").isVisible(), false);
+await rail("draw").click();
 assert.equal(await visible(), true);
-assert.match(await page.textContent("#palette"), /Livelli/);
 
 // finestra stretta: la barra resta e il foglio usa lo spazio
 await page.setViewportSize({ width: 800, height: 860 });
-await rail("layers").click();
+await rail("draw").click();
 assert.equal(await visible(), false);
 assert.equal(await width(), 800 - 56);
 

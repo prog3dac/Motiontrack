@@ -28,6 +28,8 @@ export interface RenderOptions {
   /** posizioni dei movimenti voluti */
   motions?: boolean;
   colors?: ReadonlyMap<string, string>;
+  /** colori dei livelli di aste, cilindri, camme e punti isolati: con più di uno si alternano */
+  tints?: ReadonlyMap<string, string[]>;
 }
 
 const f = (n: number) => String(Math.round(n * 1000) / 1000);
@@ -74,17 +76,23 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
   /** in primo piano, sopra elementi e scritte: le traiettorie, poi i punti che le percorrono e le loro velocità */
   const front: string[] = [];
   for (const t of o.traces ?? []) front.push(`<path class="m-trace" stroke="${t.color}" stroke-width="${f(1.8 * k)}"${t.dashed ? ` stroke-dasharray="${f(5 * k)} ${f(4 * k)}"` : ""} d="${pathOf(t.points, t.closed)}"/>`);
+  // un elemento scelto o con un errore tiene il colore che lo segnala
+  const tintOf = (id: string) => (sel.has(id) || o.bad?.has(id) ? [] : o.tints?.get(id) ?? []);
+  const paint = (c: string | undefined) => (c ? ` style="stroke:${c}"` : "");
+  /** la linea intera nel primo colore, poi un tratto per ognuno degli altri */
+  const striped = (c: string[], w: number, d: string, fill = false) => c.map((x, i) => `<path fill="${fill && !i ? x : "none"}" stroke="${x}" stroke-width="${f(w)}" stroke-linejoin="round" stroke-linecap="${i ? "butt" : "round"}"${i ? ` stroke-dasharray="${f(14 * k)} ${f((c.length - 1) * 14 * k)}" stroke-dashoffset="${f(-i * 14 * k)}"` : ""} d="${d}"/>`).join("");
+  const wash = (body: string) => (body ? `<g class="m-tint" opacity="0.4">${body}</g>` : "");
   const shown = <T extends { id: string }>(list: T[]) => (o.show ? list.filter((e) => o.show!.has(e.id)) : list);
 
   // le camme stanno sotto a tutto: il profilo è un corpo rigido che gira con il suo segno
   const rollers = new Set(doc.cams.map((c) => c.point)), marks = camMarks(doc);
   for (const c of shown(doc.cams)) {
-    const m = camMotion(doc, c), O = pos(c.pivot), hurt = o.bad?.has(c.id) ? " bad" : "", on = sel.has(c.id);
+    const m = camMotion(doc, c), O = pos(c.pivot), hurt = o.bad?.has(c.id) ? " bad" : "", on = sel.has(c.id), tint = tintOf(c.id);
     if (!m || !(m.base > 0)) continue;
     // un pezzo può essere scavato: gola e nervatura sono comprese tra i suoi contorni
     const turn = m.linear ? 0 : turnOf(doc, c, m, pos), base = !m.linear ? `<circle class="m-base" stroke-width="${f(1.2 * k)}" stroke-dasharray="${f(6 * k)} ${f(4 * k)}" r="${f(m.base)}"/>` : "";
     out.push(`<g class="m-cam${on ? " sel" : ""}${hurt}" transform="translate(${f(O.x)} ${f(-O.y)}) rotate(${f((-turn * 180) / Math.PI)})">` +
-      `${camShape(c, m, 1).solids.map((loops, i, all) => `<path class="m-disc${i < all.length - 1 ? " back" : ""}" fill-rule="evenodd" stroke-width="${f(1.8 * k)}" d="${loops.map((l) => pathOf(l, true)).join("")}"/>`).join("")}${on ? base : ""}</g>`);
+      `${camShape(c, m, 1).solids.map((loops, i, all) => `<path class="m-disc${i < all.length - 1 ? " back" : ""}" fill-rule="evenodd" stroke-width="${f(1.8 * k)}"${paint(tint[0])} d="${loops.map((l) => pathOf(l, true)).join("")}"/>${tint.length ? `<path class="m-tint" opacity="0.4" fill="${tint[0]}" fill-rule="evenodd" d="${loops.map((l) => pathOf(l, true)).join("")}"/>${striped(tint, 2.4 * k, loops.map((l) => pathOf(l, true)).join(""))}` : ""}`).join("")}${on ? base : ""}</g>`);
   }
   // più camme sullo stesso albero si coprono: di quelle sotto si vede il contorno tratteggiato
   shown(doc.cams).forEach((c, i, all) => {
@@ -110,12 +118,14 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
   for (const l of [...shown(doc.links)].sort((a, b) => b.points.length - a.points.length)) {
     if (isCamBody(doc, l)) continue;
     const d = pathOf(hull(l.points.map(pos)), l.points.length > 2);
-    const bad = o.bad?.has(l.id) ? " m-bad" : "";
+    const bad = o.bad?.has(l.id) ? " m-bad" : "", tint = tintOf(l.id);
     // attorno a un'asola il corpo si allarga: prima tutti i contorni, poi i pieni, poi i vuoti
     const cuts = doc.slots.filter((x) => x.link === l.id).map((x) => ({ x, d: slotLine(pathIn(x)) }));
-    const stroke = (cls: string, w: number, path: string) => `<path class="${cls}" stroke-width="${f(w)}" d="${path}"/>`;
-    let s = stroke(`m-edge${bad}`, 13 * k, d) + cuts.map((c) => stroke(`m-edge${bad}`, c.x.width + 13 * k, c.d)).join("") +
+    const stroke = (cls: string, w: number, path: string, color?: string) => `<path class="${cls}" stroke-width="${f(w)}"${paint(color)} d="${path}"/>`;
+    // il contorno nel colore del livello, il pieno appena tinto
+    let s = stroke(`m-edge${bad}`, 13 * k, d, tint[0]) + striped(tint.slice(0, tint.length > 1 ? undefined : 0), 13 * k, d) + cuts.map((c) => stroke(`m-edge${bad}`, c.x.width + 13 * k, c.d, tint[0])).join("") +
       stroke("m-body", 10.6 * k, d) + cuts.map((c) => stroke("m-body", c.x.width + 10.6 * k, c.d)).join("") +
+      wash(striped(tint, 10.6 * k, d, l.points.length > 2) + cuts.map((c) => striped(tint.slice(0, 1), c.x.width + 10.6 * k, c.d)).join("")) +
       cuts.map((c) => stroke(`m-edge m-cut${sel.has(c.x.id) ? " sel" : ""}${o.bad?.has(c.x.id) ? " m-bad" : ""}`, c.x.width + 1.2 * k, c.d) + stroke("m-slot", Math.max(0.1 * k, c.x.width - 1.2 * k), c.d)).join("");
     for (const g of shown(doc.guides)) if (g.on.type === "link" && g.on.link === l.id) {
       const [A, B, P] = [g.on.a, g.on.b, g.point].map(pos) as [Pt, Pt, Pt], L = Math.hypot(B.x - A.x, B.y - A.y) || 1, ux = (B.x - A.x) / L, uy = (B.y - A.y) / L;
@@ -123,7 +133,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
       const u = (P.x - A.x) * ux + (P.y - A.y) * uy, h = (P.y - A.y) * ux - (P.x - A.x) * uy, [t0, t1] = o.travel?.get(g.point) ?? [u, u];
       const lo = Math.min(0, u, t0), hi = Math.max(L, u, t1), on = (t: number): Pt => ({ x: A.x + t * ux - h * uy, y: A.y + t * uy + h * ux });
       const rail = pathOf([on(lo), on(hi)], false);
-      if (lo < -0.01 * k || hi > L + 0.01 * k || Math.abs(h) > 0.01 * k) s += stroke(`m-edge${bad}`, 7.4 * k, rail);
+      if (lo < -0.01 * k || hi > L + 0.01 * k || Math.abs(h) > 0.01 * k) s += stroke(`m-edge${bad}`, 7.4 * k, rail, tint[0]);
       s += stroke("m-slot", 5 * k, rail);
     }
     out.push(`<g class="m-link${drivers.has(l.id) ? " driver" : ""}${sel.has(l.id) ? " sel" : ""}">${s}</g>`);
@@ -135,12 +145,12 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const closed = c.from === "in" ? L0 : L0 - c.stroke, ear = Math.min(12 * k, closed * 0.1), end = Math.max(ear * 2, closed - ear * 1.6);
     // lo stantuffo percorre la camicia in proporzione alla corsa
     const x = ear + 3 * k + Math.max(0, Math.min(1, (L - closed) / (c.stroke || 1))) * Math.max(0, end - ear - 6 * k), h = 9 * k;
-    const w = f(1.6 * k);
+    const w = f(1.6 * k), tint = tintOf(c.id), ink = paint(tint[0]);
     out.push(`<g class="m-cyl${sel.has(c.id) ? " sel" : ""}${o.bad?.has(c.id) ? " bad" : ""}" transform="translate(${f(a.x)} ${f(-a.y)}) rotate(${f((Math.atan2(-(b.y - a.y), b.x - a.x) * 180) / Math.PI)})">` +
-      `<path class="m-edge" stroke-width="${f(4 * k)}" d="M0 0H${f(ear)}"/>` +
-      `<rect class="m-barrel" stroke-width="${w}" x="${f(ear)}" y="${f(-h)}" width="${f(end - ear)}" height="${f(2 * h)}"/>` +
-      `<path class="m-edge" stroke-width="${f(5.6 * k)}" d="M${f(x)} 0H${f(L)}"/><path class="m-rod" stroke-width="${f(2.8 * k)}" d="M${f(x)} 0H${f(L)}"/>` +
-      `<path class="m-edge" stroke-width="${f(4 * k)}" stroke-linecap="butt" d="M${f(x)} ${f(-h)}V${f(h)}"/>` +
+      `<path class="m-edge" stroke-width="${f(4 * k)}"${ink} d="M0 0H${f(ear)}"/>` +
+      `<rect class="m-barrel" stroke-width="${w}"${ink} x="${f(ear)}" y="${f(-h)}" width="${f(end - ear)}" height="${f(2 * h)}"/>` + wash(striped(tint, 2 * h - 1.6 * k, `M${f(ear + 0.8 * k)} 0H${f(end - 0.8 * k)}`).replace('stroke-linecap="round"', 'stroke-linecap="butt"')) +
+      `<path class="m-edge" stroke-width="${f(5.6 * k)}"${ink} d="M${f(x)} 0H${f(L)}"/><path class="m-rod" stroke-width="${f(2.8 * k)}" d="M${f(x)} 0H${f(L)}"/>` +
+      `<path class="m-edge" stroke-width="${f(4 * k)}" stroke-linecap="butt"${ink} d="M${f(x)} ${f(-h)}V${f(h)}"/>` +
       // un asse elettrico ha il motore di fianco alla camicia
       `${c.axis ? `<rect class="m-drive" stroke-width="${w}" x="${f(ear)}" y="${f(-h - 11 * k)}" width="${f(Math.min(18 * k, end - ear))}" height="${f(11 * k)}"/>` : ""}</g>`);
     if (o.names !== false) {
@@ -151,7 +161,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
   for (const c of shown(doc.cams)) {
     const m = camMotion(doc, c), on = sel.has(c.id) ? " sel" : "";
     if (!m) continue;
-    const shape = followerShape(doc, c, m, pos), bar = (p: Pt[], w: number) => { const d = pathOf(p, false); return `<path class="m-edge" stroke-width="${f(w * k)}" d="${d}"/><path class="m-body" stroke-width="${f((w - 2.4) * k)}" d="${d}"/>`; };
+    const shape = followerShape(doc, c, m, pos), bar = (p: Pt[], w: number) => { const d = pathOf(p, false); return `<path class="m-edge" stroke-width="${f(w * k)}"${paint(tintOf(c.id)[0])} d="${d}"/><path class="m-body" stroke-width="${f((w - 2.4) * k)}" d="${d}"/>`; };
     if (shape.arms.length) out.push(`<g class="m-link m-follower${on}">${shape.arms.map((p) => bar(p, 6)).join("")}</g>`);
     for (const r of shape.rollers) if (r.r > 0) out.push(`<circle class="m-roller${on}" stroke-width="${f(1.6 * k)}" cx="${f(r.x)}" cy="${f(-r.y)}" r="${f(r.r)}"/>`);
     if (shape.rollers[1]) out.push(`<circle class="m-pin" stroke-width="${f(1.4 * k)}" cx="${f(shape.rollers[1].x)}" cy="${f(-shape.rollers[1].y)}" r="${f(3 * k)}"/>`);
@@ -214,7 +224,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
       continue;
     }
     const tracer = color && p.kind !== "ground" && !guideOf(doc, p.id) && linksAt(doc, p.id).length + doc.cylinders.filter((c) => c.a === p.id || c.b === p.id).length < 2;
-    (color && p.kind !== "ground" ? front : out).push(`<circle class="m-pin${sel.has(p.id) ? " sel" : ""}${o.bad?.has(p.id) ? " m-bad" : ""}" cx="${f(q.x)}" cy="${f(-q.y)}" r="${f(4.2 * k)}" stroke-width="${f(1.6 * k)}"${tracer && !sel.has(p.id) ? ` style="fill:${color}"` : ""}/>`);
+    (color && p.kind !== "ground" ? front : out).push(`<circle class="m-pin${sel.has(p.id) ? " sel" : ""}${o.bad?.has(p.id) ? " m-bad" : ""}" cx="${f(q.x)}" cy="${f(-q.y)}" r="${f(4.2 * k)}" stroke-width="${f(1.6 * k)}"${tracer && !sel.has(p.id) ? ` style="fill:${color}"` : paint(tintOf(p.id)[0])}/>`);
   }
   if (o.loads) for (const l of doc.loads) if (!o.show || o.show.has(l.point)) {
     const q = pos(l.point), F = Math.hypot(l.fx, l.fy);
