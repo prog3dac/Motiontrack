@@ -47,7 +47,29 @@ La sezione **Disegna** contiene gli elementi:
 - **Collegamenti**: il pannello dell'elemento scelto elenca a che cosa è legato, punto per punto: altre aste, telaio, guide, asole. Passa su una riga per vederlo sul foglio.
   **Scollega** stacca solo quell'elemento: riceve un punto suo nella stessa posizione, mentre cerniera a telaio, guida, carichi e traiettoria restano al punto di prima se lì ci sono altri elementi.
   Le misure non cambiano, quindi funziona anche con gli elementi vincolati. Per ricollegare, trascina il punto sopra l'altro.
+- **Tasto destro**: apre un menu con i comandi adatti a quello che c'è sotto il puntatore, descritto qui sotto.
 - Rotella: zoom. Spazio e trascinamento, o tasto centrale: sposta la vista. Due dita su tablet.
+
+### Menu del tasto destro
+
+Il clic destro sceglie l'elemento sotto il puntatore e apre i suoi comandi. Se fa parte di una selezione di più elementi, la selezione resta e i comandi valgono per tutti.
+
+| Dove | Comandi |
+|---|---|
+| Punto | Asta o cilindro da lì; Mobile, Cerniera a telaio o Corsoio; motore, attuatore lineare, Fisso, traiettoria; separa gli elementi uniti; elimina |
+| Asta | Editor, asta o cilindro da lì, aggiungi un punto lì, motore, duplica, elimina |
+| Cilindro, asola, camma | Inverti attacchi per il cilindro, Editor per l'asola, motore per la camma; elimina |
+| Più elementi | Unisci, duplica, ruota, specchia, sposta in un livello nuovo, elimina |
+| Foglio vuoto | Asta, cilindro o cerniera a telaio in quel punto; Annulla, Ripeti, seleziona tutto, adatta la vista, Simula |
+| Simula | Avvia o pausa, riparti dall'inizio, adatta la vista, torna a Disegna |
+| Editor e scheletro | Quota, i vincoli possibili tra gli elementi scelti, cambia valore, elimina |
+
+- Dove più aste si sovrappongono, **Scegli … che sta sotto** prende quelle coperte.
+- Se un comando porta via anche altro, la voce lo dice prima, per esempio «Elimina asta A–B (toglie motore in A)».
+- Il corsoio segue la regola dello strumento: scorre nell'asola o lungo l'asta che ha sotto, altrimenti su una guida fissa. La voce dice quale delle tre.
+- «Elimina punto» lo elimina subito, mentre Canc procede un passo alla volta.
+- Mentre disegni, il clic destro fa come Esc: interrompe l'asta, la polilinea o la quota in corso. Il successivo apre il menu.
+- Nel menu si va anche con le frecce e Invio; Esc o un clic fuori lo chiudono. Sul Mac vale anche Ctrl e clic. Sui tablet Android si apre tenendo premuto il dito, con lo strumento Seleziona.
 
 ## Scheletro di riferimento
 
