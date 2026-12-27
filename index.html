@@ -13,7 +13,7 @@
 <div id="app">
   <header id="toolbar">
     <div class="tb-left">
-      <div class="brand">Motiontrack <span id="app-version" class="version"></span></div>
+      <div class="brand">Motiontrack <button id="app-version" class="version" data-act="news" title="Novità di questa versione"></button></div>
       <details id="file-menu" class="menu">
         <summary title="Progetti, salvataggio, importa ed esporta">File ▾</summary>
         <div class="menu-body menu-list">
@@ -30,6 +30,7 @@
           <button data-act="export-csv" title="Posizioni, velocità e accelerazioni di tutto il ciclo, da aprire con Excel">Esporta dati CSV</button>
           <hr>
           <button data-act="manual">Manuale d'uso…</button>
+          <button data-act="news" title="Versione in uso e modifiche di ogni versione">Novità…</button>
           <button id="btn-install" title="Installa Motiontrack sul computer o sul tablet: si apre in una finestra sua, anche senza rete" hidden>Installa l'app…</button>
         </div>
       </details>
@@ -124,6 +125,12 @@
       <header><h2 id="manual-title">Manuale d'uso</h2><button data-act="close-dialog" class="icon" aria-label="Chiudi">✕</button></header>
       <div id="manual-tabs" class="manual-tabs" role="tablist"></div>
       <div id="manual" class="manual"></div>
+    </div>
+  </div>
+  <div id="news-dialog" class="overlay" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="news-title">
+      <header><h2 id="news-title">Novità</h2><button data-act="close-dialog" class="icon" aria-label="Chiudi">✕</button></header>
+      <div id="news-body" class="news"></div>
     </div>
   </div>
   <div id="install-dialog" class="overlay" hidden>
