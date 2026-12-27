@@ -13,6 +13,10 @@
 - Legge polinomiale 3-4-5, anche per motori alternati e cilindri.
 - Otto meccanismi pronti con camme, almeno uno per tipo.
 
+## 0.6.1 (27 dicembre 2026)
+
+- Le traiettorie stanno sempre in primo piano: aste, cilindri, guide, nomi e quote non le coprono più, sul foglio e nell'SVG. Sopra restano solo il punto che le percorre e la sua velocità.
+
 ## 0.6.0 (27 dicembre 2026)
 
 - Livelli (L): gruppi di elementi da mostrare o nascondere, in Disegno e in Simula. Cambiano solo la vista, il calcolo comprende sempre tutto il foglio.

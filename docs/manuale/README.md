@@ -265,6 +265,7 @@ Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori man
 
 - Barra spaziatrice: avvia e ferma. Frecce sinistra e destra: un passo alla volta.
 - Trascina un punto del disegno, il cursore in basso o il grafico per scegliere la posizione.
+- Le traiettorie sono sempre in primo piano, sopra elementi, nomi e quote. Si nascondono da **Mostra**.
 - Le frecce sui punti con traiettoria sono le velocità.
 - Il pannello Risultati riporta corsa e punti morti dei corsoi, massimi di velocità e accelerazione, oscillazione delle aste.
 - Il grafico mostra una grandezza alla volta: moto dei punti con traiettoria e delle aste, corsa dei cilindri, alzata, angolo di pressione e spinta delle camme, angolo di trasmissione, coppie, spinte, potenze, reazioni.

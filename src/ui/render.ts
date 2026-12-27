@@ -67,6 +67,9 @@ function hatched(x0: number, x1: number, y: number, k: number): string {
 export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOptions): string {
   const { k } = o, sel = o.sel ?? new Set<string>();
   const out: string[] = [];
+  /** in primo piano, sopra elementi e scritte: le traiettorie, poi i punti che le percorrono e le loro velocità */
+  const front: string[] = [];
+  for (const t of o.traces ?? []) front.push(`<path class="m-trace" stroke="${t.color}" stroke-width="${f(1.8 * k)}"${t.dashed ? ` stroke-dasharray="${f(5 * k)} ${f(4 * k)}"` : ""} d="${pathOf(t.points, t.closed)}"/>`);
   const shown = <T extends { id: string }>(list: T[]) => (o.show ? list.filter((e) => o.show!.has(e.id)) : list);
 
   // le camme stanno sotto a tutto: il profilo è un corpo rigido che gira con il suo segno
@@ -89,7 +92,6 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const q = pos(g.point), th = (g.on.angle * Math.PI) / 180, at = (q.x - p0.x) * Math.cos(th) + (q.y - p0.y) * Math.sin(th), lo = Math.min(t0, at), hi = Math.max(t1, at);
     out.push(`<g transform="translate(${f(p0.x)} ${f(-p0.y)}) rotate(${f(-g.on.angle)})">${hatched(lo - 26 * k, hi + 26 * k, 9 * k, k)}</g>`);
   }
-  for (const t of o.traces ?? []) out.push(`<path class="m-trace" stroke="${t.color}" stroke-width="${f(1.8 * k)}"${t.dashed ? ` stroke-dasharray="${f(5 * k)} ${f(4 * k)}"` : ""} d="${pathOf(t.points, t.closed)}"/>`);
 
   const drivers = new Set(doc.motors.map((m) => m.link)), ends = slotEnds(doc);
   const pathIn = (s: MechDoc["slots"][number]) => slotPath(pos(s.a), pos(s.b), s.c ? pos(s.c) : undefined);
@@ -173,7 +175,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
       continue;
     }
     const tracer = color && p.kind !== "ground" && !guideOf(doc, p.id) && linksAt(doc, p.id).length + doc.cylinders.filter((c) => c.a === p.id || c.b === p.id).length < 2;
-    out.push(`<circle class="m-pin${sel.has(p.id) ? " sel" : ""}${o.bad?.has(p.id) ? " m-bad" : ""}" cx="${f(q.x)}" cy="${f(-q.y)}" r="${f(4.2 * k)}" stroke-width="${f(1.6 * k)}"${tracer && !sel.has(p.id) ? ` style="fill:${color}"` : ""}/>`);
+    (color && p.kind !== "ground" ? front : out).push(`<circle class="m-pin${sel.has(p.id) ? " sel" : ""}${o.bad?.has(p.id) ? " m-bad" : ""}" cx="${f(q.x)}" cy="${f(-q.y)}" r="${f(4.2 * k)}" stroke-width="${f(1.6 * k)}"${tracer && !sel.has(p.id) ? ` style="fill:${color}"` : ""}/>`);
   }
   if (o.loads) for (const l of doc.loads) if (!o.show || o.show.has(l.point)) {
     const q = pos(l.point), F = Math.hypot(l.fx, l.fy);
@@ -189,7 +191,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const len = Math.hypot(v.v.x, v.v.y);
     if (len < 4 * k) continue;
     const ux = v.v.x / len, uy = -v.v.y / len, x = v.at.x + v.v.x, y = -v.at.y - v.v.y, s = 7 * k;
-    out.push(`<path class="m-vec" stroke="${v.color}" stroke-width="${f(2 * k)}" d="M${f(v.at.x)} ${f(-v.at.y)}L${f(x)} ${f(y)}"/><path fill="${v.color}" d="M${f(x + ux * s)} ${f(y + uy * s)}L${f(x - uy * s * 0.5)} ${f(y + ux * s * 0.5)}L${f(x + uy * s * 0.5)} ${f(y - ux * s * 0.5)}Z"/>`);
+    front.push(`<path class="m-vec" stroke="${v.color}" stroke-width="${f(2 * k)}" d="M${f(v.at.x)} ${f(-v.at.y)}L${f(x)} ${f(y)}"/><path fill="${v.color}" d="M${f(x + ux * s)} ${f(y + uy * s)}L${f(x - uy * s * 0.5)} ${f(y + ux * s * 0.5)}L${f(x + uy * s * 0.5)} ${f(y - ux * s * 0.5)}Z"/>`);
   }
   if (o.lengths) for (const l of shown(doc.links)) if (!isCamBody(doc, l) && corePoints(doc, l).length === 2) {
     const [a, b] = corePoints(doc, l).map(pos) as [Pt, Pt], L = Math.hypot(a.x - b.x, a.y - b.y) || 1;
@@ -217,7 +219,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     stacked.set(key, over + 1);
     out.push(`<text class="m-name" x="${f(q.x + 9 * k)}" y="${f(-q.y - (9 + 13 * over) * k)}" font-size="${f(12.5 * k)}" stroke-width="${f(3.5 * k)}">${esc(p.name)}</text>`);
   }
-  return out.join("");
+  return out.join("") + front.join("");
 }
 
 /** scheletro di riferimento sul foglio: linee sottili sotto il meccanismo, assi a tratto e punto */
