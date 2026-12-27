@@ -90,7 +90,9 @@ Ogni quota e ogni vincolo è un'equazione nelle coordinate di punti, nodi e ragg
 stessa scala delle distanze. Le equazioni si risolvono con il metodo di Newton, scegliendo a ogni passo lo spostamento più piccolo. Le quote che mancano sono le incognite meno il
 rango delle equazioni. Un valore nuovo si raggiunge in 12 passi, per restare nella stessa configurazione.
 
-Sul foglio lo stesso metodo tiene rigidi gli elementi bloccati e quelli con asole mentre si trascina un punto. L'errore ammesso è un miliardesimo della dimensione.
+Un elemento è vincolato del tutto quando le equazioni determinano la posizione di ogni suo punto: le geometrie di costruzione non contano.
+Sul foglio lo stesso metodo, mentre si trascina un punto, tiene rigidi gli elementi vincolati del tutto e quelli con asole. Per quelli vincolati in parte aggiunge le equazioni delle loro quote,
+con nodi e raggi di costruzione tra le incognite. L'errore ammesso è un miliardesimo della dimensione.
 
 ## Scheletro di riferimento
 
@@ -145,7 +147,7 @@ lo scarto massimo ammesso sulle posizioni è 0,0000001 mm.
 Per le forze confrontano la coppia del biella-manovella con il lavoro virtuale, il peso e la forza centrifuga di una manovella con le formule, la coppia J·α di un'asta
 accelerata e la spinta di un cilindro con l'equilibrio dei momenti. Per la ricerca controllano che una curva nota si ritrovi entro il 2% della sua larghezza.
 Per le asole confrontano velocità e accelerazione angolare della leva con le formule del glifo oscillante, e gli angoli di arresto con quelli geometrici.
-Per le quote controllano fori, angoli e tangenze con i valori esatti, il rifiuto delle quote ripetute o incompatibili e che un elemento bloccato resti uguale trascinandone i punti.
+Per le quote controllano fori, angoli e tangenze con i valori esatti, il rifiuto delle quote ripetute o incompatibili e che un elemento vincolato resti uguale trascinandone i punti.
 Per ogni tipo di camma, nei due versi, controllano che il profilo tocchi il rullo in tutto il ciclo e che la potenza dell'azionamento sia quella di carichi e inerzia.
 Per le camme a rullo confrontano moto, velocità e accelerazione del cedente con la legge, nei due versi di rotazione; la distanza tra rullo e profilo con il raggio del
 rullo; l'angolo di pressione con la formula; la spinta con l'equilibrio della punteria e la potenza con il lavoro virtuale.

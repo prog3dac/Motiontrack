@@ -1,6 +1,6 @@
 # Novità
 
-## 0.7.0 (27 dicembre 2026)
+## 0.9.0 (27 dicembre 2026)
 
 - Camme: strumento Camma (E), dal centro di rotazione al cedente. Muovono una punteria su guida, anche disassata, o una leva oscillante con il rullo in punta; si scambiano dal pannello.
 - Camme a disco di quattro tipi: rullo, rullo in gola, a nervatura tra due rulli (detta anche a verme), coniugate con due rulli.
@@ -12,6 +12,16 @@
 - Profilo della camma nel DXF, sul layer CAMME, e nell'SVG. Alzata e angolo di pressione nel CSV.
 - Legge polinomiale 3-4-5, anche per motori alternati e cilindri.
 - Otto meccanismi pronti con camme, almeno uno per tipo.
+
+## 0.8.0 (27 dicembre 2026)
+
+- Via Blocca e Sblocca: contano solo quote e vincoli. Un elemento senza quote si ridimensiona sul foglio, uno vincolato del tutto non cambia forma, uno vincolato in parte cambia solo dove è libero.
+- L'ambiente per quotare un elemento si chiama **Editor** (Q o doppio clic). Quote e vincoli si mettono, si cambiano e si tolgono solo lì.
+- Trascinando sul foglio le quote non cambiano più valore: si muove quello che resta libero, e la costruzione segue.
+- Nel pannello le misure libere si scrivono e ridimensionano, senza diventare quote. Quelle determinate da quote e vincoli si leggono soltanto.
+- Un elemento vincolato si può eliminare intero. I suoi punti e le sue asole quotati si tolgono dall'Editor.
+- Per le cerniere a telaio il vincolo **Fisso** sostituisce Blocca posizione.
+- I progetti di prima si aprono uguali: gli elementi bloccati ricevono le quote che mancano.
 
 ## 0.6.1 (27 dicembre 2026)
 

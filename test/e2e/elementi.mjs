@@ -1,4 +1,4 @@
-// Prova di asole, blocco e ambiente di quotatura. Uso come editor.mjs
+// Prova di asole, elementi vincolati ed Editor. Uso come editor.mjs
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 
@@ -33,7 +33,7 @@ await drag(at(300, 300), at(360, 300)); // manovella
 await drag(at(300, 460), at(420, 140)); // leva
 await page.keyboard.press("s");
 await drag(at(322, 402), at(405, 180));
-let d = await draft();
+let d = await draft(), n;
 assert.deepEqual([d.slots.length, d.links.length, d.points.length], [1, 2, 6]);
 await page.keyboard.press("Escape");
 const [A, B, Q, E] = d.points.map((p) => p.id), crank = d.links[0].id, lever = d.links[1].id;
@@ -45,33 +45,26 @@ assert.equal(d.guides[0]?.on.type, "slot", "il punto lasciato sull'asola diventa
 assert.match(await status(), /1 GDL/);
 await shot("as-foglio");
 
-// --- blocco: trascinando la manovella la leva non cambia forma ---
+// --- senza quote la leva si ridimensiona trascinandola e dal pannello, senza creare quote ---
 await page.mouse.click(...await onSheet(E)); await page.keyboard.press("Escape");
 const mid = async (l) => { const k = (await draft()), L = k.links.find((x) => x.id === l).points.map((i) => k.points.find((p) => p.id === i)); return px("#viewport", L[0].x + (L[1].x - L[0].x) * 0.96, L[0].y + (L[1].y - L[0].y) * 0.96); };
+const free0 = d2(await draft(), Q, E), e1 = await onSheet(E);
+await drag(e1, [e1[0] + 20, e1[1] - 40]);
+assert.ok(Math.abs(d2(await draft(), Q, E) - free0) > 5, "senza quote la leva si allunga");
+await page.keyboard.press("Control+z");
 await page.mouse.click(...await mid(lever));
-await page.getByLabel("Blocca forma e misure").check();
-d = await draft();
-const L0 = d2(d, Q, E);
-await page.keyboard.press("Escape");
-const p0 = await onSheet(B);
-await drag(p0, [p0[0] - 60, p0[1] - 14]);
-let n = await draft();
-close(d2(n, Q, E), L0, "leva bloccata trascinando il perno");
-assert.ok(d2({ points: [d.points[1], { ...n.points[1], id: "z" }] }, B, "z") > 5, "il perno si è spostato");
-const e0 = await onSheet(E);
-await drag(e0, [e0[0] + 50, e0[1] + 40]);
-close(d2(await draft(), Q, E), L0, "leva bloccata trascinando il suo estremo");
-await page.mouse.click(...await mid(lever));
-await page.keyboard.press("Delete");
-assert.equal((await draft()).links.length, 2, "un elemento bloccato non si elimina");
-assert.match(await page.textContent("#toast"), /bloccato/);
+assert.equal(await page.getByText("Blocca forma").count(), 0);
+assert.match(await page.textContent("#properties"), /Senza quote né vincoli/);
+const len = () => page.locator("#properties").getByLabel(/^Lunghezza/);
+await len().fill("160"); await len().press("Enter");
+close(d2(await draft(), Q, E), 160, "misura scritta nel pannello");
+assert.equal((await draft()).links[1].sketch, undefined, "la misura del pannello non è una quota");
+await page.keyboard.press("Control+z");
 
-// --- ambiente: si apre bloccato, si sblocca, si quota ---
-n = await draft();
-await page.getByRole("button", { name: "Quota elemento…" }).first().click();
-assert.match(await page.textContent("#el-state"), /Bloccato/);
-assert.equal(await page.isDisabled('[data-eltool="dim"]'), true);
-await page.click("#el-actions >> text=Sblocca");
+// --- Editor: si quota subito, senza sbloccare niente ---
+n = d = await draft(); // la leva è ancora scelta
+await page.getByRole("button", { name: "Apri Editor" }).first().click();
+assert.equal(await page.locator("#el-actions >> text=/blocca/i").count(), 0);
 const state = () => page.textContent("#el-state");
 assert.match(await state(), /Mancano 5 quote/); // lunghezza e quattro coordinate degli estremi dell'asola
 const pts = async () => page.evaluate(() => [...document.querySelectorAll(".el-canvas .m-pin")].map((c) => [Number(c.getAttribute("cx")), -Number(c.getAttribute("cy"))]));
@@ -120,7 +113,7 @@ for (const s of [s0, s1]) {
   const h = page.locator(".el-rules button", { hasText: "Orizzontale" });
   if (await h.isEnabled()) await h.click();
 }
-assert.match(await state(), /Manca 1 quota/); // solo la lunghezza della linea di costruzione
+assert.match(await state(), /Vincolato del tutto/); // resta libera solo la lunghezza della linea di costruzione, che non conta
 await shot("as-ambiente");
 // una quota di troppo è rifiutata e lo dice; un valore impossibile anche
 await tool("dim"); await page.mouse.click(...await el(...q1)); await page.mouse.click(...await el(...hole));
@@ -129,11 +122,11 @@ assert.match(await page.textContent(".el-toast"), /già determinata/);
 const count = () => page.locator(".el-list input").count(), k0 = await count();
 await page.keyboard.press("Control+z"); await page.keyboard.press("Control+y");
 assert.equal(await count(), k0);
-await page.click("#el-actions >> text=Blocca e chiudi");
+await page.click("#el-actions >> text=Fine, torna al foglio");
 assert.equal(await page.isVisible("#element"), false, await page.evaluate(() => document.querySelector(".el-toast")?.textContent ?? ""));
 d = await draft();
 const L = d.links.find((l) => l.id === lever), sl = d.slots[0];
-assert.equal(L.locked, true); assert.equal(L.points.length, 5);
+assert.equal(L.locked, undefined); assert.equal(L.points.length, 5);
 close(d2(d, Q, E), 150.25, "lunghezza sul foglio"); close(d2(d, Q, sl.a), 35, "inizio asola"); close(d2(d, sl.a, sl.b), 70, "interasse"); close(d2(d, Q, L.points[4]), 60, "foro");
 close(d2(d, A, B), d2(n, A, B), "la manovella è rimasta uguale", 1e-4);
 assert.match(await status(), /GDL|problem/);
@@ -141,7 +134,24 @@ await shot("as-ritorno");
 // riaprendo, le quote ci sono ancora; Annulla non cambia niente
 await page.keyboard.press("q");
 assert.equal(await count(), 5);
-await page.click("#el-actions >> text=Chiudi");
+await page.click("#el-actions >> text=Annulla");
+// vincolata del tutto: trascinandola non cambia, nel pannello si legge soltanto, un pezzo non si toglie, intera sì
+await page.keyboard.press("Escape");
+await page.evaluate(() => document.querySelector('[data-act="fit"]')?.click());
+const L0 = d2(d, Q, E), e0 = await onSheet(E);
+await drag(e0, [e0[0] + 50, e0[1] + 40]);
+assert.notDeepEqual((await draft()).points, d.points, "la leva si è spostata");
+close(d2(await draft(), Q, E), L0, "leva vincolata trascinando il suo estremo");
+await page.keyboard.press("Escape"); await page.mouse.click(...await mid(lever));
+assert.match(await page.textContent("#properties"), /Vincolato del tutto/); assert.equal(await len().count(), 0);
+await shot("as-vincolata");
+await page.keyboard.press("Delete");
+assert.equal((await draft()).links.length, 1, "un elemento vincolato si elimina intero");
+await page.keyboard.press("Control+z");
+await page.keyboard.press("Escape"); await page.mouse.click(...await onSheet(L.points[4])); await page.keyboard.press("Delete");
+assert.equal((await draft()).links[1].points.length, 5, "un foro quotato non si elimina dal foglio");
+assert.match(await page.textContent("#toast"), /Editor/);
+while (JSON.stringify((await draft()).points) !== JSON.stringify(d.points)) await page.keyboard.press("Control+z");
 await page.reload(); await page.waitForFunction(() => document.body.dataset.ready === "1");
 assert.deepEqual((await draft()).links, d.links, "le quote restano nel progetto");
 
@@ -161,7 +171,8 @@ await page.keyboard.press("Control+z");
 await page.dblclick("#canvas", { position: await (async () => { const p = await onSheet(d.points[4].id), z = await onSheet(d.points[2].id), c = await page.locator("#canvas").boundingBox(); return { x: z[0] + (p[0] - z[0]) * 0.5 - c.x, y: z[1] + (p[1] - z[1]) * 0.5 - c.y }; })() });
 assert.match(await page.textContent("#el-title"), /Corpo C–D–E/);
 await shot("as-leva");
-await page.click("#el-actions >> text=Sblocca");
+// appena aperto, l'Editor si ridisegna quando conosce la sua dimensione: prima di allora i testi vengono sostituiti
+await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 // doppio clic sul testo di una quota: si scrive sul posto
 const tag = await page.locator('.el-canvas [data-dim="q2"] text').boundingBox();
 await page.mouse.dblclick(tag.x + tag.width / 2, tag.y + tag.height / 2);
@@ -169,12 +180,12 @@ await value("95");
 assert.equal(await page.getByLabel("Lunghezza linea 2", { exact: true }).inputValue(), "95");
 const ang = page.locator(".el-list li", { hasText: "Angolo" }).locator("input");
 await ang.fill("120"); await ang.press("Enter");
-assert.match(await page.textContent("#el-state"), /Definito del tutto/);
-await page.click("#el-actions >> text=Blocca e chiudi");
+assert.match(await page.textContent("#el-state"), /Vincolato del tutto/);
+await page.click("#el-actions >> text=Fine, torna al foglio");
 assert.equal(await page.isVisible("#element"), false);
 assert.match(await status(), /1 GDL/);
 await shot("as-120");
-// specchiare tutto non è una modifica della leva bloccata
+// specchiare tutto non è una modifica della leva vincolata
 d = await draft();
 await page.keyboard.press("Escape"); await page.keyboard.press("h");
 n = await draft();
@@ -184,6 +195,15 @@ close(d2(n, d.points[3].id, d.points[4].id), d2(d, d.points[3].id, d.points[4].i
 const [f] = await Promise.all([page.waitForEvent("download"), (async () => { await page.click("#file-menu summary"); await page.click('#file-menu [data-act="export-dxf"]'); })()]);
 const { readFileSync } = await import("node:fs");
 assert.equal(readFileSync(await f.path(), "utf8").match(/ARC\n8\nASOLE/g).length, 2);
+
+// progetto di prima, con un elemento bloccato: si apre uguale, con le quote al posto del blocco
+await page.selectOption("#examples", "biella");
+await page.evaluate(() => { const k = "motiontrack.draft", v = JSON.parse(localStorage.getItem(k)); v.doc.links[1].locked = true; localStorage.setItem(k, JSON.stringify(v)); });
+d = await draft();
+await page.reload(); await page.waitForFunction(() => document.body.dataset.ready === "1");
+const [r0, r1] = d.links[1].points.map((i) => d.points.find((p) => p.id === i));
+await page.mouse.click(...await px("#viewport", (r0.x + r1.x) / 2, (r0.y + r1.y) / 2));
+assert.match(await page.textContent("#properties"), /Vincolato del tutto/);
 
 assert.deepEqual(errors, []);
 await browser.close();

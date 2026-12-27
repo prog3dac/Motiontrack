@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { defineAll, shapeOf } from "../src/sim/sketch";
 import { EXAMPLES, fourBar } from "../src/examples";
 import { addCylinder, addLink, addPoint, addSlot, emptyDoc, guideOf, linkOf, type MechDoc, mergePoints, parseDoc, pointOf, putInSlot, setLoad } from "../src/model/doc";
 import { disconnect, elementsAt, jointsOf, sharedPoints, splitAll, splitPoint } from "../src/model/joints";
@@ -29,9 +30,9 @@ describe("elenco dei collegamenti", () => {
 });
 
 describe("scollegare", () => {
-  it("separa due aste, anche bloccate, senza eliminarle né cambiarle, e si possono riunire", () => {
+  it("separa due aste, anche vincolate, senza eliminarle né cambiarle, e si possono riunire", () => {
     const d = fourBar(40, 120, 80, 100);
-    for (const l of d.links) l.locked = true;
+    for (const l of d.links) l.sketch = defineAll(shapeOf(d, l.id)).sketch;
     const before = structuredClone(d), [crank, rod] = d.links.map((l) => l.id) as [string, string], B = linkOf(d, crank)!.points[1]!;
     const q = disconnect(d, jointsOf(d, rod).find((j) => j.at === B)!)!;
     expect(q).not.toBe(B);

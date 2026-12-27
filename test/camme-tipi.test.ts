@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { addCam, addCamBody, addCylinder, addGroundGuide, addLink, addPoint, type CamType, defaultLaw, emptyDoc, type MCam, type MCamStep, type MechDoc, mergeDoc, parseDoc, setLoad } from "../src/model/doc";
+import { addCam, addCamBody, addCylinder, addGroundGuide, addLink, addPoint, type CamType, defaultLaw, emptyDoc, isCamBody, linkOf, type MCam, type MCamStep, type MechDoc, mergeDoc, parseDoc, prune, setLoad } from "../src/model/doc";
 import { analyse } from "../src/sim/analysis";
+import { applyShape } from "../src/sim/apply";
 import { camAngle, camMotion, camPlace, camReport, camShape, lawAt, ribRange } from "../src/sim/cam";
 import { computeCycle, type Cycle, type Sample, withBase } from "../src/sim/cycle";
 import { computeForces } from "../src/sim/forces";
+import { settle, shapeChange } from "../src/sim/settle";
+import { defineAll, holds, isDefined, resize, shapeOf } from "../src/sim/sketch";
 import { buildSystem, jacobian } from "../src/sim/system";
 import { followerShape } from "../src/ui/render";
 
@@ -177,5 +180,48 @@ describe("modello", () => {
       expect(same(d.cams[0]!)).toEqual(same(d.cams[1]!));
       expect(analyse(d).dof, name).toBe(2);
     }
+  });
+});
+
+describe("camme ed elementi quotati nell'Editor", () => {
+  const quoted = (d: MechDoc, link: string) => { linkOf(d, link)!.sketch = defineAll(shapeOf(d, link)).sketch; };
+  for (const [name, make] of [["punteria", () => tappet("rib")], ["leva", () => rocker("roller")], ["lineare", () => linear("groove")]] as const) it(`${name}: cambiando il raggio base il cedente quotato tiene le sue quote`, () => {
+    const d = make(), k = d.cams[0]!, l = d.links.find((x) => x.id !== k.link && x.points.includes(k.point))!;
+    quoted(d, l.id);
+    const before = structuredClone(d), b = camMotion(d, k)!.base + 5, q = withBase(d, k.id, b)!;
+    d.points.forEach((p, i) => { p.x = q[2 * i]!; p.y = q[2 * i + 1]!; });
+    expect(settle(before, d, new Set(d.points.map((p) => p.id)))).toBe(true);
+    expect(isDefined(d, l.id)).toBe(true); expect(holds(d, l.id)).toBe(true);
+    expect(shapeChange(before, d, l.id)).toBeLessThan(1e-6);
+    expect(camMotion(d, k)!.base).toBeCloseTo(b, 6);
+    expect(analyse(d).ok).toBe(true);
+  });
+  it("trascinando il rullo di uno stelo quotato lo stelo lo segue lungo la guida", () => {
+    const d = tappet("roller"), k = d.cams[0]!, l = d.links.find((x) => x.points.includes(k.point))!;
+    quoted(d, l.id);
+    const before = structuredClone(d);
+    d.points.find((p) => p.id === k.point)!.y += 8;
+    expect(settle(before, d, new Set([k.point]))).toBe(true);
+    expect(shapeChange(before, d, l.id)).toBeLessThan(1e-6);
+    expect(camMotion(d, k)!.base).toBeCloseTo(camMotion(before, before.cams[0]!)!.base + 8, 6);
+  });
+  it("cambiando la forma di una leva quotata la camma resta costruibile", () => {
+    const d = rocker("roller"), k = d.cams[0]!, l = d.links.find((x) => x.points.includes(k.point))!, s = shapeOf(d, l.id);
+    const r = applyShape(d, l.id, resize(s, l.points[0]!, l.points[1]!, 85)!)!;
+    expect(camMotion(r.doc, r.doc.cams[0]!)!.unit).toBeCloseTo(85 * rad, 6);
+    expect(analyse(r.doc).dof).toBe(1);
+  });
+  it("togliendo il rullo dalla leva nell'Editor la camma non sparisce: un avviso dice che cosa manca", () => {
+    const d = rocker("roller"), k = d.cams[0]!, l = d.links.find((x) => x.points.includes(k.point))!, s = shapeOf(d, l.id);
+    const r = applyShape(d, l.id, { ...s, points: s.points.filter((p) => p.id !== k.point) })!;
+    prune(r.doc);
+    expect(r.doc.cams).toHaveLength(1);
+    expect(analyse(r.doc).issues[0]!.text).toMatch(/deve stare su una guida fissa o su un'asta/);
+  });
+  it("il corpo di una camma, se è quotato, resta un'asta visibile", () => {
+    const d = tappet("roller"), l = linkOf(d, d.cams[0]!.link)!;
+    expect(isCamBody(d, l)).toBe(true);
+    quoted(d, l.id);
+    expect(isCamBody(d, l)).toBe(false);
   });
 });

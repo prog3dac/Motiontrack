@@ -47,6 +47,7 @@
 
 /* pannello */
 .field .unit { display: grid; grid-template-columns: minmax(0, 1fr) 40px; align-items: center; gap: 6px; }
+.field.set output { padding: 4px 8px; }
 .field output { font-variant-numeric: tabular-nums; }
 label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 8px 0; }
 .panel-note { color: var(--muted); font-size: 12.5px; margin: 6px 0 10px; }
@@ -107,13 +108,12 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
 .res .warn { color: var(--warning); font-weight: 600; }
 .g-ref { stroke-dasharray: 5 4; opacity: .65; }
 
-/* asole e blocco */
+/* asole ed elementi vincolati */
 .m-edge.m-cut.sel { stroke: var(--accent); }
 .m-mark { fill: none; stroke: var(--muted); }
 .m-mark.sel { stroke: var(--accent); }
 .m-lock rect { fill: var(--muted); }
 .m-lock path { fill: none; stroke: var(--muted); stroke-width: 1.6; }
-.locked-note { display: flex; gap: 6px; align-items: center; }
 
 /* ambiente per quotare un elemento */
 #element { position: fixed; inset: 0; z-index: 30; background: var(--bg); display: grid; grid-template: "bar bar bar" auto "tools stage side" minmax(0, 1fr) / 236px minmax(0, 1fr) 320px; }

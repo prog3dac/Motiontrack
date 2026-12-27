@@ -4,7 +4,7 @@ import calcoliText from "../../docs/manuale/calcoli.md?raw";
 import { EXAMPLES } from "../examples";
 import {
   addCam, addCamBody, addCylinder, camOf, defaultLaw, isCamBody, type CamType, type MCam, type MCamStep, addGroundGuide, addLink, addPoint, addSlot, corePoints, cylinderOf, defaultProgram, dist, emptyDoc, freePoints, guideLink, guideOf, heldPoints, isEmptySketch, linkOf, linksAt, loadOf, mergePoints, type MCylinder,
-  type MechDoc, mergeDoc, type MGuide, type MLink, type MPoint, mirrorSketch, type MSlot, newId, parseDoc, pointOf, type Profile, type Program, prune, putInSlot, reframeSketch, removeItems, setLoad, slotEnds, slotOf, slotsOf, usedPoints,
+  type MechDoc, mergeDoc, type MGuide, type MLink, type MPoint, mirrorSketch, type MSlot, newId, pointOf, type Profile, type Program, prune, putInSlot, reframeSketch, removeItems, setLoad, slotEnds, slotOf, slotsOf, usedPoints,
 } from "../model/doc";
 import { toDxf } from "../model/dxf";
 import { disconnect, type Joint, jointsOf, sharedPoints, splitAll } from "../model/joints";
@@ -19,7 +19,8 @@ import { computeForces, type Forces, hasLoads } from "../sim/forces";
 import { crankAngle, csv, cylinderLength, extremes, movingLinks, movingPoints, peak, slotUse, swingOf, travelOf } from "../sim/results";
 import { type GuideRail, rails, ranges } from "../sim/rails";
 import { settle, shapeChange } from "../sim/settle";
-import { applyShape, freedom } from "../sim/sketch";
+import { applyShape } from "../sim/apply";
+import { follow, freedom, holds, isDefined, isSet, missing, resize, type Shape, shapeOf } from "../sim/sketch";
 import { resample, type Solution, solutionCurve, synthesize } from "../sim/synthesis";
 import { basePair, localOf } from "../sim/system";
 import { barHtml, canRun, type Command, commandForKey, ICON } from "./commands";
@@ -29,7 +30,7 @@ import { Graph, QUANTITIES, type Quantity, type Series, valuesOf } from "./graph
 import { imageData, loadImage, pack, unpack } from "./images";
 import { MANUAL_PARTS, renderManual } from "./manual";
 import { bounds, camExtent, drawMechanism, followerShape, drawSkeleton, fmt, hull, type Pt, thumbnail } from "./render";
-import { deleteProject, download, listProjects, loadDraft, loadProject, newProjectId, persistent, saveDraft, saveProject } from "./storage";
+import { deleteProject, download, listProjects, loadDraft, loadProject, newProjectId, persistent, readFile, saveDraft, saveProject } from "./storage";
 
 const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector(s) as T;
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, string | number | boolean> = {}, ...kids: (Node | string)[]) => {
@@ -176,23 +177,28 @@ export function start() {
     if (refCache?.key !== key) refCache = { key, doc: v.doc, c: analyse(v.doc).ok ? computeCycle(v.doc) : null };
     return refCache.c ? { doc: refCache.doc, c: refCache.c, name: v.name } : null;
   }
-  /** modifica annullabile; `fn` restituisce false per rinunciare. Con `free` si possono toccare anche gli elementi bloccati; con `swap` si cambia l'intero meccanismo */
+  /** modifica annullabile; `fn` restituisce false per rinunciare. Con `free` non si controllano quote e vincoli; con `swap` si cambia l'intero meccanismo */
   function edit(fn: () => boolean | void, free = false, swap = false) {
     const before = JSON.stringify(doc);
-    if (fn() === false || (!free && !respectLocks(JSON.parse(before) as MechDoc))) { doc = JSON.parse(before) as MechDoc; refresh(); return; }
+    if (fn() === false || (!free && !respectSketches(JSON.parse(before) as MechDoc))) { doc = JSON.parse(before) as MechDoc; refresh(); return; }
     changed(before, swap);
   }
-  /** dopo uno spostamento rimette i perni nelle asole e controlla che gli elementi bloccati siano rimasti uguali */
-  function respectLocks(before: MechDoc): boolean {
+  /** dopo una modifica rimette i perni nelle asole e controlla che quote e vincoli degli elementi siano rispettati */
+  function respectSketches(before: MechDoc): boolean {
+    const no = (t: string) => { toast(t); return false; };
     const moved = new Set(doc.points.filter((p) => { const o = pointOf(before, p.id); return o && dist(o, p) > 1e-9; }).map((p) => p.id));
-    if (moved.size && (doc.slots.length || doc.guides.some((g) => g.on.type === "link") || doc.links.some((l) => l.locked))) settle(before, doc, moved);
-    const hurt = before.links.find((l) => l.locked && shapeChange(before, doc, l.id) > 1e-5);
-    if (hurt) { toast(`${linkTitle(hurt, before).replace(/^\S+/, "L'elemento")} è bloccato: sbloccalo dal pannello per modificarlo`); return false; }
-    const slot = before.slots.find((k) => linkOf(before, k.link)?.locked && JSON.stringify(slotOf(doc, k.id)) !== JSON.stringify(k));
-    if (slot) { toast(`L'asola ${slot.name} è in un elemento bloccato`); return false; }
+    if (moved.size && (doc.slots.length || doc.guides.some((g) => g.on.type === "link") || doc.links.some((l) => l.sketch?.cons.length))) settle(before, doc, moved);
+    for (const o of before.links) {
+      const l = linkOf(doc, o.id);
+      // un elemento quotato si può eliminare intero, non a pezzi
+      if (!l || !o.sketch?.cons.length) continue;
+      const name = nameOf(o.id, before).replace(/^./, (c) => c.toUpperCase()), full = isDefined(before, o.id);
+      if (o.sketch.cons.some((c) => !l.sketch?.cons.some((x) => x.id === c.id))) return no(`${name}: ci sono quote o vincoli su quello che vuoi togliere. Toglili prima nell'Editor`);
+      if (full && (shapeChange(before, doc, o.id) > 1e-5 || JSON.stringify(slotsOf(before, o.id)) !== JSON.stringify(slotsOf(doc, o.id)))) return no(`${name}: vincolato del tutto. Per modificarlo cambia o togli una quota nell'Editor`);
+      if (!holds(doc, o.id)) return no(`${name}: le quote e i vincoli non permettono questa modifica`);
+    }
     const still = before.points.find((p) => p.locked && (!pointOf(doc, p.id) || dist(pointOf(doc, p.id)!, p) > 1e-6));
-    if (still) { toast(`La cerniera ${still.name} è bloccata`); return false; }
-    return true;
+    return !still || no(`La cerniera ${still.name} ha il vincolo Fisso: toglilo dal suo pannello per spostarla`);
   }
   function changed(before: string, swap = false) {
     if (doc.layers) {
@@ -521,20 +527,41 @@ export function start() {
   function linkTitle(l: MLink, d = doc) { const c = corePoints(d, l); return `${c.length > 2 ? "Corpo" : "Asta"} ${c.map((p) => pointOf(d, p)!.name).join("–")}`; }
   const lengthOf = (l: MLink) => { const [a, b] = basePair(doc, l.id); return dist(pointOf(doc, a)!, pointOf(doc, b)!); };
 
-  /** misure di un corpo: lunghezza della base e posizione degli altri punti */
+  /** misura determinata da quote e vincoli: qui si legge soltanto */
+  function fixedField(label: string, value: number, unit = "mm") {
+    return el("div", { className: "field set", title: "Determinata da quote e vincoli: si cambia nell'Editor" }, el("span", { textContent: label }), el("span", { className: "unit" }, el("output", { textContent: show(value) }), el("span", { textContent: unit })));
+  }
+  /** rimette nel meccanismo la forma nuova di un elemento; dice quali altre aste si sono adattate */
+  function putShape(id: string, shape: Shape): string | null {
+    const r = applyShape(doc, id, shape);
+    if (!r) return "Con questa forma il meccanismo non si chiude, e le quote degli altri elementi non permettono di adattarli.";
+    doc = r.doc; prune(doc);
+    if (r.adapted.length) toast(`Per chiudere il meccanismo è cambiata la misura di: ${r.adapted.map((x) => linkTitle(linkOf(doc, x)!)).join(", ")}`);
+    return null;
+  }
+  /** misure di un corpo: lunghezza della base e posizione degli altri punti. Quelle libere si scrivono, senza diventare quote */
   function measureFields(l: MLink, short = false): Node[] {
     const [a, b] = basePair(doc, l.id), A = pointOf(doc, a)!, B = pointOf(doc, b)!, out: Node[] = [];
     const name = `${A.name}–${B.name}`, others = corePoints(doc, l).filter((id) => id !== a && id !== b);
-    if (l.locked) return short ? [table([[`${linkTitle(l)} (bloccat${others.length ? "o" : "a"})`, `${show(lengthOf(l))} mm`]])]
-      : [table([[`Lunghezza ${name}`, `${show(lengthOf(l))} mm`], ...others.flatMap((id): [string, string][] => { const p = pointOf(doc, id)!, [u, v] = localOf(doc, l.id, id); return [[`${p.name} lungo ${name}`, `${show(u)} mm`], [`${p.name} di lato`, `${show(v)} mm`]]; })])];
-    if (A.kind === "ground" && B.kind === "ground") out.push(note(`${name}: ${show(lengthOf(l))} mm, tra due cerniere a telaio. Si cambia spostando le cerniere.`));
-    else out.push(field(short ? linkTitle(l) : `Lunghezza ${name}`, lengthOf(l), "mm", (n) => place(withMeasure(doc, { link: l.id, length: n }), `${name} = ${show(n)} mm`), (n) => n > 0));
+    const s = l.sketch?.cons.length ? shapeOf(doc, l.id) : null, full = !!s && isDefined(doc, l.id), framed = a === l.points[0] && b === l.points[1];
+    const change = (to: Shape | null) => { const no = to ? putShape(l.id, to) : "Le quote e i vincoli dell'elemento non permettono questa misura"; if (no) toast(no); return !no; };
+    const title = short ? linkTitle(l) : `Lunghezza ${name}`;
+    if (s && (full || isSet(s, a, b))) out.push(fixedField(title, lengthOf(l)));
+    else if (A.kind === "ground" && B.kind === "ground") out.push(note(`${name}: ${show(lengthOf(l))} mm, tra due cerniere a telaio. Si cambia spostando le cerniere.`));
+    else out.push(field(title, lengthOf(l), "mm", (n) => (s ? change(resize(s, a, b, n)) : place(withMeasure(doc, { link: l.id, length: n }), `${name} = ${show(n)} mm`)), (n) => n > 0));
+    if (short && full) return out;
     for (const id of others) {
       const p = pointOf(doc, id)!, [u, v] = localOf(doc, l.id, id);
       const set = (nu: number, nv: number) => place(withMeasure(doc, { link: l.id, local: { point: id, u: nu, v: nv } }), "questa posizione");
-      out.push(field(`${p.name} lungo ${name}`, u, "mm", (n) => set(n, v)), field(`${p.name} di lato`, v, "mm", (n) => set(u, n)));
+      const one = (label: string, value: number, axis: "x" | "y", free: (n: number) => boolean) => out.push(s && (full || !framed || isSet(s, a, id, axis)) ? fixedField(label, value) : field(label, value, "mm", (n) => (s ? change(resize(s, a, id, n, axis)) : free(n))));
+      one(`${p.name} lungo ${name}`, u, "x", (n) => set(n, v)); one(`${p.name} di lato`, v, "y", (n) => set(u, n));
     }
     return out;
+  }
+  /** quanto è vincolato un elemento, in una riga */
+  function sketchNote(l: MLink) {
+    const n = l.sketch?.cons.length ? missing(shapeOf(doc, l.id)) : -1;
+    return note(n < 0 ? "Senza quote né vincoli: si ridimensiona trascinandone i punti." : n ? `Vincolato in parte: ${n === 1 ? "manca 1 quota" : `mancano ${n} quote`}. Si può cambiare solo quello che è libero.` : "Vincolato del tutto: per modificarlo cambia o togli una quota nell'Editor.");
   }
   function programFields(p: Program, get: () => Program): Node[] {
     const time = (label: string, k: Exclude<keyof Program, "profile">, min: boolean) => field(label, p[k], "s", (n) => { get()[k] = n; }, (n) => (min ? n > 0 : n >= 0) && n <= 3600);
@@ -558,7 +585,7 @@ export function start() {
     const get = () => pointOf(doc, p.id)!, g = guideOf(doc, p.id);
     const out: Node[] = [h2(`Punto ${p.name}`), textField("Nome", p.name, (s) => { get().name = s; }),
       ...(p.locked ? [table([["X", `${show(p.x)} mm`], ["Y", `${show(p.y)} mm`]])] : [field("X", p.x, "mm", (n) => { get().x = n; }), field("Y", p.y, "mm", (n) => { get().y = n; })])];
-    if (p.kind === "ground") out.push(check("Blocca posizione", !!p.locked, (v) => edit(() => { if (v) get().locked = true; else delete get().locked; }, true)));
+    if (p.kind === "ground") out.push(check("Fisso: non si sposta sul foglio", !!p.locked, (v) => edit(() => { if (v) get().locked = true; else delete get().locked; }, true)));
     const kinds: [string, string][] = [["free", "Mobile"], ["ground", "Cerniera a telaio"], ["guide", "Corsoio su guida fissa"]];
     // guide possibili: ogni coppia di punti dei corpi che non contengono questo punto
     const slots: [string, string][] = doc.links.filter((l) => !l.points.includes(p.id)).flatMap((l) => corePoints(doc, l).flatMap((a, i, core) => core.slice(i + 1).map((b): [string, string] => [`${l.id}/${a}/${b}`, `Corsoio lungo ${pointOf(doc, a)!.name}–${pointOf(doc, b)!.name}`])));
@@ -585,7 +612,7 @@ export function start() {
     return out;
   }
   const nameOf = (id: string, d = doc): string => { const l = linkOf(d, id); return l && isCamBody(d, l) ? nameOf(d.cams.find((c) => c.link === id)!.id, d) : l ? linkTitle(l, d).replace(/^./, (c) => c.toLowerCase()) : cylinderOf(d, id) ? `cilindro ${cylinderOf(d, id)!.name}` : `camma ${camOf(d, id)!.name}`; };
-  /** collegamenti dell'elemento scelto, ognuno con il pulsante per toglierlo. Le misure non cambiano, quindi vale anche per gli elementi bloccati */
+  /** collegamenti dell'elemento scelto, ognuno con il pulsante per toglierlo. Le misure non cambiano, quindi vale anche per gli elementi vincolati */
   function jointList(id: string): Node[] {
     const list = jointsOf(doc, id), hold = (at: string) => {
       const g = guideOf(doc, at), on = g?.on;
@@ -636,7 +663,7 @@ export function start() {
       return;
     }
     const still = held.find((p) => p.locked);
-    if (still) { toast(`La cerniera ${still.name} è bloccata`); return; }
+    if (still) { toast(`La cerniera ${still.name} ha il vincolo Fisso: toglilo prima dal suo pannello`); return; }
     const motor = doc.motors.some((m) => held.some((p) => p.id === m.pivot)), [p] = held;
     const what = held.length > 1 ? "Tolti i vincoli dai punti scelti" : p!.kind === "ground" ? `Tolta la cerniera a telaio${motor ? " con il motore" : ""} da ${p!.name}` : `${p!.name} non scorre più sulla guida`;
     const cams = doc.cams.map((c) => c.name);
@@ -705,8 +732,8 @@ export function start() {
     const c = camOf(doc, id)!, was = camMotion(doc, c), Q = pointOf(doc, c.point)!, O = pointOf(doc, c.pivot)!, old = linksAt(doc, Q.id).filter((l) => l.id !== c.link), l = old[0];
     if (!was) { toast("Prima sistema la camma: il motivo è negli avvisi in alto"); return false; }
     const end = l && pointOf(doc, l.points.find((p) => p !== Q.id)!), own = (p: string) => linksAt(doc, p).length === 1 && !doc.cylinders.some((y) => y.a === p || y.b === p) && !doc.cams.some((k) => k.id !== id && (k.pivot === p || k.point === p)) && !doc.motors.some((m) => m.pivot === p);
-    if (old.length > 1 || (l && (l.points.length > 2 || l.locked || l.sketch || !own(Q.id) || !own(end!.id) || doc.guides.some((g) => g.on.type === "link" && g.on.link === l.id)))) {
-      toast("Il cedente muove altri elementi o è bloccato: prima scollegali, poi cambialo"); return false;
+    if (old.length > 1 || (l && (l.points.length > 2 || l.sketch || !own(Q.id) || !own(end!.id) || doc.guides.some((g) => g.on.type === "link" && g.on.link === l.id)))) {
+      toast("Il cedente muove altri elementi o ha quote: prima scollegali e togli le quote nell'Editor, poi cambialo"); return false;
     }
     // carico e massa passano al rullo e al cedente nuovo
     const load = end && loadOf(doc, end.id), at = loadOf(doc, Q.id);
@@ -822,8 +849,7 @@ export function start() {
   }
   function linkPanel(l: MLink): Node[] {
     const out: Node[] = [h2(linkTitle(l)), textField("Nome", l.name, (s) => { linkOf(doc, l.id)!.name = s; }),
-      check("Blocca forma e misure", !!l.locked, (v) => edit(() => { const x = linkOf(doc, l.id)!; if (v) x.locked = true; else delete x.locked; }, true)),
-      ...measureFields(l), el("div", { className: "actions" }, button("Quota elemento…", () => editElement(l.id), "primary"))];
+      ...measureFields(l), sketchNote(l), el("div", { className: "actions" }, button("Apri Editor", () => editElement(l.id), "primary"))];
     for (const k of slotsOf(doc, l.id)) out.push(h3(`Asola ${k.name}`), ...slotFields(k));
     const pivot = l.points.find((id) => pointOf(doc, id)!.kind === "ground"), [a, b] = basePair(doc, l.id);
     const A = pointOf(doc, pivot === b ? b : a)!, B = pointOf(doc, pivot === b ? a : b)!;
@@ -849,8 +875,14 @@ export function start() {
     const l = linkOf(doc, k.link)!, [a, b] = basePair(doc, l.id), w = pathOfSlot(k), name = `${pointOf(doc, a)!.name}–${pointOf(doc, b)!.name}`;
     const L = (id: string): Pt => { const [x, y] = localOf(doc, l.id, id); return { x, y }; }, A = L(k.a), B = L(k.b);
     const deg = w.arc ? ((w.length / w.radius) * 180) / Math.PI : 0;
-    if (l.locked) return [table([["Larghezza", `${show(k.width)} mm`], w.arc ? ["Raggio", `${show(w.radius)} mm`] : ["Interasse", `${show(w.length)} mm`], ...(w.arc ? [["Apertura", `${show(deg)}°`] as [string, string]] : [])])];
-    const reshape = (to: Record<string, Pt>) => place(withMeasure(doc, { link: l.id, shape: new Map(l.points.map((id) => [id, to[id] ?? L(id)])) }), "questa asola");
+    if (isDefined(doc, l.id)) return [table([["Larghezza", `${show(k.width)} mm`], w.arc ? ["Raggio", `${show(w.radius)} mm`] : ["Interasse", `${show(w.length)} mm`], ...(w.arc ? [["Apertura", `${show(deg)}°`] as [string, string]] : [])])];
+    const reshape = (to: Record<string, Pt>) => place(withMeasure(doc, { link: l.id, shape: new Map(l.points.map((id) => [id, to[id] ?? L(id)])) }), "questa asola") && sketchFits();
+    /** la costruzione segue l'asola; se le quote dell'elemento non lo permettono la modifica non vale */
+    const sketchFits = () => {
+      const x = linkOf(doc, l.id)!, s = x.sketch?.cons.length ? follow(shapeOf(doc, l.id)) : null;
+      if (s) x.sketch = s.sketch; else if (x.sketch?.cons.length) { toast("Le quote e i vincoli dell'elemento non permettono questa misura"); return false; }
+      return true;
+    };
     const out: Node[] = [field("Larghezza", k.width, "mm", (n) => { slotOf(doc, k.id)!.width = n; }, (n) => n > 0, `Larghezza ${k.name}`)];
     if (w.arc) {
       const c = L(k.c!), t = Math.atan2(A.y - c.y, A.x - c.x), on = (r: number, ang: number): Pt => ({ x: c.x + r * Math.cos(ang), y: c.y + r * Math.sin(ang) }), sweep = (w.arc.dir * w.length) / w.radius;
@@ -875,8 +907,8 @@ export function start() {
   function slotPanel(k: MSlot): Node[] {
     const l = linkOf(doc, k.link)!, joints = jointList(k.id), pins = doc.guides.filter((g) => g.on.type === "slot" && g.on.slot === k.id).map((g) => pointOf(doc, g.point)!.name);
     return [h2(`Asola ${k.name}`), table([["Elemento", linkTitle(l)], ["Perni", pins.join(", ") || "nessuno"]]), ...slotFields(k),
-      ...(pins.length ? [] : [note("Trascina un punto di un'altra asta sull'asola per farcelo scorrere.")]), ...(l.locked ? [note("L'elemento è bloccato.")] : []), ...joints,
-      el("div", { className: "actions" }, button("Quota elemento…", () => editElement(l.id), "primary"), ...(l.locked ? [] : [button("Elimina asola", () => runCommand("delete"), "danger")]))];
+      ...(pins.length ? [] : [note("Trascina un punto di un'altra asta sull'asola per farcelo scorrere.")]), sketchNote(l), ...joints,
+      el("div", { className: "actions" }, button("Apri Editor", () => editElement(l.id), "primary"), ...(isDefined(doc, l.id) ? [] : [button("Elimina asola", () => runCommand("delete"), "danger")]))];
   }
   /** misure tra due elementi scelti insieme */
   function pairFields(): Node[] {
@@ -893,7 +925,7 @@ export function start() {
         if (!both) return place(withPose(doc, { type: "distance", a, b }, n), `la distanza ${show(n)} mm`);
         // due cerniere a telaio: si sposta la seconda, le aste restano uguali
         const A = pointOf(doc, a)!, B = pointOf(doc, b)!, k = n / dist(A, B), to = { x: A.x + (B.x - A.x) * k, y: A.y + (B.y - A.y) * k };
-        if (B.locked) { toast(`La cerniera ${B.name} è bloccata`); return false; }
+        if (B.locked) { toast(`La cerniera ${B.name} ha il vincolo Fisso: toglilo dal suo pannello per spostarla`); return false; }
         return place(withGround(doc, b, to), `la distanza ${show(n)} mm`) && void Object.assign(pointOf(doc, b)!, to);
       }, (n) => n > 0, "Distanza tra i due punti"), table([["Orizzontale", `${show(Math.abs(pa.x - pb.x))} mm`], ["Verticale", `${show(Math.abs(pa.y - pb.y))} mm`]])];
     }
@@ -912,17 +944,15 @@ export function start() {
       return null;
     });
   }
-  /** ambiente di quotatura di un solo elemento */
+  /** editor: quote e vincoli di un solo elemento */
   function editElement(id: string) {
     if (sim) setMode(false);
     $("#toast").classList.remove("show");
-    openElement(doc, id, (shape, locked) => {
-      const r = applyShape(doc, id, shape, locked);
-      if (!r) return "Con questa forma il meccanismo non si chiude e gli altri elementi sono bloccati: sbloccane uno o cambia una quota.";
-      edit(() => { doc = r.doc; prune(doc); sel = new Set([id]); }, true);
-      fit();
-      if (r.adapted.length) toast(`Per chiudere il meccanismo è cambiata la misura di: ${r.adapted.map((x) => linkTitle(linkOf(doc, x)!)).join(", ")}`);
-      return null;
+    openElement(doc, id, (shape) => {
+      let no: string | null = null;
+      edit(() => { no = putShape(id, shape); if (no) return false; sel = new Set([id]); }, true);
+      if (!no) fit();
+      return no;
     });
   }
   function docPanel(): Node[] {
@@ -1145,9 +1175,9 @@ export function start() {
       box.replaceChildren(el("div", { className: "palette-title", textContent: "Elementi" }), grid,
         ...(tool === "cam" ? [el("label", { className: "field cam-kind" }, el("span", { textContent: "Tipo di camma" }), kinds), el("label", { className: "field cam-kind" }, el("span", { textContent: "Cedente" }), lever)] : []),
         note("Per un corpo con più di due punti: seleziona aste e punti e premi Unisci (U)."),
-        note("Le misure si cambiano nel pannello a destra: le altre aste restano uguali."),
+        note("Le misure libere si cambiano nel pannello a destra: le altre aste restano uguali."),
         note("Scheletro (K): linee, archi e circonferenze quotate a cui agganciare gli elementi."),
-        note("Doppio clic su un'asta: la quoti da sola con distanze, angoli e linee di costruzione, e la blocchi."));
+        note("Doppio clic su un'asta: si apre nell'Editor, dove la quoti e la vincoli."));
       if (layersOf(doc).length > 1) box.insertBefore(note(`Gli elementi nuovi vanno in «${activeLayer().name}».`), grid.nextSibling);
     } else if (rail === "layers") box.replaceChildren(...layerPalette());
     else if (rail === "skeleton") box.replaceChildren(...skeletonPalette());
@@ -1502,7 +1532,7 @@ export function start() {
       if (pending) return;
       const l = hitLinks(w)[0];
       if (!l) { toast("L'asola si disegna dentro un'asta: parti da lì"); return; }
-      if (l.locked) { toast("L'elemento è bloccato: sbloccalo dal pannello per aggiungere un'asola"); return; }
+      if (isDefined(doc, l.id)) { toast("L'elemento è vincolato del tutto: aggiungi l'asola nell'Editor"); return; }
       pending = { from: w, id: null, link: l.id, to: w, downAt: { x: e.clientX, y: e.clientY } };
       return;
     }
@@ -1591,7 +1621,8 @@ export function start() {
       if (over) caught = null;
       const t = over ?? g;
       for (const p of doc.points) { const q = drag.orig.get(p.id), w0 = pointOf(drag.was, p.id)!; p.x = q ? q.x + t.x - o.x : w0.x; p.y = q ? q.y + t.y - o.y : w0.y; }
-      // elementi bloccati e asole restano com'erano: gli altri punti seguono
+      // quote, vincoli e asole restano rispettati: gli altri punti seguono
+      for (const l of doc.links) if (l.sketch?.cons.length) l.sketch = structuredClone(linkOf(drag.was, l.id)!.sketch!);
       if (!settle(drag.was, doc, new Set(drag.ids))) for (const p of doc.points) { const w0 = pointOf(drag.was, p.id)!; p.x = w0.x; p.y = w0.y; }
       recompute();
       refresh();
@@ -1760,7 +1791,7 @@ export function start() {
   function join() {
     const ids = [...selPoints()], links = [...sel].filter((id) => linkOf(doc, id));
     if (ids.length < 2) { toast("Seleziona almeno due punti o due aste"); return; }
-    if (links.some((id) => linkOf(doc, id)!.locked)) { toast("Un elemento bloccato non si può unire: prima sbloccalo"); return; }
+    if (links.some((id, i) => (i ? linkOf(doc, id)!.sketch?.cons.length : isDefined(doc, id)))) { toast("Un elemento quotato non si può unire: togli prima le sue quote nell'Editor"); return; }
     edit(() => {
       const keep = links.length ? linkOf(doc, links[0]!)! : null;
       const body = keep ?? { id: newId(doc, "l"), name: String(doc.links.length + 1), points: [] };
@@ -1800,7 +1831,7 @@ export function start() {
     act("delete", "Elimina", "Elimina la selezione. Da un punto toglie prima i collegamenti", ICON.delete, removeSelection, { keys: [{ key: "delete" }, { key: "backspace" }], enabled: some, danger: true }),
     act("select-all", "Seleziona tutto", "Seleziona tutto quello che si vede sul foglio", ICON.selectAll, () => { setTool("select"); sel = new Set([...doc.points, ...doc.links, ...doc.cylinders, ...doc.slots, ...doc.cams].map((x) => x.id).filter(sees)); refresh(); }, { keys: [{ key: "a", mod: true }], enabled: any }),
     act("join", "Unisci", "Unisci aste e punti selezionati in un solo corpo rigido", JOIN, join, { keys: [{ key: "u" }], enabled: () => !sim && sel.size > 1 }),
-    act("element", "Quota", "Quota e blocca l'elemento selezionato in un foglio a parte", `<path d="M3 15 L17 15M3 12v5M17 12v5"/><path d="M5 9 L15 4" stroke-width="4"/>`, () => { const l = pickedLink(); if (l) editElement(l); }, { keys: [{ key: "q" }], enabled: () => !sim && !!pickedLink() }),
+    act("element", "Editor", "Apri l'elemento selezionato nell'Editor: quote e vincoli", `<path d="M3 15 L17 15M3 12v5M17 12v5"/><path d="M5 9 L15 4" stroke-width="4"/>`, () => { const l = pickedLink(); if (l) editElement(l); }, { keys: [{ key: "q" }], enabled: () => !sim && !!pickedLink() }),
     act("skeleton", "Scheletro", "Disegna o modifica lo scheletro di riferimento", `<path d="M3 17 L10 3 L17 17 Z" stroke-dasharray="3 2"/><circle cx="10" cy="12" r="3.4"/>`, editSkeleton, { keys: [{ key: "k" }] }),
     act("layers", "Livelli", "Mostra o nascondi parti del foglio", `<path d="M10 3 L18 7.5 L10 12 L2 7.5 Z"/><path d="M2 11 L10 15.5 L18 11M2 14 L10 18.5 L18 14"/>`, () => { rail = "layers"; if (!TOOLS.some((x) => x.id === tool)) setTool("select"); renderPalette(); refresh(); }, { keys: [{ key: "l" }] }),
     act("rotate", "Ruota", "Ruota di 90° (la selezione o tutto)", ICON.rotate90, () => transform((p) => ({ x: p.y, y: -p.x }), (a) => a - 90), { keys: [{ key: "r" }], enabled: any }),
@@ -1941,7 +1972,7 @@ export function start() {
 
   async function openFile(f: File) {
     if (elementOpen()) { toast("Prima chiudi l'ambiente di modifica, poi riapri il file"); return; }
-    try { open(parseDoc(await f.text()), null, true); closeDialogs(); } catch (err) { toast(`File non aperto: ${(err as Error).message}`); }
+    try { open(readFile(await f.text()), null, true); closeDialogs(); } catch (err) { toast(`File non aperto: ${(err as Error).message}`); }
   }
   $<HTMLInputElement>("#file-input").onchange = async (e) => {
     const input = e.target as HTMLInputElement, f = input.files?.[0];
