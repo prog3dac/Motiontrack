@@ -171,6 +171,8 @@ await page.keyboard.press("Control+z");
 await page.dblclick("#canvas", { position: await (async () => { const p = await onSheet(d.points[4].id), z = await onSheet(d.points[2].id), c = await page.locator("#canvas").boundingBox(); return { x: z[0] + (p[0] - z[0]) * 0.5 - c.x, y: z[1] + (p[1] - z[1]) * 0.5 - c.y }; })() });
 assert.match(await page.textContent("#el-title"), /Corpo C–D–E/);
 await shot("as-leva");
+// appena aperto, l'Editor si ridisegna quando conosce la sua dimensione: prima di allora i testi vengono sostituiti
+await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 // doppio clic sul testo di una quota: si scrive sul posto
 const tag = await page.locator('.el-canvas [data-dim="q2"] text').boundingBox();
 await page.mouse.dblclick(tag.x + tag.width / 2, tag.y + tag.height / 2);

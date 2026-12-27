@@ -25,6 +25,8 @@ await page.selectOption("#examples", "biella");
 // biella vincolata nell'Editor: si scollega lo stesso
 await page.mouse.click(...await mid("B", "C"));
 await page.getByRole("button", { name: "Apri Editor" }).click();
+// appena aperto, l'Editor si ridisegna quando conosce la sua dimensione: prima di allora i testi vengono sostituiti
+await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 await page.click('[data-eltool="dim"]');
 for (const c of await page.locator(".el-canvas .m-pin").all()) { const r = await c.boundingBox(); await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2); }
 await page.keyboard.press("Enter");
