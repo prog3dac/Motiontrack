@@ -7,7 +7,8 @@ import { computeCycle, linkAngle, linkValue, withMeasure, withPose } from "../sr
 import { computeForces } from "../src/sim/forces";
 import { slotUse } from "../src/sim/results";
 import { settle, shapeChange } from "../src/sim/settle";
-import { addConstraint, applyShape, emptySketch, freedom, measured, newDimension, removeFromShape, setValue, type Shape, shapeOf, solveShape, syncValues } from "../src/sim/sketch";
+import { applyShape } from "../src/sim/apply";
+import { defineAll, holds, isDefined, missing, resize, upgradeSketches, addConstraint, emptySketch, freedom, measured, newDimension, removeFromShape, setValue, type Shape, shapeOf, solveShape, syncValues } from "../src/sim/sketch";
 
 const d2 = (d: MechDoc, a: string, b: string) => { const p = pointOf(d, a)!, q = pointOf(d, b)!; return Math.hypot(p.x - q.x, p.y - q.y); };
 /** manovella O–B di raggio r, leva con cerniera Q (0, −h) e asola da u0 a u1 lungo il suo asse */
@@ -93,19 +94,22 @@ describe("asole", () => {
   });
 });
 
-describe("blocco", () => {
-  it("trascinare un punto di un'asta bloccata la fa ruotare senza cambiarla", () => {
+/** vincola del tutto un elemento com'è disegnato */
+const define = (d: MechDoc, id: string) => { linkOf(d, id)!.sketch = defineAll(shapeOf(d, id)).sketch; expect(isDefined(d, id)).toBe(true); };
+
+describe("quote e vincoli sul foglio", () => {
+  it("trascinare un punto di un'asta vincolata la fa ruotare senza cambiarla", () => {
     const d = fourBar(40, 120, 80, 100), before = structuredClone(d), crank = d.links[0]!, B = crank.points[1]!;
-    crank.locked = before.links[0]!.locked = true;
+    define(d, crank.id); define(before, crank.id);
     Object.assign(pointOf(d, B)!, { x: 10, y: 90 });
     expect(settle(before, d, new Set([B]))).toBe(true);
     expect(shapeChange(before, d, crank.id)).toBeLessThan(1e-7);
     expect(pointOf(d, B)!.y).toBeGreaterThan(39);
     expect(pointOf(d, crank.points[0]!)).toMatchObject({ x: 0, y: 0 });
   });
-  it("due aste bloccate in catena restano tutte e due uguali", () => {
+  it("due aste vincolate in catena restano tutte e due uguali", () => {
     const d = fourBar(40, 120, 80, 100);
-    for (const l of d.links) l.locked = true;
+    for (const l of d.links) define(d, l.id);
     const before = structuredClone(d), C = d.links[1]!.points[1]!;
     pointOf(d, C)!.x += 15; pointOf(d, C)!.y -= 9;
     expect(settle(before, d, new Set([C]))).toBe(true);
@@ -121,7 +125,7 @@ describe("blocco", () => {
     const w = slotPath(pointOf(d, s.a)!, pointOf(d, s.b)!), p = pointOf(d, b.id)!, n = w.at(w.along(p));
     expect(Math.hypot(n.x - p.x, n.y - p.y)).toBeLessThan(1e-7);
   });
-  it("allungando una leva non bloccata l'asola resta sull'asse, alla stessa distanza dalla cerniera", () => {
+  it("allungando una leva senza quote l'asola resta sull'asse, alla stessa distanza dalla cerniera", () => {
     const { d, e, q, s } = whitworth(), before = structuredClone(d);
     Object.assign(pointOf(d, e.id)!, { x: 60, y: 70 });
     settle(before, d, new Set([e.id]));
@@ -235,32 +239,32 @@ describe("schizzo e foglio insieme", () => {
 describe("dall'ambiente al foglio", () => {
   it("il meccanismo si richiude con la nuova forma e le altre aste restano uguali", () => {
     const d = fourBar(40, 120, 80, 100, 60, [60, 45]), rod = d.links[1]!, s0 = shapeOf(d, rod.id);
-    const s = dim(dim(s0, rod.points[0]!, rod.points[1]!, 130), rod.points[0]!, rod.points[2]!, 70), r = applyShape(d, rod.id, s, true)!;
+    const s = dim(dim(s0, rod.points[0]!, rod.points[1]!, 130), rod.points[0]!, rod.points[2]!, 70), r = applyShape(d, rod.id, s)!;
     expect(r.adapted).toEqual([]);
     expect(d2(r.doc, rod.points[0]!, rod.points[1]!)).toBeCloseTo(130, 6); expect(d2(r.doc, rod.points[0]!, rod.points[2]!)).toBeCloseTo(70, 6);
     for (const i of [0, 2]) expect(shapeChange(d, r.doc, d.links[i]!.id)).toBeLessThan(1e-6);
-    expect(linkOf(r.doc, rod.id)!.locked).toBe(true);
+    expect(holds(r.doc, rod.id)).toBe(true);
     expect(syncValues(shapeOf(r.doc, rod.id))).toBe(0);
   });
-  it("se non si chiude si adattano le aste non bloccate, dicendo quali; se sono bloccate non si applica", () => {
-    const d = fourBar(40, 120, 80, 100), rod = d.links[1]!, s = dim(shapeOf(d, rod.id), rod.points[0]!, rod.points[1]!, 400), r = applyShape(d, rod.id, s, true)!;
+  it("se non si chiude si adattano le aste libere, dicendo quali; se sono vincolate non si applica", () => {
+    const d = fourBar(40, 120, 80, 100), rod = d.links[1]!, s = dim(shapeOf(d, rod.id), rod.points[0]!, rod.points[1]!, 400), r = applyShape(d, rod.id, s)!;
     expect(d2(r.doc, rod.points[0]!, rod.points[1]!)).toBeCloseTo(400, 6);
     expect(r.adapted.length).toBeGreaterThan(0);
-    d.links[0]!.locked = d.links[2]!.locked = true;
-    expect(applyShape(d, rod.id, s, true)).toBeNull();
+    define(d, d.links[0]!.id); define(d, d.links[2]!.id);
+    expect(applyShape(d, rod.id, s)).toBeNull();
   });
   it("fori e asole aggiunti nell'ambiente arrivano nel foglio, quelli tolti spariscono", () => {
     const { d, c, l, s } = plate(), n = removeFromShape(s, new Set([c.id]));
     n.points.push({ id: "p7", name: "S1a", x: 20, y: 0 }, { id: "p8", name: "S1b", x: 50, y: 0 }, { id: "p9", name: "D", x: 0, y: 30 });
     n.slots.push({ id: "s1", name: "S1", link: l.id, a: "p7", b: "p8", width: 9 });
-    const r = applyShape(d, l.id, n, false)!.doc;
+    const r = applyShape(d, l.id, n)!.doc;
     expect(pointOf(r, c.id)).toBeUndefined(); expect(slotOf(r, "s1")!.width).toBe(9);
     expect(d2(r, "p7", "p8")).toBeCloseTo(30, 7); expect(d2(r, l.points[0]!, "p9")).toBeCloseTo(30, 7);
     expect(parseDoc(JSON.stringify(r))).toEqual(r);
   });
-  it("una leva a telaio in due punti sposta la cerniera non bloccata", () => {
+  it("una leva a telaio in due punti sposta la cerniera non fissa", () => {
     const d = fourBar(40, 120, 80, 100), extra = addLink(d, [d.links[0]!.points[0]!, d.links[2]!.points[1]!]);
-    const s = dim(shapeOf(d, extra.id), extra.points[0]!, extra.points[1]!, 110), r = applyShape(d, extra.id, s, true)!;
+    const s = dim(shapeOf(d, extra.id), extra.points[0]!, extra.points[1]!, 110), r = applyShape(d, extra.id, s)!;
     expect(d2(r.doc, extra.points[0]!, extra.points[1]!)).toBeCloseTo(110, 6);
   });
 });
@@ -280,5 +284,65 @@ describe("misure tra elementi diversi", () => {
     const { d, lever, q, s } = whitworth(), r = withMeasure(d, { link: lever.id, length: 150 })!;
     const n = structuredClone(d); n.points.forEach((p, i) => { p.x = r[2 * i]!; p.y = r[2 * i + 1]!; });
     expect(d2(n, q.id, s.a)).toBeCloseTo(40, 6);
+  });
+});
+
+describe("elementi vincolati in parte e file di prima", () => {
+  const D = (d: MechDoc, a: string, b: string) => d2(d, a, b);
+  it("senza quote un'asta si allunga; con la sola lunghezza è vincolata del tutto", () => {
+    const d = emptyDoc(), a = addPoint(d, 0, 0), b = addPoint(d, 60, 0), l = addLink(d, [a.id, b.id]);
+    let before = structuredClone(d);
+    b.x = 90; settle(before, d, new Set([b.id]));
+    expect(D(d, a.id, b.id)).toBeCloseTo(90, 9);
+    expect(isDefined(d, l.id)).toBe(false);
+    l.sketch = dim(shapeOf(d, l.id), a.id, b.id, 90).sketch;
+    expect(isDefined(d, l.id)).toBe(true);
+    before = structuredClone(d); b.x = 200;
+    expect(settle(before, d, new Set([b.id]))).toBe(true);
+    expect(D(d, a.id, b.id)).toBeCloseTo(90, 7);
+  });
+  it("con una quota sola si muove il resto e la quota resta; la costruzione segue", () => {
+    const { d, a, b, c, l } = plate();
+    let s = dim(shapeOf(d, l.id), a.id, c.id, 60);
+    s.sketch.nodes.push({ id: "n1", x: 5, y: 40 }); s.sketch.lines.push({ id: "r1", a: a.id, b: "n1" });
+    s = must(addConstraint(s, newDimension(s, c.id, "n1")!));
+    expect(missing(s)).toBe(2);
+    const m = applyShape(d, l.id, s)!.doc, before = structuredClone(m), gap = m.links[0]!.sketch!.cons[1]!.value!;
+    Object.assign(pointOf(m, c.id)!, { x: 150, y: 40 });
+    expect(settle(before, m, new Set([c.id]))).toBe(true);
+    expect(D(m, a.id, c.id)).toBeCloseTo(60, 6); expect(holds(m, l.id)).toBe(true);
+    const t = shapeOf(m, l.id), p = t.points[2]!, n = t.sketch.nodes[0]!;
+    expect(Math.hypot(p.x - n.x, p.y - n.y)).toBeCloseTo(gap, 6);
+    const w = structuredClone(m); Object.assign(pointOf(w, b.id)!, { x: 120, y: 30 });
+    expect(settle(m, w, new Set([b.id]))).toBe(true);
+    expect(pointOf(w, b.id)!.x).toBeCloseTo(120, 6); expect(D(w, a.id, c.id)).toBeCloseTo(60, 6);
+  });
+  it("una misura libera si cambia senza diventare quota, una determinata no", () => {
+    const { a, b, c, s: s0 } = plate(), s = dim(s0, a.id, c.id, 60), r = resize(s, a.id, b.id, 100)!;
+    expect(r.points[1]!.x).toBeCloseTo(100, 7); expect(r.sketch.cons).toEqual(s.sketch.cons);
+    expect(Math.hypot(r.points[2]!.x, r.points[2]!.y)).toBeCloseTo(60, 7);
+    expect(resize(s, a.id, c.id, 80)).toBeNull();
+    const u = resize(s, a.id, c.id, -20, "x")!;
+    expect(u.points[2]!.x).toBeCloseTo(-20, 7); expect(Math.hypot(u.points[2]!.x, u.points[2]!.y)).toBeCloseTo(60, 7);
+  });
+  it("un elemento bloccato di un file di prima riceve le quote mancanti e resta uguale, anche nelle varianti", () => {
+    for (const x of EXAMPLES) {
+      const old = x.build();
+      for (const l of old.links) l.locked = true;
+      old.variants.push({ id: "v1", name: "V", doc: structuredClone(old) });
+      const d = upgradeSketches(parseDoc(JSON.stringify(old)));
+      for (const m of [d, d.variants[0]!.doc]) {
+        expect(m.points.map((p) => [p.x, p.y])).toEqual(old.points.map((p) => [p.x, p.y]));
+        for (const l of m.links) { expect(l.locked).toBeUndefined(); expect(isDefined(m, l.id), `${x.name} ${l.id}`).toBe(true); expect(holds(m, l.id)).toBe(true); }
+      }
+      expect(upgradeSketches(parseDoc(JSON.stringify(d)))).toEqual(d);
+    }
+  });
+  it("quote rimaste indietro in un file di prima: comanda il disegno, e i vincoli non più rispettati decadono", () => {
+    const { d, a, b, c, l } = plate();
+    l.sketch = { ...emptySketch(), cons: [{ id: "q1", type: "distance", a: a.id, b: b.id, value: 10 }, { id: "q2", type: "horizontal", a: a.id, b: c.id }] };
+    const at = structuredClone(d.points);
+    upgradeSketches(d);
+    expect(d.points).toEqual(at); expect(l.sketch.cons).toHaveLength(1); expect(l.sketch.cons[0]!.value).toBeCloseTo(D(d, a.id, b.id), 8);
   });
 });

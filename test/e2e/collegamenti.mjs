@@ -22,9 +22,14 @@ const count = async () => { const d = await draft(); return [d.points.length, d.
 await page.goto(url);
 await page.waitForFunction(() => document.body.dataset.ready === "1");
 await page.selectOption("#examples", "biella");
-// biella bloccata: si scollega lo stesso
+// biella vincolata nell'Editor: si scollega lo stesso
 await page.mouse.click(...await mid("B", "C"));
-await page.getByLabel("Blocca forma e misure").check();
+await page.getByRole("button", { name: "Apri Editor" }).click();
+await page.click('[data-eltool="dim"]');
+for (const c of await page.locator(".el-canvas .m-pin").all()) { const r = await c.boundingBox(); await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2); }
+await page.keyboard.press("Enter");
+await page.click("#el-actions >> text=Fine, torna al foglio");
+assert.match(await page.textContent("#properties"), /Vincolato del tutto/);
 assert.deepEqual(await rows(), ["B: con asta A–B", "C: su guida fissa"]);
 await page.locator(".joints li").first().hover();
 assert.equal(await page.locator("#viewport .m-spot").count(), 1, "il punto si evidenzia");

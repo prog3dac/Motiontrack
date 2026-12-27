@@ -140,7 +140,7 @@ function sequence(): MechDoc {
   return m.doc;
 }
 
-/** leva a squadra con asola: la manovella la fa oscillare, il braccio corto muove il corsoio. La leva è quotata e bloccata */
+/** leva a squadra con asola: la manovella la fa oscillare, il braccio corto muove il corsoio. La leva è vincolata del tutto */
 function slottedLever(): MechDoc {
   const m = new Mech("Leva a squadra con asola");
   const O: XY = [0, 0], B = polar(O, 30, 30), Q: XY = [0, -80], up = (Math.atan2(B[1] - Q[1], B[0] - Q[0]) * 180) / Math.PI;
@@ -152,7 +152,6 @@ function slottedLever(): MechDoc {
   const f = m.point([90, E[1] + Math.sqrt(120 ** 2 - (E[0] - 90) ** 2)], true);
   m.link(e, f);
   m.slide(f, 90);
-  lever.locked = true;
   lever.sketch = {
     nodes: [], lines: [{ id: "r1", a: q.id, b: t.id }, { id: "r2", a: q.id, b: e.id }], circles: [], arcs: [],
     cons: [
@@ -172,7 +171,7 @@ export const EXAMPLES: Example[] = [
   { id: "parallelogramma", name: "Parallelogramma", note: "La biella trasla senza ruotare", build: () => fourBar(50, 120, 50, 120, 60, [60, 40], "Parallelogramma articolato") },
   { id: "bilanciere", name: "Doppio bilanciere", note: "Non fa giri completi: il motore inverte", build: () => fourBar(80, 60, 80, 120, 60, [30, -50], "Doppio bilanciere") },
   { id: "glifo", name: "Glifo oscillante", note: "Ritorno rapido della limatrice", build: shaper },
-  { id: "asola", name: "Leva con asola", note: "Leva a squadra quotata e bloccata", build: slottedLever },
+  { id: "asola", name: "Leva con asola", note: "Leva a squadra con le sue quote", build: slottedLever },
   { id: "scozzese", name: "Quadro scozzese", note: "Moto sinusoidale puro", build: scotchYoke },
   { id: "hoecken", name: "Hoecken", note: "Tratto quasi rettilineo", build: hoecken },
   { id: "jansen", name: "Gamba di Jansen", note: "Meccanismo che cammina, 7 corpi mobili", build: jansen },

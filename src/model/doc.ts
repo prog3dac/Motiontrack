@@ -17,7 +17,7 @@ export interface MPoint {
   kind: PointKind;
   /** disegna la traiettoria del punto */
   trace: boolean;
-  /** cerniera a telaio con la posizione bloccata */
+  /** vincolo Fisso: la cerniera a telaio non si sposta sul foglio */
   locked?: boolean;
   /** livelli di un punto isolato; gli altri seguono gli elementi che uniscono */
   layers?: string[];
@@ -33,7 +33,7 @@ export interface MLink {
   points: string[];
   /** massa in kg, per il calcolo delle forze */
   mass?: number;
-  /** la forma non si può modificare: distanze e angoli tra i punti restano questi */
+  /** solo nei file fino alla 0.7: elemento bloccato. All'apertura diventa quote (vedi `upgradeSketches`) */
   locked?: boolean;
   /** quote e geometrie di costruzione dell'elemento */
   sketch?: MSketch;
@@ -431,7 +431,7 @@ export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number): stri
   const lm = new Map<string, string>();
   const m = (id: string) => map.get(id)!;
   for (const l of src.links) {
-    const n: MLink = { id: newId(d, "l"), name: nextLinkName(d), points: l.points.map(m), ...(l.mass ? { mass: l.mass } : {}), ...(l.locked ? { locked: true } : {}), ...(l.layers ? { layers: [...l.layers] } : {}) };
+    const n: MLink = { id: newId(d, "l"), name: nextLinkName(d), points: l.points.map(m), ...(l.mass ? { mass: l.mass } : {}), ...(l.layers ? { layers: [...l.layers] } : {}) };
     d.links.push(n);
     lm.set(l.id, n.id);
   }

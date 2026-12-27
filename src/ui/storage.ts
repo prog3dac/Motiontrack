@@ -1,5 +1,6 @@
 /** Progetti salvati nella memoria del browser; se non è disponibile si usa la memoria della pagina, e lo si dice. */
 import { type MechDoc, parseDoc } from "../model/doc";
+import { upgradeSketches } from "../sim/sketch";
 
 const PREFIX = "motiontrack.project.", DRAFT = "motiontrack.draft";
 export interface ProjectInfo { id: string; name: string; updatedAt: string }
@@ -12,6 +13,9 @@ const get = (k: string) => (persistent ? localStorage.getItem(k) : memory.get(k)
 const set = (k: string, v: string) => { if (persistent) localStorage.setItem(k, v); else memory.set(k, v); };
 const del = (k: string) => { if (persistent) localStorage.removeItem(k); else memory.delete(k); };
 const keys = () => (persistent ? Object.keys(localStorage) : [...memory.keys()]).filter((k) => k.startsWith(PREFIX));
+
+/** legge un meccanismo salvato, portandolo alle regole attuali */
+export const readFile = (text: string): MechDoc => upgradeSketches(parseDoc(text));
 
 export const newProjectId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
@@ -26,7 +30,7 @@ export function listProjects(): ProjectInfo[] {
 export function loadProject(id: string): MechDoc {
   const raw = get(PREFIX + id);
   if (!raw) throw new Error("progetto non trovato");
-  return parseDoc(JSON.stringify((JSON.parse(raw) as { doc: unknown }).doc));
+  return readFile(JSON.stringify((JSON.parse(raw) as { doc: unknown }).doc));
 }
 /** lancia un errore se la memoria del browser è piena */
 export function saveProject(id: string, doc: MechDoc) { set(PREFIX + id, JSON.stringify({ updatedAt: new Date().toISOString(), doc })); }
@@ -38,7 +42,7 @@ export function saveDraft(d: Draft) { try { set(DRAFT, JSON.stringify(d)); } cat
 export function loadDraft(): Draft | null {
   try {
     const d = JSON.parse(get(DRAFT) ?? "null") as Draft | null;
-    return d && { id: d.id, dirty: d.dirty, doc: parseDoc(JSON.stringify(d.doc)) };
+    return d && { id: d.id, dirty: d.dirty, doc: readFile(JSON.stringify(d.doc)) };
   } catch { return null; }
 }
 

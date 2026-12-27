@@ -3,11 +3,8 @@
  * Per un elemento il riferimento ha l'origine nel suo primo punto e l'asse X verso il secondo;
  * lo scheletro del foglio (`world`) usa le coordinate del foglio e non ha punti propri.
  */
-import { type ConstraintType, emptySketch, isEmptySketch, linkOf, type MConstraint, type MechDoc, type MSketch, type MSlot, pointOf, pruneSketch, slotEnds, slotsOf } from "../model/doc";
-import { slotPath } from "../model/slots";
-import { withMeasure } from "./cycle";
+import { type ConstraintType, emptySketch, linkOf, type MConstraint, type MechDoc, type MSketch, type MSlot, pointOf, pruneSketch, slotsOf } from "../model/doc";
 import { type Block, blockJacobian, blockResidual, project, rowBasis } from "./project";
-import { settle, shapeChange } from "./settle";
 
 export interface XY { x: number; y: number }
 export interface Shape { points: { id: string; name: string; x: number; y: number }[]; slots: MSlot[]; sketch: MSketch; /** scheletro: coordinate del foglio, tutto libero di muoversi */ world?: boolean }
@@ -274,47 +271,75 @@ export function removeFromShape(s: Shape, ids: ReadonlySet<string>): Shape {
   return n;
 }
 
-export interface Applied { doc: MechDoc; /** altre aste che hanno cambiato misura perché il meccanismo si chiudesse */ adapted: string[] }
-/** rimette nel meccanismo la forma definita nello schizzo; null se gli altri elementi non lo permettono */
-export function applyShape(doc: MechDoc, link: string, s: Shape, locked: boolean): Applied | null {
-  const d = structuredClone(doc), l = linkOf(d, link)!, old = [...l.points];
-  const o = pointOf(d, old[0]!)!, e = pointOf(d, old[1]!)!, th = Math.atan2(e.y - o.y, e.x - o.x), cs = Math.cos(th), sn = Math.sin(th);
-  const world = (p: XY, a: XY = o) => ({ x: a.x + cs * p.x - sn * p.y, y: a.y + sn * p.x + cs * p.y });
-  for (const p of s.points) {
-    const q = pointOf(d, p.id);
-    if (!q) d.points.push({ id: p.id, name: p.name, ...world(p), kind: "free", trace: false }); else q.name = p.name;
+// --- elementi vincolati sul foglio ---------------------------------------------------------
+/** equazioni dello schizzo di un corpo, con la numerazione delle incognite: punti del corpo, nodi, raggi */
+export function sketchSystem(s: Shape): { x0: Float64Array; res: (x: Float64Array) => number[] } { const k = setup(s); return { x0: k.x0, res: k.res }; }
+/** il corpo è vincolato del tutto: quote e vincoli determinano la posizione di ogni suo punto */
+export function isDefined(doc: MechDoc, link: string): boolean {
+  if (!linkOf(doc, link)?.sketch?.cons.length) return false;
+  const s = shapeOf(doc, link), { fixed } = freedom(s);
+  return s.points.every((p) => fixed.has(p.id));
+}
+/** misure che mancano per vincolare del tutto i punti del corpo; le geometrie di costruzione non contano */
+export function missing(s: Shape): number {
+  const { fixed, dof } = freedom(s);
+  if (!dof || s.points.every((p) => fixed.has(p.id))) return 0;
+  // i gradi di libertà dei soli punti: quelli che restano aggiungendo la posizione di ognuno
+  const pinned: Shape = { ...s, sketch: { ...s.sketch, cons: [...s.sketch.cons, ...s.points.map((p, i): MConstraint => ({ id: `t${i}`, type: "fix", a: p.id, at: [p.x, p.y] }))] } };
+  return dof - freedom(pinned).dof;
+}
+/** la forma disegnata rispetta quote e vincoli del corpo */
+export function holds(doc: MechDoc, link: string): boolean {
+  if (!linkOf(doc, link)?.sketch?.cons.length) return true;
+  const k = setup(shapeOf(doc, link));
+  return k.res(k.x0).every((r) => Math.abs(r) < 1e-6 * Math.max(10, k.S));
+}
+/** porta nodi e raggi di costruzione a rispettare i vincoli senza muovere i punti del corpo; null se non basta */
+export function follow(s: Shape): Shape | null {
+  const k = setup(s), n = 2 * s.points.length, x = project(k.x0, k.res, k.free.filter((i) => i >= n), 1e-10 * Math.max(10, k.S), 0.3 * k.S), r = x && write(s, x);
+  return r && sane(r) ? r : null;
+}
+/** la distanza tra due punti (lungo un asse, se indicato) è già determinata da quote e vincoli */
+export const isSet = (s: Shape, a: string, b: string, axis?: "x" | "y") => { const r = addConstraint(s, newDimension(s, a, b, axis)!); return !r.ok && r.why === "redundant"; };
+/** cambia una misura libera senza quotarla, rispettando quote e vincoli. Lungo un asse il valore ha il segno */
+export function resize(s: Shape, a: string, b: string, value: number, axis?: "x" | "y"): Shape | null {
+  const r = addConstraint(s, newDimension(s, a, b, axis)!);
+  if (!r.ok) return null;
+  const t = axis ? solveShape({ ...r.shape, sketch: { ...r.shape.sketch, cons: r.shape.sketch.cons.map((c) => (c.id === r.id ? { ...c, value: Math.abs(value), sign: value < 0 ? -1 : 1 } : c)) } }) : setValue(r.shape, r.id, value);
+  return t && { ...t, sketch: { ...t.sketch, cons: t.sketch.cons.filter((c) => c.id !== r.id) } };
+}
+/** aggiunge le quote che mancano perché la forma resti com'è: distanza tra i primi due punti, poi posizione di ogni altro */
+export function defineAll(s: Shape): Shape {
+  const o = s.points[0]!, e = s.points[1]!;
+  const add = (c: Omit<MConstraint, "id">) => { const r = addConstraint(s, c); if (r.ok) s = r.shape; };
+  add(newDimension(s, o.id, e.id)!);
+  for (const p of s.points.slice(2)) for (const axis of ["x", "y"] as const) {
+    if (freedom(s).fixed.has(p.id)) break;
+    add(Math.abs(p[axis]) < 1e-9 ? { type: axis === "y" ? "horizontal" : "vertical", a: o.id, b: p.id } : newDimension(s, o.id, p.id, axis)!);
   }
-  l.points = s.points.map((p) => p.id);
-  const lost = old.filter((id) => !l.points.includes(id));
-  d.points = d.points.filter((p) => !lost.includes(p.id) || p.kind === "ground" || d.links.some((x) => x.points.includes(p.id)) || d.cylinders.some((c) => c.a === p.id || c.b === p.id));
-  d.slots = [...d.slots.filter((x) => x.link !== link), ...structuredClone(s.slots)];
-  const kept = new Set(d.slots.map((x) => x.id)), pts = new Set(d.points.map((p) => p.id)), ends = slotEnds(d);
-  d.guides = d.guides.filter((g) => pts.has(g.point) && (g.on.type !== "slot" || kept.has(g.on.slot)) && (g.on.type !== "link" || g.on.link !== link || (l.points.includes(g.on.a) && l.points.includes(g.on.b))) && !ends.has(g.point));
-  d.motors = d.motors.filter((m) => m.link !== link || l.points.includes(m.pivot));
-  d.loads = d.loads.filter((x) => pts.has(x.point));
-  const k = structuredClone(s.sketch);
-  if (!isEmptySketch(k)) l.sketch = k; else delete l.sketch;
-  if (locked) l.locked = true; else delete l.locked;
-
-  const fits = (x: MechDoc) => x.guides.every((g) => {
-    if (g.on.type !== "slot") return true;
-    const w = x.slots.find((y) => y.id === (g.on as { slot: string }).slot)!, p = (id: string) => pointOf(x, id)!, path = slotPath(p(w.a), p(w.b), w.c ? p(w.c) : undefined), t = path.along(p(g.point));
-    return t > -1e-6 && t < path.length + 1e-6;
-  });
-  const q = withMeasure(d, { link, shape: new Map(s.points.map((p) => [p.id, p])) });
-  if (q) {
-    const out = structuredClone(d);
-    out.points.forEach((p, i) => { if (p.kind !== "ground") { p.x = q[2 * i]!; p.y = q[2 * i + 1]!; } });
-    if (fits(out)) return { doc: out, adapted: [] };
+  return s;
+}
+/**
+ * Porta un file appena letto alle regole attuali, con le varianti. Fino alla 0.7 un elemento si bloccava, e le quote di uno
+ * non bloccato potevano restare indietro: comanda la forma disegnata. Gli elementi bloccati ricevono le quote mancanti.
+ */
+export function upgradeSketches(doc: MechDoc): MechDoc {
+  for (const v of doc.variants) upgradeSketches(v.doc);
+  for (const l of doc.links) {
+    const locked = l.locked;
+    delete l.locked;
+    if (l.sketch?.cons.length && !holds(doc, l.id)) {
+      const s = shapeOf(doc, l.id);
+      syncValues(s);
+      let t = follow(s);
+      if (!t) {
+        // un vincolo che il disegno non rispetta più decade
+        t = { ...s, sketch: { ...s.sketch, cons: [] } };
+        for (const c of s.sketch.cons) t = follow({ ...t, sketch: { ...t.sketch, cons: [...t.sketch.cons, c] } }) ?? t;
+      }
+      l.sketch = t.sketch;
+    }
+    if (locked && !isDefined(doc, l.id)) l.sketch = defineAll(shapeOf(doc, l.id)).sketch;
   }
-  // non si chiude: l'elemento prende la forma voluta dov'è, e le aste non bloccate si adattano
-  const anchor = s.points.find((p) => pointOf(d, p.id)!.kind === "ground") ?? s.points[0]!, A = pointOf(d, anchor.id)!, ref = { x: A.x, y: A.y }, off = world(anchor, { x: 0, y: 0 });
-  const out = structuredClone(d);
-  for (const p of s.points) { const w = world(p, { x: ref.x - off.x, y: ref.y - off.y }), t = pointOf(out, p.id)!; if (t.locked && Math.hypot(t.x - w.x, t.y - w.y) > 1e-6) return null; t.x = w.x; t.y = w.y; }
-  // le forme da conservare sono quelle di prima, tranne quella appena definita
-  const shapes = structuredClone(d);
-  for (const p of s.points) Object.assign(pointOf(shapes, p.id)!, { x: pointOf(out, p.id)!.x, y: pointOf(out, p.id)!.y });
-  if (!settle({ ...d, links: d.links.filter((x) => x.id !== link) }, out, new Set(l.points))) return null;
-  if (shapeChange(shapes, out, link) > 1e-5 || out.links.some((x) => x.id !== link && x.locked && shapeChange(d, out, x.id) > 1e-5)) return null;
-  return { doc: out, adapted: out.links.filter((x) => x.id !== link && shapeChange(doc, out, x.id) > 1e-4).map((x) => x.id) };
+  return doc;
 }
