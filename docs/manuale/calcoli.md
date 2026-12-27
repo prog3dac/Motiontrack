@@ -63,7 +63,7 @@ bisezione, come per una manovella che non fa il giro. Il gioco tra perno e asola
 La legge dà l'alzata s in funzione dell'angolo di camma φ. Da s si ricava la posizione W(φ) del cedente sul foglio:
 
 - punteria: W = W₀ + s·u, con u direzione della guida, dalla parte che allontana dal centro;
-- leva oscillante: W ruota di s gradi attorno alla sua cerniera, sempre allontanandosi.
+- leva oscillante: W ruota di s gradi attorno alla sua cerniera, sempre allontanandosi. Un'alzata scritta in mm è un arco: s = mm · 180 / (π·R), con R distanza del rullo dalla cerniera.
 
 In una lineare φ è la corsa della piastra in mm e l'alzata allontana dalla sua guida.
 

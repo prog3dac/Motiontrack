@@ -159,6 +159,16 @@ for (const type of [...TYPES, ...PLATES]) {
     assert.match(await status(), /1 GDL/); assert.equal(await page.locator("#issues .error").count(), 0, `${type} ${to}`);
   }
 }
+// l'alzata di una leva si scrive in gradi o in mm al rullo, senza cambiare il moto
+await menu("new"); await kind("roller"); await page.getByLabel("Cedente della camma nuova").selectOption({ label: "Leva oscillante" }); await drag(await at(400, 500), await at(400, 380));
+const lift = () => page.getByLabel("Alzata a fine tratto 1", { exact: true }).inputValue(), num = async () => Number((await lift()).replace(",", ".")), outline = () => page.locator(".m-disc").first().getAttribute("d");
+const deg0 = await num(), shape0 = await outline(), arm = Number((await props()).match(/Lunghezza della leva([\d,]+)/)[1].replace(",", "."));
+await page.getByLabel("Alzata in", { exact: true }).selectOption({ label: "Millimetri al rullo" });
+assert.match(await props(), /Alzata mm/); near(await num(), (deg0 * Math.PI * arm) / 180, 0.02); assert.equal(await outline(), shape0);
+await shot("alzata-mm");
+await set("Alzata a fine tratto 1", 14); assert.equal((await draft()).cams[0].law[0].to, 14); assert.match(await props(), /Alzata massima[\d,]+ mm · [\d,]+°/);
+await page.keyboard.press("Escape"); await page.keyboard.press("Control+z"); await page.keyboard.press("Control+z");
+assert.equal((await draft()).cams[0].mm, undefined);
 // un cedente che muove altro non si sostituisce
 await page.selectOption("#examples", "bilanciere-camma");
 const own = await page.locator(".m-disc").boundingBox(); await page.mouse.click(own.x + own.width * 0.25, own.y + own.height * 0.6);
