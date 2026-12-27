@@ -84,9 +84,12 @@ margine rimasto ai due estremi. Per togliere il perno dall'asola, cambia il suo 
 Con lo strumento **Camma** (E) trascina dal centro di rotazione al **cedente**, cioè al pezzo mosso dalla camma. Il centro è una cerniera a telaio, o un punto
 vuoto che lo diventa.
 
-- Se finisci **nel vuoto** nasce una punteria con lo stelo e le sue guide.
-- Se finisci su un **corsoio** a guida fissa, o su un'**asta incernierata a telaio**, la camma muove quello. Nel secondo caso il cedente è un bilanciere.
+- Se finisci **nel vuoto** nasce il cedente scelto nella palette: una **punteria**, con lo stelo e le sue guide, o una **leva oscillante**, con il rullo in punta e la cerniera a telaio.
+- Se finisci su un **corsoio** a guida fissa, o su un'**asta incernierata a telaio**, la camma muove quello. Nel secondo caso il cedente è una leva oscillante.
 - Se nel centro c'è già un'asta, la camma si cala su quella: più camme sullo stesso centro girano insieme.
+
+Punteria e leva si scambiano anche dal pannello della camma, voce **Cedente**: rullo e raggio base restano uguali, l'alzata si converte tra mm e gradi e il carico
+passa al rullo. Se il cedente muove altri elementi il cambio non si fa: prima va scollegato.
 
 ### Tipi
 
@@ -95,11 +98,10 @@ Con lo strumento attivo il tipo si sceglie nella palette; dopo si cambia dal pan
 | Tipo | Come lavora | Trattiene il cedente |
 |---|---|---|
 | Rullo | Rullo sul profilo esterno. Con raggio 0 è una punta | No |
-| Piattello | Faccia piana, perpendicolare alla guida. Con un bilanciere la faccia è l'asta stessa | No |
 | Rullo in gola | Il rullo corre in una gola scavata nel disco | Sì |
 | Interna | Il rullo sta dentro un anello e l'alzata lo spinge verso il centro | No |
 | Coniugate | Due camme sullo stesso albero, due rulli sullo stesso cedente. Il secondo profilo si ricava dal primo | Sì |
-| A quadro | La camma sta tra due facce parallele. Solo su guida | Sì |
+| A verme | Tamburo con una gola a elica: girando sposta il rullo lungo il proprio asse | Sì |
 | Lineare | Una piastra che trasla su una guida, con rullo sul profilo o in gola | Con la gola |
 
 Dove la camma non trattiene il cedente serve una molla, un peso o un'altra forza che lo tenga a contatto.
@@ -107,7 +109,14 @@ Dove la camma non trattiene il cedente serve una molla, un peso o un'altra forza
 Per una **lineare** parti da un corsoio su guida fissa, oppure dal vuoto: in quel caso nascono la piastra, le sue guide e il cilindro che la tira. La piastra può
 essere mossa anche da una biella. Deve avere due punti su guide parallele, altrimenti potrebbe girare.
 
-Le camme cilindriche e frontali non stanno in un piano e non si possono disegnare. Una cilindrica si può studiare sviluppata, come lineare con rullo in gola.
+Una camma **a verme** si vede dall'alto: l'asse del tamburo sta nel foglio, parte dal centro della camma e il rullo sta sopra il tamburo. La rotazione avviene fuori dal
+foglio, quindi si vedono la gola che scorre e una freccia con il verso in cui si muove la superficie visibile. Trascina dal centro nella direzione dell'asse.
+
+- Un giro del tamburo è un ciclo completo: il rullo va e torna. Una gola lunga più giri non è prevista.
+- Il tamburo non può portare altre camme o aste, che girerebbero nel piano.
+- Il rullo deve stare vicino all'asse. Con una leva percorre un arco: se se ne scosta di oltre il 40% del raggio del tamburo compare un avviso.
+
+Le camme frontali, con la gola sulla faccia di un disco che spinge lungo l'asse, non sono previste.
 
 ### Misure
 
@@ -116,19 +125,19 @@ Un clic sulla camma apre il suo pannello:
 | Misura | Significato |
 |---|---|
 | Raggio base | Distanza del profilo dal centro ad alzata zero. In una camma interna è il raggio più grande. Per una lineare è l'altezza sulla guida della piastra |
+| Distanza iniziale | Per una camma a verme, la distanza del rullo dal centro ad alzata zero |
+| Raggio tamburo | Per una camma a verme. Un tamburo più grande abbassa l'angolo di pressione; quello proposto lo tiene a 28° |
 | Raggio base 2 | Quello della seconda camma coniugata. Da qui si ricava la distanza tra i rulli, o l'angolo tra i bracci |
 | Raggio rullo | 0 per una punta |
 | Parte da | Punto della legge in cui si trova la camma nella posizione disegnata. Cambiarlo gira la camma; in una lineare sposta il profilo sulla piastra |
 | Avanza verso | Per una lineare, il verso di moto della piastra in cui si legge la legge |
 | Disassamento | Distanza della guida dal centro. Si cambia spostando il cedente di lato |
-| Contatto | Per una faccia piana, il tratto che la camma tocca in un giro: il piattello deve coprirlo tutto |
 
-La **legge di alzata** è divisa in tratti che fanno 360° in tutto. Per ognuno si scrivono i gradi, l'alzata a fine tratto (mm per una punteria, gradi per un
-bilanciere) e la legge di moto. Un tratto che lascia uguale l'alzata è una sosta. Allungando un tratto si accorcia il successivo.
+La **legge di alzata** è divisa in tratti che fanno 360° in tutto. Per ognuno si scrivono i gradi, l'alzata a fine tratto (mm per una punteria, gradi per una
+leva) e la legge di moto. Un tratto che lascia uguale l'alzata è una sosta. Allungando un tratto si accorcia il successivo.
 I tratti si leggono nel verso del motore: se lo inverti, il profilo si specchia e la legge resta quella scritta.
 
-- In una camma **a quadro** si scrivono solo i primi 180°, da zero all'alzata: gli altri ripetono gli stessi tratti al contrario. Solo così le due facce restano sempre a contatto.
-- In una **lineare** i tratti sono in mm di corsa della piastra e la loro somma è libera. L'alzata parte da zero e, finiti i tratti, resta all'ultimo valore.
+In una **lineare** i tratti sono in mm di corsa della piastra e la loro somma è libera. L'alzata parte da zero e, finiti i tratti, resta all'ultimo valore.
 
 Cambiando raggio base, rullo o legge le aste restano uguali e si sposta il cedente. Trascinando il cedente sul foglio cambia invece il raggio base.
 Cambiando tipo il cedente resta dov'è. Trascinando la camma si sposta tutto insieme.
@@ -137,14 +146,15 @@ Cambiando tipo il cedente resta dov'è. Trascinando la camma si sposta tutto ins
 
 Due avvisi non impediscono la simulazione:
 
-- **Sottotaglio**: il rullo è troppo grande per la curva, o la salita troppo rapida per il piattello, e il profilo vero non darebbe la legge scritta.
-- **Angolo di pressione** oltre 30° per una punteria o 45° per un bilanciere: la spinta è troppo di lato e il cedente può impuntarsi. Sono limiti di massima. Con una faccia piana l'angolo è sempre zero.
+- **Sottotaglio**: il rullo è troppo grande per la curva e il profilo vero non darebbe la legge scritta.
+- **Angolo di pressione** oltre 30° per una punteria o 45° per una leva: la spinta è troppo di lato e il cedente può impuntarsi. Sono limiti di massima.
 
-In entrambi i casi aiuta un raggio base più grande o un tratto più lungo.
+In entrambi i casi aiuta un raggio base, o del tamburo, più grande oppure un tratto più lungo.
 
 Nel calcolo il cedente resta sempre a contatto. Con dei carichi, i Risultati riportano la **spinta** della camma: dove è negativa il cedente si staccherebbe, oppure,
-nei tipi che lo trattengono, lavora il lato opposto (l'altro fianco della gola, l'altro rullo o l'altra faccia). Il gioco tra i due lati è zero. La molla si può
-rappresentare con una forza costante sul cedente. I profili si esportano in scala 1:1 con il DXF; il bordo esterno di anelli, gole e piastre serve solo al disegno e non viene esportato.
+nei tipi che lo trattengono, lavora il lato opposto (l'altro fianco della gola o l'altro rullo). Il gioco tra i due lati è zero. La molla si può
+rappresentare con una forza costante sul cedente. I profili si esportano in scala 1:1 con il DXF; il bordo esterno di anelli, gole, piastre e tamburi serve solo al disegno e non viene esportato. Di una
+camma a verme si esportano i due fianchi della gola sviluppati in piano, di fianco al tamburo: la lunghezza è quella della circonferenza.
 
 ## Quotare e bloccare un elemento
 

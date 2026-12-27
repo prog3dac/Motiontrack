@@ -2,15 +2,15 @@
 
 ## 0.6.0 (27 dicembre 2026)
 
-- Camme: strumento Camma (E), dal centro di rotazione al cedente. Muovono una punteria su guida, anche disassata, o un bilanciere.
-- Sette tipi: rullo, piattello, rullo in gola, interna ad anello, coniugate con due rulli, a quadro (larghezza costante) e lineare su una piastra che trasla.
+- Camme: strumento Camma (E), dal centro di rotazione al cedente. Muovono una punteria su guida, anche disassata, o una leva oscillante con il rullo in punta; si scambiano dal pannello.
+- Sei tipi: rullo, rullo in gola, interna ad anello, coniugate con due rulli, a verme (tamburo con gola a elica, visto dall'alto) e lineare su una piastra che trasla.
   Il tipo si sceglie con lo strumento e si cambia dal pannello.
 - Legge di alzata a tratti: gradi, alzata e legge di moto di ognuno. Il profilo si ricava da lì e si aggiorna subito.
-- Raggio base, raggio del rullo e punto di partenza; angolo di pressione, raggio minimo del profilo, tratto toccato del piattello, avvisi di sottotaglio e di impuntamento.
+- Raggio base, raggio del rullo e punto di partenza; angolo di pressione, raggio minimo del profilo, avvisi di sottotaglio e di impuntamento.
 - Spinta della camma sul cedente, con avviso dove si staccherebbe; per i tipi che guidano nei due versi, la spinta su ognuno dei due lati. Grafici di alzata, angolo di pressione e spinta.
 - Profilo della camma nel DXF, sul layer CAMME, e nell'SVG. Alzata e angolo di pressione nel CSV.
 - Legge polinomiale 3-4-5, anche per motori alternati e cilindri.
-- Otto meccanismi pronti con camme, almeno uno per tipo.
+- Sette meccanismi pronti con camme, almeno uno per tipo.
 
 ## 0.5.3 (27 dicembre 2026)
 

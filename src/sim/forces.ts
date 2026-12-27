@@ -3,7 +3,6 @@
  * Jᵀλ = M·q̈ − F. Da λ si ricavano coppia dei motori, spinta dei cilindri e reazioni nelle cerniere.
  */
 import { corePoints, loadOf, type MechDoc, pointOf } from "../model/doc";
-import { isFlat } from "./cam";
 import type { Cycle } from "./cycle";
 import { buildSystem, Factor, jacobian } from "./system";
 
@@ -39,7 +38,7 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
   // le cerniere: punti a telaio, o con almeno due elementi collegati
   const pins = doc.points.filter((p) => {
     const k = doc.links.filter((l) => l.points.includes(p.id)).length + doc.cylinders.filter((y) => y.a === p.id || y.b === p.id).length;
-    return p.kind === "ground" ? k > 0 : k > 1 || (k > 0 && doc.guides.some((g) => g.point === p.id && g.on.type === "slot")) || (k > 0 && doc.cams.some((c) => c.point === p.id && !isFlat(c)));
+    return p.kind === "ground" ? k > 0 : k > 1 || (k > 0 && doc.guides.some((g) => g.point === p.id && g.on.type === "slot")) || (k > 0 && doc.cams.some((c) => c.point === p.id));
   });
   const out: Forces = {
     drivers: s.drivers.map((d) => ({
@@ -94,8 +93,8 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
     s.rows.forEach((r, i) => {
       if (r.owner === null) return;
       const F = f[ownerIndex.get(r.owner)!]!;
-      // sul perno di un rullo la spinta arriva dalla camma; altrove passa dal corpo del cedente
-      const apart = !!r.body && (!r.mate || !r.pin || swap.includes(i)), B = apart ? f[ownerIndex.get(r.body!)!]! : F;
+      // sul perno del primo rullo la spinta arriva dalla camma; quella del secondo passa dal corpo del cedente
+      const apart = swap.includes(i), B = apart ? f[ownerIndex.get(r.body!)!]! : F;
       jac(i)(q, k.drive, (co, val) => { (apart && !r.side!(co) ? B : F)[co]! += val * lam[i]!; });
     });
     doc.cams.forEach((x, j) => { const i = camRow.get(x.id)!, l = lam[i] ?? 0; out.cams[j]!.force.push(swap.includes(i) ? -l : l); });

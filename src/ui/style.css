@@ -201,6 +201,8 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
 .m-disc.back { fill: var(--body); }
 .m-cam.sel .m-disc { stroke: var(--accent); }
 .m-cam.bad .m-disc { stroke: var(--error); }
+.m-groove { fill: var(--sheet); stroke: var(--ink); stroke-linejoin: round; }
+.m-spin { fill: none; stroke: var(--accent); stroke-linecap: round; stroke-linejoin: round; }
 .m-base { fill: none; stroke: var(--accent); }
 .m-roller { fill: var(--sheet); stroke: var(--ink); }
 .m-roller.sel { stroke: var(--accent); }

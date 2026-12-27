@@ -11,7 +11,7 @@ import { disconnect, type Joint, jointsOf, sharedPoints, splitAll } from "../mod
 import { lineAngleAt, skeletonExtent, type Snap, snapTo } from "../model/skeleton";
 import { nearestInSlot, slotPath } from "../model/slots";
 import { type Analysis, analyse, describe, family, transmission } from "../sim/analysis";
-import { camDir, camMotion, camPlace, camReport, camSeries, camShape, camTypes, followerOf, isFlat, isMirrorLaw, isPlate, isPositive, lawAt, mirrorLaw, pressLimit } from "../sim/cam";
+import { camDir, camMotion, camPlace, camReport, camSeries, camShape, camTypes, drumFor, followerOf, isPlate, isPositive, lawAt, pressLimit } from "../sim/cam";
 import { type Cycle, computeCycle, linkAngle, withGround, withBase, type Sample, sampleAt, withMeasure, withPose, withRotation } from "../sim/cycle";
 import { mainMotor, programTime } from "../sim/drive";
 import { computeForces, type Forces, hasLoads } from "../sim/forces";
@@ -53,7 +53,7 @@ const TOOLS: { id: Tool; name: string; key: string; icon: string; hint: string }
   { id: "cylinder", name: "Cilindro", key: "c", icon: `<path d="M5 25 L8 22.5"/><path d="M7 18.5 L17 10 L22 16 L12 24.5 Z"/><path d="M15 17 L30 5"/><circle cx="30" cy="5" r="1.8"/>`,
     hint: "Cilindro: trascina dall'attacco della camicia a quello dello stelo." },
   { id: "cam", name: "Camma", key: "e", icon: `<path d="M11 21 C5 13 12 6 19 9 C27 5 32 12 27 18 C24 27 16 28 11 21 Z"/><circle cx="18" cy="17" r="2.4"/><circle cx="10" cy="7" r="4"/>`,
-    hint: "Camma: trascina dal centro di rotazione al cedente. Nel vuoto nasce una punteria; su un'asta incernierata, un bilanciere." },
+    hint: "Camma: trascina dal centro di rotazione al cedente. Nel vuoto nasce una punteria o una leva oscillante; su un'asta che c'è già il rullo si mette lì." },
   { id: "ground", name: "Cerniera a telaio", key: "t", icon: `<circle cx="18" cy="9" r="3"/><path d="M16.5 11.5 L11 21 H25 L19.5 11.5 M8 21 H28 M12 21l-3 4M17 21l-3 4M22 21l-3 4M27 21l-3 4"/>`,
     hint: "Telaio: fai clic su un punto per fissarlo o liberarlo." },
   { id: "guide", name: "Corsoio su guida", key: "g", icon: `<rect x="10" y="9" width="16" height="10"/><circle cx="18" cy="14" r="2"/><path d="M5 19 H31 M10 19l-3 4M16 19l-3 4M22 19l-3 4M28 19l-3 4"/>`,
@@ -612,13 +612,12 @@ export function start() {
     return out;
   }
   const CAM_LIFT = { slide: "mm", rocker: "°" } as const;
-  const CAM_NAMES: Record<CamType, string> = { roller: "Rullo", flat: "Piattello", groove: "Rullo in gola", ring: "Interna", twin: "Coniugate", yoke: "A quadro" };
+  const CAM_NAMES: Record<CamType, string> = { roller: "Rullo", groove: "Rullo in gola", ring: "Interna", twin: "Coniugate", barrel: "A verme" };
   const CAM_NOTES: Partial<Record<CamType, string>> = {
-    flat: "Il cedente tocca la camma con una faccia piana, che con un bilanciere è l'asta stessa.",
     groove: "La gola guida il rullo nei due versi: non serve una molla. Nella realtà il rullo ha un piccolo gioco e cambia fianco quando la spinta si inverte.",
     ring: "Il rullo sta dentro l'anello e l'alzata lo spinge verso il centro.",
     twin: "Due camme sullo stesso albero e due rulli sullo stesso cedente: una lo spinge all'andata, l'altra al ritorno. Il secondo profilo si ricava dal primo.",
-    yoke: "La camma sta tra due facce parallele e guida il cedente nei due versi. Si scrive solo la prima metà della legge, che va da zero all'alzata: l'altra è la stessa al contrario.",
+    barrel: "Tamburo con una gola a elica, visto dall'alto. Gira attorno al suo asse, che sta nel foglio, e sposta il rullo lungo l'asse nei due versi. Un giro del tamburo è un ciclo.",
   };
   /** cambia la camma tenendo il raggio base (o portandolo a `base`): si sposta il cedente, le aste restano uguali */
   function camEdit(id: string, fn: (c: MCam) => boolean | void, base?: number): boolean {
@@ -634,14 +633,36 @@ export function start() {
   }
   /** cambia tipo lasciando il cedente dov'è */
   function setCamType(id: string, type: CamType): boolean {
-    const c = camOf(doc, id)!, was = camMotion(doc, c), top = Math.max(...c.law.map((s) => s.to));
+    const c = camOf(doc, id)!, was = camMotion(doc, c);
     c.type = type;
     if (type === "twin") c.base2 ??= Math.max(1, Math.round((was?.base ?? 20) * 2) / 2);
-    if (type === "yoke" && !isMirrorLaw(c.law)) {
-      c.law = mirrorLaw([{ deg: 120, to: top, profile: c.law[0]!.profile }, { deg: 60, to: top, profile: c.law[0]!.profile }]);
-      toast("Una camma a quadro vuole la discesa uguale alla salita: legge riscritta con la stessa alzata");
-    }
+    if (type === "barrel") c.drum ??= drumFor(c, was?.unit ?? 1);
     if (was && !camMotion(doc, c)) { toast("Qui questo tipo non si può costruire: sposta prima il cedente"); return false; }
+    return true;
+  }
+  /** scambia punteria e leva oscillante tenendo rullo, raggio base e corsa. Solo se il cedente non muove altro, per non togliere pezzi non nominati */
+  function setFollower(id: string, lever: boolean): boolean {
+    const c = camOf(doc, id)!, was = camMotion(doc, c), Q = pointOf(doc, c.point)!, O = pointOf(doc, c.pivot)!, old = linksAt(doc, Q.id).filter((l) => l.id !== c.link), l = old[0];
+    if (!was) { toast("Prima sistema la camma: il motivo è negli avvisi in alto"); return false; }
+    const end = l && pointOf(doc, l.points.find((p) => p !== Q.id)!), own = (p: string) => linksAt(doc, p).length === 1 && !doc.cylinders.some((y) => y.a === p || y.b === p) && !doc.cams.some((k) => k.id !== id && (k.pivot === p || k.point === p)) && !doc.motors.some((m) => m.pivot === p);
+    if (old.length > 1 || (l && (l.points.length > 2 || l.locked || l.sketch || !own(Q.id) || !own(end!.id) || doc.guides.some((g) => g.on.type === "link" && g.on.link === l.id)))) {
+      toast("Il cedente muove altri elementi o è bloccato: prima scollegali, poi cambialo"); return false;
+    }
+    // carico e massa passano al rullo e al cedente nuovo
+    const load = end && loadOf(doc, end.id), at = loadOf(doc, Q.id);
+    if (load) setLoad(doc, Q.id, { fx: load.fx + (at?.fx ?? 0), fy: load.fy + (at?.fy ?? 0), resist: load.resist + (at?.resist ?? 0), mass: load.mass + (at?.mass ?? 0) });
+    doc.guides = doc.guides.filter((g) => g.point !== Q.id && g.point !== end?.id);
+    if (l) { doc.links = doc.links.filter((x) => x !== l); doc.points = doc.points.filter((p) => p !== end); }
+    const P = dist(O, Q), size = was.linear ? was.pitch : P, [ux, uy] = was.linear ? [was.up.x, was.up.y] : [(Q.x - O.x) / P, (Q.y - O.y) / P];
+    addFollower(Q, ux, uy, size, lever);
+    if (l?.mass) linksAt(doc, Q.id).find((x) => x.id !== c.link)!.mass = l.mass;
+    prune(doc);
+    const now = camMotion(doc, c);
+    if (!now) { toast("Qui questo cedente non si può costruire: sposta prima il rullo"); return false; }
+    for (const s of c.law) s.to = Math.round((s.to * was.unit * 10) / now.unit) / 10;
+    const q = withBase(doc, id, was.base);
+    if (!q || !place(q, "questo cedente")) return false;
+    if (load) toast(`Il carico in ${end!.name} è passato al rullo ${Q.name}`);
     return true;
   }
   function lawChart(c: MCam, now = c.phase): Node {
@@ -655,14 +676,9 @@ export function start() {
   }
   /** tratti della legge: gradi (o mm), alzata a fine tratto, legge di moto. In un giro, allungando un tratto si accorcia il successivo */
   function lawTable(c: MCam, unit: string): Node[] {
-    const half = c.type === "yoke" && isMirrorLaw(c.law), linear = !!c.linear, n = half ? c.law.length / 2 : c.law.length, along = linear ? "Corsa mm" : "Gradi", turn = half ? 180 : 360;
+    const linear = !!c.linear, n = c.law.length, along = linear ? "Corsa mm" : "Gradi";
     const grid = el("div", { className: "cam-law" }, ...["", along, `Alzata ${unit}`, "Legge", ""].map((t) => el("span", { textContent: t })));
-    /** modifica i tratti mostrati; di una camma a quadro la seconda metà segue la prima */
-    const change = (fn: (law: MCamStep[]) => boolean | void) => edit(() => camEdit(c.id, (k) => {
-      const law = half ? k.law.slice(0, n) : k.law;
-      if (fn(law) === false) return false;
-      if (half) k.law = mirrorLaw(law);
-    }));
+    const change = (fn: (law: MCamStep[]) => boolean | void) => edit(() => camEdit(c.id, (k) => fn(k.law)));
     const cell = (value: number, name: string, apply: (v: number, law: MCamStep[]) => boolean | void) => {
       const i = el("input", { type: "text", inputMode: "decimal", value: show(value) });
       i.setAttribute("aria-label", name);
@@ -670,7 +686,7 @@ export function start() {
       i.onkeydown = (e) => { if (e.key === "Enter") i.blur(); };
       return i;
     };
-    c.law.slice(0, n).forEach((s, i) => {
+    c.law.forEach((s, i) => {
       const before = i ? c.law[i - 1]!.to : linear ? 0 : c.law[c.law.length - 1]!.to, still = s.to === before;
       const kind = el("select", {}, ...(still ? [el("option", { value: s.profile, textContent: "Sosta" })] : PROFILES.map(([v, t]) => el("option", { value: v, textContent: t }))));
       kind.value = s.profile; kind.disabled = still;
@@ -681,32 +697,26 @@ export function start() {
       const deg = cell(s.deg, `${linear ? "Corsa" : "Gradi"} del tratto ${i + 1}`, (v, law) => {
         if (linear) { if (!(v > 0)) { toast("La corsa di un tratto deve essere maggiore di zero"); return false; } law[i]!.deg = v; return; }
         const next = law[(i + 1) % n]!, left = next.deg + s.deg - v;
-        if (n < 2 || !(v > 0) || !(left > 1e-9)) { toast(n < 2 ? `Con un solo tratto i gradi sono ${turn}` : `Al massimo ${show(next.deg + s.deg)}°: i gradi si prendono dal tratto successivo`); return false; }
+        if (n < 2 || !(v > 0) || !(left > 1e-9)) { toast(n < 2 ? `Con un solo tratto i gradi sono 360` : `Al massimo ${show(next.deg + s.deg)}°: i gradi si prendono dal tratto successivo`); return false; }
         law[i]!.deg = v; next.deg = left;
       });
-      grid.append(el("span", { textContent: String(i + 1) }), deg, cell(s.to, `Alzata a fine tratto ${i + 1}`, (v, law) => {
-        law[i]!.to = v;
-        // la metà scritta di una camma a quadro finisce sempre all'alzata massima
-        if (half) { if (i < n - 1) law[n - 1]!.to = Math.max(v, law[n - 1]!.to); else for (const x of law) x.to = Math.min(x.to, v); }
-      }), kind, rm);
+      grid.append(el("span", { textContent: String(i + 1) }), deg, cell(s.to, `Alzata a fine tratto ${i + 1}`, (v, law) => { law[i]!.to = v; }), kind, rm);
     });
     const add = button("Aggiungi tratto", () => change((law) => {
       // si divide a metà il tratto più lungo
-      const i = law.reduce((b, s, j) => (s.deg > law[b]!.deg ? j : b), 0), s = law[i]!, from = i ? law[i - 1]!.to : linear || half ? 0 : law[law.length - 1]!.to;
+      const i = law.reduce((b, s, j) => (s.deg > law[b]!.deg ? j : b), 0), s = law[i]!, from = i ? law[i - 1]!.to : linear ? 0 : law[law.length - 1]!.to;
       s.deg /= 2;
       law.splice(i, 0, { ...s, to: (from + s.to) / 2 });
     }));
-    add.disabled = n >= (half ? 18 : 36);
+    add.disabled = n >= 36;
     return [grid, el("div", { className: "actions" }, add), note(linear ? "L'alzata parte da zero e, finiti i tratti, resta all'ultimo valore. Un tratto che lascia uguale l'alzata è una sosta."
-      : `I tratti fanno sempre ${turn}°: allungandone uno si accorcia il successivo. Un tratto che lascia uguale l'alzata è una sosta.`)];
+      : `I tratti fanno sempre 360°: allungandone uno si accorcia il successivo. Un tratto che lascia uguale l'alzata è una sosta.`)];
   }
   /** misure ricavate dal profilo, con in evidenza quelle fuori dai limiti consigliati */
-  function camTable(c: MCam, m: NonNullable<ReturnType<typeof camMotion>>, first: [string, string][], press: string | null, last: [string, string, boolean?][] = []) {
+  function camTable(c: MCam, m: NonNullable<ReturnType<typeof camMotion>>, first: [string, string][], press: string, last: [string, string, boolean?][] = []) {
     const r = camReport(c, m), rows: [string, string, boolean?][] = [...first];
-    if (press) rows.push(["Angolo di pressione", press, r.press > pressLimit(m)]);
-    rows.push(["Raggio minimo profilo", r.radius === Infinity ? "–" : r.radius < 0 ? "sottotaglio" : `${fmt(r.radius, 1)} mm`, r.radius < 0]);
-    if (isFlat(c)) rows.push([m.type === "slide" ? "Contatto dall'asse" : "Contatto dalla cerniera", `da ${fmt(r.reach[0], 1)} a ${fmt(r.reach[1], 1)} mm`]);
-    if (m.mate) rows.push([c.type === "yoke" ? "Larghezza del quadro" : m.type === "slide" ? "Distanza tra i rulli" : "Angolo tra i bracci", `${show(m.mate.gap, 2)}${c.type === "twin" && m.type === "rocker" ? "°" : " mm"}`]);
+    rows.push(["Angolo di pressione", press, r.press > pressLimit(m)], ["Raggio minimo profilo", r.radius === Infinity ? "–" : r.radius < 0 ? "sottotaglio" : `${fmt(r.radius, 1)} mm`, r.radius < 0]);
+    if (m.mate) rows.push([m.type === "slide" ? "Distanza tra i rulli" : "Angolo tra i bracci", `${show(m.mate.gap, 2)}${m.type === "rocker" ? "°" : " mm"}`]);
     rows.push(...last);
     const t = table(rows.map(([a, b]): [string, string] => [a, b]));
     t.querySelectorAll("td:last-child").forEach((x, i) => x.classList.toggle("warn", !!rows[i]![2]));
@@ -716,15 +726,17 @@ export function start() {
     const m = camMotion(doc, c), f = followerOf(doc, c), roll = pointOf(doc, c.point)!.name, types = camTypes(doc, c), at = c.linear ? "mm" : "°";
     const out: Node[] = [h2(`Camma ${c.name}`), textField("Nome", c.name, (s) => { camOf(doc, c.id)!.name = s; }),
       choice("Tipo", c.type, (types.includes(c.type) ? types : [c.type, ...types]).map((t): [string, string] => [t, CAM_NAMES[t]]), (v) => setCamType(c.id, v as CamType))];
+    if (f) out.push(choice("Cedente", f.type, [["slide", "Punteria"], ["rocker", "Leva oscillante"]], (v) => setFollower(c.id, v === "rocker")));
     if (CAM_NOTES[c.type]) out.push(note(CAM_NOTES[c.type]!));
     if (!m || !f) out.push(note(f ? "La camma così non si può costruire: il motivo è negli avvisi in alto." : `Il cedente ${roll} deve stare su una guida fissa, oppure su un'asta con una cerniera a telaio.`));
     else {
       const r = camReport(c, m);
-      out.push(camTable(c, m, [["Cedente", f.type === "slide" ? `Punteria in ${roll}` : `Bilanciere ${linkTitle(f.link).replace(/^\S+ /, "")}`], ...(f.type === "slide" && !c.linear ? [["Disassamento", `${show(m.offset, 2)} mm`] as [string, string]] : [])],
-        isFlat(c) ? null : `${fmt(r.press, 1)}° a ${fmt(r.pressAt, 0)}${c.linear ? " mm" : "°"}`),
-        field(c.linear ? "Altezza base" : "Raggio base", m.base, "mm", (n) => camEdit(c.id, () => {}, n), (n) => n > 0),
+      out.push(camTable(c, m, f.type === "rocker" ? [["Lunghezza della leva", `${show(m.unit * 180 / Math.PI, 2)} mm`]] : c.linear ? [] : [["Disassamento", `${show(m.offset, 2)} mm`]],
+        `${fmt(r.press, 1)}° a ${fmt(r.pressAt, 0)}${c.linear ? " mm" : "°"}`),
+        field(c.linear ? "Altezza base" : m.axis ? "Distanza iniziale" : "Raggio base", m.base, "mm", (n) => camEdit(c.id, () => {}, n), (n) => n > 0),
+        ...(m.axis ? [field("Raggio tamburo", c.drum!, "mm", (n) => { camOf(doc, c.id)!.drum = n; }, (n) => n > 0)] : []),
         ...(c.type === "twin" ? [field("Raggio base 2", c.base2 ?? m.base, "mm", (n) => camEdit(c.id, (k) => { k.base2 = n; }), (n) => n > 0)] : []),
-        ...(isFlat(c) ? [] : [field("Raggio rullo", c.roller, "mm", (n) => camEdit(c.id, (k) => { k.roller = n; }), (n) => n >= 0)]),
+        field("Raggio rullo", c.roller, "mm", (n) => camEdit(c.id, (k) => { k.roller = n; }), (n) => n >= 0),
         field("Parte da", c.phase, at, (n) => {
           if (c.linear) return camEdit(c.id, (k) => { k.phase = n; });
           let d = (n - c.phase) % 360; if (d > 180) d -= 360; else if (d < -180) d += 360;
@@ -861,7 +873,7 @@ export function start() {
     if (gr.length > 1) out.push(table(gr.slice(1).map((p) => [`Telaio ${gr[0]!.name}–${p.name}`, `${show(dist(gr[0]!, p))} mm`])));
     for (const m of doc.motors) out.push(h3(`Motore in ${pointOf(doc, m.pivot)!.name}`), ...motorFields(m));
     for (const c of doc.cylinders) out.push(h3(`Cilindro ${c.name}`), field("Corsa", c.stroke, "mm", (n) => { cylinderOf(doc, c.id)!.stroke = n; }, (n) => n > 0, `Corsa ${c.name}`), button("Ciclo e misure…", () => { sel = new Set([c.id]); refresh(); }, "link"));
-    for (const c of doc.cams) { const m = camMotion(doc, c); if (m) out.push(h3(`Camma ${c.name}`), field(c.linear ? "Altezza base" : "Raggio base", m.base, "mm", (n) => camEdit(c.id, () => {}, n), (n) => n > 0, `Raggio base ${c.name}`), button("Legge e misure…", () => { sel = new Set([c.id]); refresh(); }, "link")); }
+    for (const c of doc.cams) { const m = camMotion(doc, c); if (m) out.push(h3(`Camma ${c.name}`), field(c.linear ? "Altezza base" : m.axis ? "Distanza iniziale" : "Raggio base", m.base, "mm", (n) => camEdit(c.id, () => {}, n), (n) => n > 0, `Raggio base ${c.name}`), button("Legge e misure…", () => { sel = new Set([c.id]); refresh(); }, "link")); }
     if (hasLoads(doc)) out.push(h3("Forze"), check("Il peso agisce verso il basso", doc.gravity, (v) => edit(() => { doc.gravity = v; })));
     return out;
   }
@@ -889,10 +901,10 @@ export function start() {
     doc.cams.forEach((k, j) => {
       const m = camMotion(doc, k);
       if (!m) return;
-      const s = camSeries(doc, c, k), l = extremes(s.lift), p = extremes(s.press), x = F && !wild ? extremes(F.cams[j]!.force) : null, both = isPositive(k), other = k.type === "groove" ? "sull'altro fianco" : k.type === "twin" ? "sull'altro rullo" : "sull'altra faccia";
-      out.push(h3(`Camma ${k.name}`), camTable(k, m, [["Corsa del cedente", `${fmt(l.max - l.min, 2)} mm`]], isFlat(k) ? null : `${deg(p.max)} ${when(doc, c, p.iMax)}`,
+      const s = camSeries(doc, c, k), l = extremes(s.lift), p = extremes(s.press), x = F && !wild ? extremes(F.cams[j]!.force) : null, both = isPositive(k), other = k.type !== "twin" ? "sull'altro fianco" : "sull'altro rullo";
+      out.push(h3(`Camma ${k.name}`), camTable(k, m, [["Corsa del cedente", `${fmt(l.max - l.min, 2)} mm`]], `${deg(p.max)} ${when(doc, c, p.iMax)}`,
         !x ? [] : both ? [["Spinta massima", `${fmt(Math.max(0, x.max), 1)} N`], [`Spinta ${other}`, `${fmt(Math.max(0, -x.min), 1)} N`]] : [["Spinta massima", `${fmt(x.max, 1)} N ${when(doc, c, x.iMax)}`], ["Spinta minima", `${fmt(x.min, 1)} N ${when(doc, c, x.iMin)}`, x.min < -1e-6]]));
-      if (x && x.min < -1e-6 && !both) out.push(note(`Dove la spinta è negativa il ${isFlat(k) ? "piattello" : "rullo"} si stacca dalla camma: serve una molla più forte, da rappresentare con una forza sul cedente, oppure una camma che guida nei due versi.`));
+      if (x && x.min < -1e-6 && !both) out.push(note(`Dove la spinta è negativa il rullo si stacca dalla camma: serve una molla più forte, da rappresentare con una forza sul cedente, oppure una camma che guida nei due versi.`));
     });
     const mu = muOf(doc, c);
     if (mu) {
@@ -972,8 +984,10 @@ export function start() {
       }
       const kinds = el("select", {}, ...([...Object.entries(CAM_NAMES), ["linear", "Lineare"]] as [string, string][]).map(([v, t]) => el("option", { value: v, textContent: t })));
       kinds.value = camKind; kinds.setAttribute("aria-label", "Tipo di camma nuova"); kinds.onchange = () => { camKind = kinds.value as typeof camKind; };
+      const lever = el("select", {}, el("option", { value: "", textContent: "Punteria" }), el("option", { value: "1", textContent: "Leva oscillante" }));
+      lever.value = camLever ? "1" : ""; lever.setAttribute("aria-label", "Cedente della camma nuova"); lever.onchange = () => { camLever = !!lever.value; };
       box.replaceChildren(el("div", { className: "palette-title", textContent: "Elementi" }), grid,
-        ...(tool === "cam" ? [el("label", { className: "field cam-kind" }, el("span", { textContent: "Tipo di camma" }), kinds)] : []),
+        ...(tool === "cam" ? [el("label", { className: "field cam-kind" }, el("span", { textContent: "Tipo di camma" }), kinds), el("label", { className: "field cam-kind" }, el("span", { textContent: "Cedente" }), lever)] : []),
         note("Per un corpo con più di due punti: seleziona aste e punti e premi Unisci (U)."),
         note("Le misure si cambiano nel pannello a destra: le altre aste restano uguali."),
         note("Scheletro (K): linee, archi e circonferenze quotate a cui agganciare gli elementi."),
@@ -1216,7 +1230,15 @@ export function start() {
   }
   /** tipo che lo strumento Camma dà alle camme nuove */
   let camKind: CamType | "linear" = "roller";
-  /** dalla camma al cedente: nel vuoto nasce una punteria guidata, su un'asta il contatto ne diventa un punto */
+  /** nel vuoto lo strumento Camma crea una leva oscillante invece di una punteria */
+  let camLever = false;
+  /** cedente nuovo per il rullo Q, che si muove nella direzione (ux, uy): uno stelo in due guide, o una leva che oscilla attorno a una cerniera a telaio */
+  function addFollower(Q: MPoint, ux: number, uy: number, size: number, lever: boolean) {
+    if (lever) { Q.trace = true; addLink(doc, [addPoint(doc, Q.x + uy * size * 1.6, Q.y - ux * size * 1.6, "ground").id, Q.id]); return; }
+    const T = addPoint(doc, Q.x + ux * size * 1.4, Q.y + uy * size * 1.4, "free", true), a = tidy((Math.atan2(uy, ux) * 180) / Math.PI);
+    addLink(doc, [Q.id, T.id]); addGroundGuide(doc, Q.id, a); addGroundGuide(doc, T.id, a);
+  }
+  /** dalla camma al cedente: nel vuoto nasce il cedente scelto, su un'asta il contatto ne diventa un punto */
   function finishCam(start: string | null, from: Pt, w: Pt, e: PointerEvent) {
     const h = hit(w), p = h?.type === "point" ? h.p : null, to = p ?? snapPt(w, e), linear = camKind === "linear" || (!!start && guideOf(doc, start)?.on.type === "ground");
     if (p && p.id === start) { render(); return; }
@@ -1231,14 +1253,14 @@ export function start() {
       if (P * view.k < 12) { toast("Il cedente è troppo vicino alla camma: trascina più lontano"); return false; }
       const round = (v: number) => Math.max(0.5, Math.round(v * 2) / 2);
       if (!linksAt(doc, Q.id).length && !guideOf(doc, Q.id)) {
-        const ux = (Q.x - O.x) / P, uy = (Q.y - O.y) / P, T = addPoint(doc, Q.x + ux * P * 1.4, Q.y + uy * P * 1.4, "free", true), a = (Math.atan2(uy, ux) * 180) / Math.PI;
-        addLink(doc, [Q.id, T.id]); addGroundGuide(doc, Q.id, a); addGroundGuide(doc, T.id, a);
+        addFollower(Q, (Q.x - O.x) / P, (Q.y - O.y) / P, P, camLever);
       }
       const c = linear ? plateCam(O, Q, round(P * 2.4), round) : discCam(O, Q, alone, round), m = camMotion(doc, c);
-      if (m && !linear) c.law = defaultLaw(round((P * 0.35) / m.unit));
+      if (m && !linear) c.law = defaultLaw(round((P * (camKind === "barrel" ? 0.25 : 0.35)) / m.unit));
+      if (m && camKind === "barrel") c.roller = round(P * 0.1);
       if (m && linear) for (const s of c.law) if (s.to) s.to = round((P * 0.22) / m.unit);
       if (!m) toast("Metti il cedente su una guida fissa o su un'asta con una cerniera a telaio");
-      else if (camKind !== "linear" && camKind !== "roller" && !(camTypes(doc, c).includes(camKind) && setCamType(c.id, camKind))) { c.type = "roller"; toast("Con questo cedente il tipo scelto non si può costruire: ho messo un rullo sul profilo"); }
+      else if (camKind !== "linear" && camKind !== "roller" && !setCamType(c.id, camKind)) { c.type = "roller"; toast("Con questo cedente il tipo scelto non si può costruire: ho messo un rullo sul profilo"); }
       made = c.id;
     });
     if (made) { setTool("select"); sel = new Set([made]); refresh(); fit(); }
@@ -1691,7 +1713,7 @@ export function start() {
       const m = camMotion(doc, c);
       if (!m || !(m.base > 0)) return [];
       const to = camPlace(doc, c, m, pos), f = followerShape(doc, c, m, pos);
-      return [{ cuts: camShape(c, m).cuts.map((x) => ({ ...x, points: x.points.map(to) })), rollers: f.rollers, faces: f.faces }];
+      return [{ cuts: camShape(c, m).cuts.map((x) => ({ ...x, points: x.points.map(to) })), rollers: f.rollers }];
     });
   }
   const actions: Record<string, () => void> = {

@@ -60,7 +60,7 @@ bisezione, come per una manovella che non fa il giro. Il gioco tra perno e asola
 La legge dà l'alzata s in funzione dell'angolo di camma φ. Da s si ricava la posizione W(φ) del cedente sul foglio:
 
 - punteria: W = W₀ + s·u, con u direzione della guida, dalla parte che allontana dal centro;
-- bilanciere: W ruota di s gradi attorno alla sua cerniera, sempre allontanandosi.
+- leva oscillante: W ruota di s gradi attorno alla sua cerniera, sempre allontanandosi.
 
 In una camma interna l'alzata va invece verso il centro. In una lineare φ è la corsa della piastra in mm e l'alzata allontana dalla sua guida.
 
@@ -71,21 +71,18 @@ parallela, più interna del raggio del rullo; più esterna in una camma interna.
   in mm/rad, e disassamento (positivo dal lato in cui la rotazione solleva) e h altezza del rullo sul centro, misurata lungo la guida. Per una lineare tan α = |s′| se la guida è perpendicolare alla piastra.
 - Raggio di curvatura del profilo: quello della curva primitiva meno il raggio del rullo, dov'è convessa vista dal materiale. Se è negativo c'è sottotaglio. Di una gola si controllano i due fianchi.
 
-**Faccia piana.** Il profilo è l'inviluppo delle posizioni della faccia. Con h distanza della faccia dal centro e θ angolo della sua normale visto dalla camma, il
-contatto sta a h lungo la normale e a dh/dθ lungo la faccia; il raggio di curvatura è h + d²h/dθ² e se è negativo c'è sottotaglio. Per una punteria diventano:
-contatto a s′ dall'asse, raggio di curvatura = raggio base + s + s″.
+**A verme.** Il tamburo si tratta sviluppato in piano: sotto il rullo la superficie si muove di lato di R·φ, con R raggio del tamburo, e la gola è la curva di W vista da
+quella superficie. L'angolo di pressione è quindi tan α = |s′| / R per una punteria lungo l'asse. La spinta ha una componente lungo l'asse e una laterale, che dà la coppia
+e va sulle guide o sulla cerniera della leva. Con una leva l'asse passa per il rullo a metà alzata. Lo scostamento del rullo dall'asse si misura in piano invece che sull'arco: è l'approssimazione segnalata dall'avviso.
 
 **Coniugate.** Il secondo rullo è fissato al cedente dalla parte opposta e la sua camma si ricava con le stesse formule. La distanza tra i rulli, o l'angolo tra i bracci,
 è quella che lo porta sul raggio base 2 quando il primo è all'alzata massima.
 
-**A quadro.** Le due facce distano due raggi base più l'alzata. Perché la camma le tocchi sempre entrambe deve valere s(φ + 180°) = alzata − s(φ).
-
 Massimi e minimi si cercano ogni mezzo grado, o ogni 1/720 della corsa. Lo spigolo che una legge a velocità costante lascia a fine salita conta come sottotaglio.
 
-Il vincolo agisce lungo la normale nel punto di contatto, quindi la sua forza è la spinta e il suo momento sul cedente è compreso: la spinta fuori asse di un piattello si
-ritrova nelle reazioni delle guide. Se la guida impedisce di girare ma lo stelo non ha un secondo punto guidato, quel momento non viene calcolato.
+Il vincolo agisce lungo la normale, quindi la sua forza è la spinta di contatto.
 Non ci sono attriti, né massa del rullo, e il contatto non si interrompe mai: una spinta negativa segnala il distacco, ma il moto resta quello della legge.
-Nelle camme coniugate e a quadro, dove la spinta sarebbe negativa, le forze si ricalcolano con il contatto opposto, che ha un altro punto e un'altra normale.
+Nelle camme coniugate, dove la spinta sarebbe negativa, le forze si ricalcolano con il contatto opposto, che ha un altro punto e un'altra normale.
 Sugli spigoli delle leggi a velocità costante l'accelerazione è infinita e non viene contata.
 
 ## Quote di un elemento
@@ -150,6 +147,6 @@ Per le forze confrontano la coppia del biella-manovella con il lavoro virtuale, 
 accelerata e la spinta di un cilindro con l'equilibrio dei momenti. Per la ricerca controllano che una curva nota si ritrovi entro il 2% della sua larghezza.
 Per le asole confrontano velocità e accelerazione angolare della leva con le formule del glifo oscillante, e gli angoli di arresto con quelli geometrici.
 Per le quote controllano fori, angoli e tangenze con i valori esatti, il rifiuto delle quote ripetute o incompatibili e che un elemento bloccato resti uguale trascinandone i punti.
-Per ogni tipo di camma, nei due versi, controllano che il profilo tocchi il rullo o la faccia piana in tutto il ciclo e che la potenza dell'azionamento sia quella di carichi e inerzia.
+Per ogni tipo di camma, nei due versi, controllano che il profilo tocchi il rullo in tutto il ciclo e che la potenza dell'azionamento sia quella di carichi e inerzia. Per quella a verme confrontano spinta, coppia e angolo di pressione con il tamburo sviluppato.
 Per le camme a rullo confrontano moto, velocità e accelerazione del cedente con la legge, nei due versi di rotazione; la distanza tra rullo e profilo con il raggio del
 rullo; l'angolo di pressione con la formula; la spinta con l'equilibrio della punteria e la potenza con il lavoro virtuale.

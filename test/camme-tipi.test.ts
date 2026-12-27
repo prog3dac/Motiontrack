@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { addCam, addCamBody, addCylinder, addGroundGuide, addLink, addPoint, type CamType, defaultLaw, emptyDoc, type MCamStep, type MechDoc, mergeDoc, parseDoc, setLoad } from "../src/model/doc";
+import { addCam, addCamBody, addCylinder, addGroundGuide, addLink, addPoint, type CamType, defaultLaw, emptyDoc, type MCam, type MCamStep, type MechDoc, mergeDoc, parseDoc, setLoad } from "../src/model/doc";
 import { analyse } from "../src/sim/analysis";
-import { camAngle, camMotion, camPlace, camProfile, camReport, camShape, isMirrorLaw, lawAt, mirrorLaw } from "../src/sim/cam";
+import { camAngle, camMotion, camPlace, camReport, camShape, lawAt } from "../src/sim/cam";
 import { computeCycle, type Cycle, type Sample, withBase } from "../src/sim/cycle";
 import { computeForces } from "../src/sim/forces";
 import { buildSystem, jacobian } from "../src/sim/system";
@@ -15,7 +15,7 @@ function tappet(type: CamType, { rpm = 60, offset = 0, y = 60, lift = 15, phase 
   addLink(d, [q.id, t.id]);
   addGroundGuide(d, q.id, 90); addGroundGuide(d, t.id, 90);
   d.motors.push({ id: "m1", pivot: o.id, link: body.id, rpm });
-  Object.assign(addCam(d, body.id, o.id, q.id, 8, law), { type, phase, ...(type === "twin" ? { base2: 40 } : {}) });
+  Object.assign(addCam(d, body.id, o.id, q.id, 8, law), { type, phase, ...(type === "twin" ? { base2: 40 } : {}), ...(type === "barrel" ? { drum: 45 } : {}) });
   setLoad(d, t.id, { fx: 3, fy: -50, mass: 2 });
   return d;
 }
@@ -23,7 +23,7 @@ function rocker(type: CamType, { rpm = 60, phase = 0 } = {}): MechDoc {
   const d = emptyDoc(), o = addPoint(d, 0, 0, "ground"), body = addCamBody(d, o.id, 20), g = addPoint(d, 90, 45, "ground"), q = addPoint(d, 10, 50), e = addPoint(d, 150, 45);
   addLink(d, [g.id, q.id, e.id]);
   d.motors.push({ id: "m1", pivot: o.id, link: body.id, rpm });
-  Object.assign(addCam(d, body.id, o.id, q.id, 8, defaultLaw(10)), { type, phase, ...(type === "twin" ? { base2: 40 } : {}) });
+  Object.assign(addCam(d, body.id, o.id, q.id, 8, defaultLaw(10)), { type, phase, ...(type === "twin" ? { base2: 40 } : {}), ...(type === "barrel" ? { drum: 45 } : {}) });
   setLoad(d, e.id, { fy: 40, mass: 1 });
   return d;
 }
@@ -50,7 +50,7 @@ const toCurve = (p: XY[], q: XY) => {
   return best;
 };
 const all: [string, () => MechDoc][] = [
-  ...(["flat", "groove", "ring", "twin", "yoke"] as CamType[]).flatMap((t) => [60, -60].flatMap((rpm): [string, () => MechDoc][] => [[`${t} su guida, ${rpm}`, () => tappet(t, { rpm, offset: 6, phase: 50 })], ...(t === "yoke" ? [] : [[`${t} con bilanciere, ${rpm}`, () => rocker(t, { rpm, phase: 50 })] as [string, () => MechDoc]])])),
+  ...(["groove", "ring", "twin", "barrel"] as CamType[]).flatMap((t) => [60, -60].flatMap((rpm): [string, () => MechDoc][] => [[`${t} su guida, ${rpm}`, () => tappet(t, { rpm, offset: t === "barrel" ? 0 : 6, phase: 50 })], [`${t} con leva, ${rpm}`, () => rocker(t, { rpm, phase: 50 })]])),
   ...(["roller", "groove"] as CamType[]).flatMap((t) => [false, true].flatMap((cw): [string, () => MechDoc][] => [[`lineare ${t} inclinata, ${cw}`, () => linear(t, { tilt: 25, cw, lean: 75 })], [`lineare ${t} con bilanciere, ${cw}`, () => linear(t, { cw, follow: "rocker" })]])),
 ];
 
@@ -77,14 +77,9 @@ describe("tutti i tipi di camma", () => {
       // il profilo tocca il rullo, o la faccia piana
       if (n % 7) return;
       const inv = camPlace(d, k, m, pos), O = inv({ x: 0, y: 0 }), back = (w: XY): XY => { const e = inv({ x: 1, y: 0 }), c = e.x - O.x, z = e.y - O.y; return { x: c * (w.x - O.x) + z * (w.y - O.y), y: -z * (w.x - O.x) + c * (w.y - O.y) }; };
-      if (k.type !== "flat" && k.type !== "yoke") {
-        for (const cut of shape.cuts.slice(0, k.type === "groove" ? 2 : 1)) expect(toCurve(cut.points, back(Q))).toBeCloseTo(k.roller, 2);
-        if (k.type === "twin") { const e = m.mate!, p = e.at(phi), O1 = { x: O.x + p.x, y: O.y + p.y }; expect(toCurve(shape.cuts[1]!.points, back(O1))).toBeCloseTo(k.roller, 2); }
-      } else for (const c of m.mate ? [m, m.mate] : [m]) {
-        // nessun punto del profilo supera la faccia, e uno la tocca
-        const p = c.at(phi), h = shape.cuts[0]!.points.map((x) => { const w = inv(x); return (w.x - O.x - p.x) * p.nx + (w.y - O.y - p.y) * p.ny; });
-        expect(Math.max(...h)).toBeCloseTo(0, 3);
-      }
+      if (k.type === "barrel") return;
+      for (const cut of shape.cuts.slice(0, k.type === "groove" ? 2 : 1)) expect(toCurve(cut.points, back(Q))).toBeCloseTo(k.roller, 2);
+      if (k.type === "twin") { const e = m.mate!, p = e.at(phi), O1 = { x: O.x + p.x, y: O.y + p.y }; expect(toCurve(shape.cuts[1]!.points, back(O1))).toBeCloseTo(k.roller, 2); }
     });
     expect(seen).toBeGreaterThan(0.95 * camReport(k, m).lift);
   });
@@ -102,7 +97,7 @@ describe("tutti i tipi di camma", () => {
       const phi = camAngle(d, k, m, posOf(cy, S[i]!)), h = m.linear ? 1e-4 : 1e-5;
       for (const c of m.mate ? [m, m.mate] : [m]) {
         const p = c.at(phi);
-        if (k.type !== "flat" && k.type !== "yoke") { const a = c.at(phi - h), b = c.at(phi + h); expect((b.x - a.x) / (2 * h)).toBeCloseTo(p.dx, 2); expect((b.dy - a.dy) / (2 * h)).toBeCloseTo(p.ddy, 1); }
+        { const a = c.at(phi - h), b = c.at(phi + h); expect((b.x - a.x) / (2 * h)).toBeCloseTo(p.dx, 2); expect((b.dy - a.dy) / (2 * h)).toBeCloseTo(p.ddy, 1); }
       }
     }
     const p = cy.index.get(k.point)! * 2;
@@ -120,36 +115,31 @@ describe("tutti i tipi di camma", () => {
   });
 });
 
-describe("piattello e quadro", () => {
-  it("il contatto si sposta di s′ e il raggio di curvatura è base + s + s″", () => {
-    for (const rpm of [60, -60]) {
-      const d = tappet("flat", { rpm }), k = d.cams[0]!, m = camMotion(d, k)!;
-      for (const deg of [20, 77, 150, 230, 300]) {
-        const [s, v, a] = lawAt(k.law, deg), p = m.at(deg * rad);
-        expect(p.x).toBeCloseTo(Math.sign(rpm) * v, 9); expect(p.y).toBeCloseTo(60 + s, 9); expect(p.rho).toBeCloseTo(60 + s + a, 7);
-      }
-    }
-  });
-  it("la spinta fuori asse fa coppia sullo stelo, che la scarica sulle guide", () => {
-    const d = tappet("flat"), k = d.cams[0]!, m = camMotion(d, k)!, cy = computeCycle(d)!, F = computeForces(d, cy)!;
+describe("camma a verme", () => {
+  it("angolo di pressione, spinta e coppia sono quelli del tamburo sviluppato", () => {
+    const d = tappet("barrel", { rpm: 300 }), k = d.cams[0]!, m = camMotion(d, k)!, cy = computeCycle(d)!, F = computeForces(d, cy)!;
     setLoad(d, d.loads[0]!.point, { fx: 0 });
     const G = computeForces(d, cy)!;
-    cy.samples.forEach((s, n) => { const e = Math.abs(m.at(camAngle(d, k, m, posOf(cy, s))).x); for (const g of G.guides) expect(g.force[n]).toBeCloseTo((Math.abs(G.cams[0]!.force[n]!) * e) / 70, 5); });
-    expect(F.guides.length).toBe(2);
+    expect(F.cams[0]!.force.length).toBe(cy.samples.length);
+    cy.samples.forEach((s, n) => {
+      const phi = camAngle(d, k, m, posOf(cy, s)), v = lawAt(k.law, phi / m.per)[1], tan = v / 45, i = cy.index.get(d.loads[0]!.point)! * 2, axial = 50 + 2 * 9.80665 + (2 * s.a[i + 1]!) / 1000;
+      expect(m.at(phi).press).toBeCloseTo(Math.atan(Math.abs(tan)), 9);
+      expect(G.cams[0]!.force[n]).toBeCloseTo(axial * Math.hypot(1, tan), 4);
+      expect(G.drivers[0]!.effort[n]).toBeCloseTo((axial * v) / 1000, 6);
+      // la spinta laterale va sulle guide
+      expect(G.guides.reduce((a, g) => a + g.force[n]!, 0)).toBeGreaterThan(Math.abs(axial * tan) - 1e-6);
+    });
   });
-  it("con una salita troppo ripida c'è sottotaglio", () => {
-    expect(camReport(...((d) => [d.cams[0]!, camMotion(d, d.cams[0]!)!] as const)(tappet("flat", { y: 20, law: [step(40, 20), step(100, 20), step(120, 0), step(100, 0)] }))).radius).toBeLessThan(0);
-    for (const [to, bad] of [[15, true]] as const) { const d = tappet("flat", { law: [step(180, to, "const"), step(180, 0, "const")] }); expect(camReport(d.cams[0]!, camMotion(d, d.cams[0]!)!).radius < 0).toBe(bad); }
+  it("lo sviluppo della gola è lungo una circonferenza e largo quanto il rullo", () => {
+    const d = tappet("barrel"), k = d.cams[0]!, [a, b] = camShape(k, camMotion(d, k)!, 0.2).cuts.map((c) => c.points) as [XY[], XY[]];
+    expect(Math.abs(a[a.length - 1]!.x - a[0]!.x)).toBeCloseTo(2 * Math.PI * 45, 3);
+    for (let i = 0; i < a.length; i += 40) expect(Math.hypot(a[i]!.x - b[i]!.x, a[i]!.y - b[i]!.y)).toBeCloseTo(16, 6);
   });
-  it("a quadro: la larghezza tra due rette parallele tangenti è costante", () => {
-    const d = tappet("yoke"), k = d.cams[0]!, m = camMotion(d, k)!, p = camProfile(k, m, 0.1);
-    for (let a = 0; a < 180; a += 13) { const h = p.map((q) => q.x * Math.cos(a * rad) + q.y * Math.sin(a * rad)); expect(Math.max(...h) - Math.min(...h)).toBeCloseTo(m.mate!.gap, 3); }
-    expect(m.mate!.gap).toBeCloseTo(2 * 60 + 15, 9);
-    k.law[0]!.deg = 100; k.law[1]!.deg = 80;
-    expect(isMirrorLaw(k.law)).toBe(false);
-    expect(analyse(d).issues[0]!.text).toMatch(/seconda metà/);
-    k.law = mirrorLaw([step(100, 12, "poly5"), step(80, 12)]);
-    expect(analyse(d).ok).toBe(true);
+  it("il tamburo non porta altri pezzi, e il rullo deve stare sul suo asse", () => {
+    const d = tappet("barrel"), k = d.cams[0]!, body = d.links.find((l) => l.id === k.link)!;
+    addLink(d, [body.points[1]!, addPoint(d, 50, 50).id]);
+    expect(analyse(d).issues[0]!.text).toMatch(/fuori dal piano/);
+    expect(analyse(tappet("barrel", { offset: 30 })).issues.map((i) => i.text).join()).toMatch(/si scosta di 30,0 mm/);
   });
 });
 
@@ -182,8 +172,8 @@ describe("modello", () => {
       const d = make();
       expect(parseDoc(JSON.stringify(d)), name).toEqual(d);
       mergeDoc(d, structuredClone(d), 400, 0);
-      const { type, linear, cw, base2, phase } = d.cams[0]!;
-      expect({ type, linear, cw, base2, phase }).toEqual((({ type, linear, cw, base2, phase }) => ({ type, linear, cw, base2, phase }))(d.cams[1]!));
+      const same = ({ type, linear, cw, base2, drum, phase }: MCam) => ({ type, linear, cw, base2, drum, phase });
+      expect(same(d.cams[0]!)).toEqual(same(d.cams[1]!));
       expect(analyse(d).dof, name).toBe(2);
     }
   });

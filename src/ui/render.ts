@@ -1,6 +1,6 @@
 /** Disegno del meccanismo in SVG. Coordinate in mm con Y verso il basso (−y del modello); i simboli hanno misura costante sullo schermo. */
 import { camMarks, corePoints, isCamBody, type MCam, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf } from "../model/doc";
-import { camAngle, type CamMotion, camMotion, camReport, camShape, isFlat, turnOf } from "../sim/cam";
+import { camAngle, camGroove, type CamMotion, camMotion, camShape, turnOf } from "../sim/cam";
 import { features, onArc } from "../model/skeleton";
 import { type SlotPath, slotPath } from "../model/slots";
 
@@ -72,9 +72,9 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const m = camMotion(doc, c), O = pos(c.pivot), hurt = o.bad?.has(c.id) ? " bad" : "", on = sel.has(c.id);
     if (!m || !(m.base > 0)) continue;
     // un pezzo può essere scavato: anello e gola sono i vuoti tra i suoi contorni
-    const turn = m.linear ? 0 : turnOf(doc, c, m, pos), base = !m.linear ? `<circle class="m-base" stroke-width="${f(1.2 * k)}" stroke-dasharray="${f(6 * k)} ${f(4 * k)}" r="${f(m.base)}"/>` : "";
+    const turn = m.travel ? 0 : turnOf(doc, c, m, pos), base = !m.travel ? `<circle class="m-base" stroke-width="${f(1.2 * k)}" stroke-dasharray="${f(6 * k)} ${f(4 * k)}" r="${f(m.base)}"/>` : "";
     out.push(`<g class="m-cam${on ? " sel" : ""}${hurt}" transform="translate(${f(O.x)} ${f(-O.y)}) rotate(${f((-turn * 180) / Math.PI)})">` +
-      `${camShape(c, m, 1).solids.map((loops, i, all) => `<path class="m-disc${i < all.length - 1 ? " back" : ""}" fill-rule="evenodd" stroke-width="${f(1.8 * k)}" d="${loops.map((l) => pathOf(l, true)).join("")}"/>`).join("")}${on ? base : ""}</g>`);
+      `${camShape(c, m, 1).solids.map((loops, i, all) => `<path class="m-disc${i < all.length - 1 ? " back" : ""}" fill-rule="evenodd" stroke-width="${f(1.8 * k)}" d="${loops.map((l) => pathOf(l, true)).join("")}"/>`).join("")}${m.axis ? drumMarks(doc, c, m, pos, k) : ""}${on ? base : ""}</g>`);
   }
   for (const g of doc.guides) if (g.on.type === "ground" && rollers.has(g.point)) {
     // la guida del rullo cade sulla camma: se ne segna solo l'asse
@@ -134,7 +134,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const m = camMotion(doc, c), on = sel.has(c.id) ? " sel" : "";
     if (!m) continue;
     const shape = followerShape(doc, c, m, pos), bar = (p: Pt[], w: number) => { const d = pathOf(p, false); return `<path class="m-edge" stroke-width="${f(w * k)}" d="${d}"/><path class="m-body" stroke-width="${f((w - 2.4) * k)}" d="${d}"/>`; };
-    if (shape.arms.length || shape.faces.length) out.push(`<g class="m-link m-follower${on}">${shape.arms.map((p) => bar(p, 6)).join("")}${shape.faces.map(({ a, b, n }) => bar([a, b].map((p) => ({ x: p.x + 4 * k * n.x, y: p.y + 4 * k * n.y })), 8)).join("")}</g>`);
+    if (shape.arms.length) out.push(`<g class="m-link m-follower${on}">${shape.arms.map((p) => bar(p, 6)).join("")}</g>`);
     for (const r of shape.rollers) if (r.r > 0) out.push(`<circle class="m-roller${on}" stroke-width="${f(1.6 * k)}" cx="${f(r.x)}" cy="${f(-r.y)}" r="${f(r.r)}"/>`);
     if (shape.rollers[1]) out.push(`<circle class="m-pin" stroke-width="${f(1.4 * k)}" cx="${f(shape.rollers[1].x)}" cy="${f(-shape.rollers[1].y)}" r="${f(3 * k)}"/>`);
   }
@@ -157,13 +157,16 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
       out.push(`<g transform="translate(${f(q.x)} ${f(-q.y)})"><path class="m-block" stroke-linejoin="round" stroke-width="${f(1.4 * k)}" d="M0 0L${f(-9 * k)} ${f(15 * k)}H${f(9 * k)}Z"/>${hatched(-14 * k, 14 * k, 15 * k, k)}</g>`);
     }
   }
-  for (const m of doc.motors) {
+  // un tamburo ha la sua freccia: la rotazione non sta nel foglio
+  const drums = new Set(doc.cams.filter((c) => c.type === "barrel").map((c) => c.link));
+  for (const m of doc.motors) if (!drums.has(m.link)) {
     const q = pos(m.pivot), r = 17 * k, c = Math.cos(0.6) * r, s = Math.sin(0.6) * r, ccw = m.rpm >= 0 ? 1 : -1;
     // arco da −34° a 214° con la freccia dalla parte del verso di rotazione
     out.push(`<g transform="translate(${f(q.x)} ${f(-q.y)}) scale(${ccw} 1)"><path class="m-motor" stroke-width="${f(2.2 * k)}" d="M${f(c)} ${f(s)}A${f(r)} ${f(r)} 0 1 0 ${f(-c)} ${f(s)}"/>` +
       `<path class="m-motor-tip" d="M${f(-c + 5 * k)} ${f(s + 6.5 * k)}L${f(-c - 6 * k)} ${f(s + 1 * k)}L${f(-c + 3.5 * k)} ${f(s - 4 * k)}Z"/></g>`);
   }
   for (const p of doc.points) {
+    if (marks.has(p.id) && drums.has(linksAt(doc, p.id)[0]!.id)) continue;
     const q = pos(p.id), color = o.colors?.get(p.id);
     if (marks.has(p.id) || (ends.has(p.id) && !color && linksAt(doc, p.id).length < 2)) {
       out.push(`<path class="m-mark${sel.has(p.id) ? " sel" : ""}" stroke-width="${f(1.4 * k)}" d="M${f(q.x - 4 * k)} ${f(-q.y)}h${f(8 * k)}M${f(q.x)} ${f(-q.y - 4 * k)}v${f(8 * k)}"/>`);
@@ -230,23 +233,20 @@ export function drawSkeleton(s: MSketch, k: number): string {
       : `<circle class="m-skel-dot" cx="${f(n.x)}" cy="${f(-n.y)}" r="${f(1.8 * k)}"/>`)).join("");
 }
 
-/** parti del cedente che toccano la camma: rulli, facce piane (con la normale) e i bracci che le uniscono */
-export function followerShape(doc: MechDoc, c: MCam, m: CamMotion, pos: (id: string) => Pt): { rollers: (Pt & { r: number })[]; faces: { a: Pt; b: Pt; n: Pt }[]; arms: Pt[][] } {
-  const Q = pos(c.point), O = pos(c.pivot), phi = camAngle(doc, c, m, pos);
-  if (!isFlat(c)) {
-    if (!m.mate) return { rollers: [{ ...Q, r: c.roller }], faces: [], arms: [] };
-    const p = m.mate.at(phi), B = { x: O.x + p.x, y: O.y + p.y };
-    return { rollers: [{ ...Q, r: c.roller }, { ...B, r: c.roller }], faces: [], arms: [[m.type === "rocker" && m.body ? pos(m.body.point) : Q, B]] };
-  }
-  // il quadro sta attorno alla camma, il piattello copre solo il tratto toccato
-  const r = camReport(c, m), pad = 0.12 * m.base, [lo, hi] = m.mate ? [-r.outer, r.outer] : r.reach, faces = (m.mate ? [m, m.mate] : [m]).map((k, i) => {
-    const p = k.at(phi), s = i ? -1 : 1, n = { x: p.nx, y: p.ny };
-    // la faccia si misura dalla guida, o dalla cerniera del bilanciere
-    const D = m.type === "rocker" ? pos(m.body!.point) : Q, L = Math.hypot(Q.x - D.x, Q.y - D.y) || 1, e = m.type === "rocker" ? { x: (Q.x - D.x) / L, y: (Q.y - D.y) / L } : { x: -s * n.y, y: s * n.x };
-    const at = (t: number): Pt => ({ x: D.x + t * e.x - (i ? m.mate!.gap * -n.x : 0), y: D.y + t * e.y - (i ? m.mate!.gap * -n.y : 0) });
-    return { a: at(lo - pad), b: at(hi + pad), n };
-  });
-  return { rollers: [], faces, arms: faces[1] ? [[faces[0]!.a, faces[1].a], [faces[0]!.b, faces[1].b]] : [] };
+/** gola visibile di un tamburo, albero fino al centro e freccia nel verso in cui si muove la superficie che si vede */
+function drumMarks(doc: MechDoc, c: MCam, m: CamMotion, pos: (id: string) => Pt, k: number): string {
+  const a = m.axis!, R = c.drum!, w = { x: m.travel!.x / R, y: m.travel!.y / R }, edge = camShape(c, m, 3).solids[0]![0]!, near = Math.min(...edge.map((p) => p.x * a.x + p.y * a.y));
+  const at = (s: number, t: number): Pt => ({ x: s * a.x + t * w.x, y: s * a.y + t * w.y }), shaft = pathOf([at(0, 0), at(near, 0)], false), h = Math.min(R, 22 * k), s = near - 9 * k;
+  const arrow = pathOf([at(s, -h), at(s, h)], false) + pathOf([at(s - 4 * k, h - 6 * k), at(s, h), at(s + 4 * k, h - 6 * k)], false);
+  return `<path class="m-groove" stroke-width="${f(1.4 * k)}" d="${pathOf(camGroove(c, m, camAngle(doc, c, m, pos)), true)}"/>` +
+    (near > 0 ? `<path class="m-edge" stroke-width="${f(8 * k)}" d="${shaft}"/><path class="m-body" stroke-width="${f(5.6 * k)}" d="${shaft}"/>` : "") + `<path class="m-spin" stroke-width="${f(1.8 * k)}" d="${arrow}"/>`;
+}
+/** rulli del cedente, e il braccio che porta il secondo di due camme coniugate */
+export function followerShape(doc: MechDoc, c: MCam, m: CamMotion, pos: (id: string) => Pt): { rollers: (Pt & { r: number })[]; arms: Pt[][] } {
+  const Q = pos(c.point), O = pos(c.pivot);
+  if (!m.mate) return { rollers: [{ ...Q, r: c.roller }], arms: [] };
+  const p = m.mate.at(camAngle(doc, c, m, pos)), B = { x: O.x + p.x, y: O.y + p.y };
+  return { rollers: [{ ...Q, r: c.roller }, { ...B, r: c.roller }], arms: [[m.type === "rocker" && m.body ? pos(m.body.point) : Q, B]] };
 }
 /** ingombro delle camme, in qualunque posizione */
 export function camExtent(doc: MechDoc): Pt[] {
@@ -254,8 +254,8 @@ export function camExtent(doc: MechDoc): Pt[] {
     const m = camMotion(doc, c), O = pointOf(doc, c.pivot)!;
     if (!m || !(m.base > 0)) return [];
     const edge = camShape(c, m, 3).solids.flatMap((s) => s[0]!), f = followerShape(doc, c, m, (id) => pointOf(doc, id)!);
-    const more = [...f.rollers.flatMap((r) => [{ x: r.x - r.r, y: r.y - r.r }, { x: r.x + r.r, y: r.y + r.r }]), ...f.faces.flatMap((x) => [x.a, x.b])];
-    if (m.linear) return [...edge.map((p) => ({ x: O.x + p.x, y: O.y + p.y })), ...more];
+    const more = [...f.rollers.flatMap((r) => [{ x: r.x - r.r, y: r.y - r.r }, { x: r.x + r.r, y: r.y + r.r }])];
+    if (m.travel) return [...edge.map((p) => ({ x: O.x + p.x, y: O.y + p.y })), ...more];
     const r = Math.max(...edge.map((p) => Math.hypot(p.x, p.y)));
     return [{ x: O.x - r, y: O.y - r }, { x: O.x + r, y: O.y + r }, ...more];
   });

@@ -41,7 +41,7 @@ export function splitPoint(d: MechDoc, at: string, element: string): string {
   const p = pointOf(d, at)!, q = addPoint(d, p.x, p.y).id, r = (id: string) => (id === at ? q : id);
   const l = linkOf(d, element), c = cylinderOf(d, element);
   if (l) {
-    // la camma continua a muovere il suo bilanciere
+    // la camma continua a muovere la sua leva
     const arm = (x: typeof l) => corePoints(d, x).some((k) => k !== at && pointOf(d, k)!.kind === "ground");
     for (const k of d.cams) if (k.point === at && !guideOf(d, at) && d.links.find((x) => x.id !== k.link && x.points.includes(at) && arm(x)) === l) k.point = q;
     l.points = l.points.map(r);

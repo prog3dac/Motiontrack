@@ -32,7 +32,7 @@ await drag(await at(400, 500), await at(400, 380));
 assert.match(await status(), /1 GDL/);
 let d = await draft();
 assert.deepEqual([d.cams.length, d.motors.length, d.guides.length, d.links.length], [1, 1, 2, 2]);
-assert.match(await props(), /Camma K1.*Punteria in/);
+assert.match(await props(), /Camma K1.*Disassamento/);
 await shot("camma-disegno");
 
 // --- misure e legge ---
@@ -84,7 +84,7 @@ await page.keyboard.press("a"); await drag(Q, D);
 await page.keyboard.press("t"); await page.mouse.click(...D);
 await page.keyboard.press("e"); await drag(await at(400, 480), Q);
 assert.match(await status(), /1 GDL/);
-assert.match(await props(), /Bilanciere A–B/);
+assert.match(await props(), /Lunghezza della leva/);
 assert.match(await props(), /Alzata °/);
 await shot("camma-bilanciere-disegno");
 // un punto a telaio non può fare da rullo
@@ -113,7 +113,7 @@ d = await draft();
 assert.deepEqual([d.cams.length, d.motors.length, d.links.length], [0, 0, 1]);
 
 // --- gli altri tipi, dallo strumento e dal pannello ---
-const TYPES = ["roller", "flat", "groove", "ring", "twin", "yoke"];
+const TYPES = ["roller", "groove", "ring", "twin", "barrel"];
 const kind = async (v) => { await page.keyboard.press("e"); await page.getByLabel("Tipo di camma nuova").selectOption(v); };
 const base = (label = "Raggio base") => page.getByLabel(label, { exact: true }).inputValue();
 for (const type of [...TYPES, "linear"]) {
@@ -139,22 +139,34 @@ await set("Altezza base", 50); assert.equal(await base("Altezza base"), "50");
 await set("Corsa del tratto 1", 70); assert.equal((await draft()).cams[0].law[0].deg, 70);
 await set("Punto di partenza della camma", 75); assert.equal(await base("Altezza base"), "50");
 await page.getByLabel("Avanza verso").selectOption({ label: "Sinistra" }); assert.equal((await draft()).cams[0].cw, true);
-// il tipo si cambia anche dopo; a quadro si scrive mezza legge
+// il tipo si cambia anche dopo
 await menu("new"); await kind("roller"); await drag(await at(400, 500), await at(400, 380));
-for (const type of [...TYPES.slice(1), "roller"]) { await page.getByLabel("Tipo", { exact: true }).selectOption(type); assert.equal((await draft()).cams[0].type, type); await set("Raggio base", 60); assert.equal(await base(), "60", type); }
-await set("Gradi del tratto 1", 90);
-await page.getByLabel("Tipo", { exact: true }).selectOption("yoke");
-assert.equal(await page.getByLabel(/^Gradi del tratto/).count(), 2);
-await set("Gradi del tratto 1", 100); await set("Alzata a fine tratto 1", 25);
-assert.deepEqual((await draft()).cams[0].law.map((s) => [s.deg, s.to]), [[100, 25], [80, 25], [100, 0], [80, 0]]);
-await page.click("text=Aggiungi tratto"); assert.equal((await draft()).cams[0].law.length, 6);
-assert.equal(await page.locator("#issues .error").count(), 0);
+for (const type of [...TYPES.slice(1), "roller"]) { await page.getByLabel("Tipo", { exact: true }).selectOption(type); assert.equal((await draft()).cams[0].type, type); const l = type === "barrel" ? "Distanza iniziale" : "Raggio base"; await set(l, 60); assert.equal(await base(l), "60", type); }
+// la leva oscillante: nel vuoto con ogni tipo, e scambiata con la punteria dal pannello
+for (const type of [...TYPES, "linear"]) {
+  await menu("new"); await kind(type); await page.getByLabel("Cedente della camma nuova").selectOption({ label: "Leva oscillante" });
+  await drag(await at(400, 500), await at(400, 380));
+  assert.match(await status(), /1 GDL/, type); assert.match(await props(), /Lunghezza della leva/, type);
+  assert.equal(await page.locator("#issues .error").count(), 0, type); await shot(`leva-${type}`);
+  d = await draft(); assert.deepEqual([d.cams[0].type, d.guides.length], type === "linear" ? ["roller", 2] : [type, 0]);
+  const l = type === "barrel" ? "Distanza iniziale" : type === "linear" ? "Altezza base" : "Raggio base", b0 = Number((await base(l)).replace(",", "."));
+  for (const to of ["Punteria", "Leva oscillante"]) {
+    await page.getByLabel("Cedente", { exact: true }).selectOption({ label: to });
+    assert.match(await props(), to === "Punteria" ? /Alzata mm/ : /Alzata °/, `${type} ${to}`); near(Number((await base(l)).replace(",", ".")), b0, 0.01);
+    assert.match(await status(), /1 GDL/); assert.equal(await page.locator("#issues .error").count(), 0, `${type} ${to}`);
+  }
+}
+// un cedente che muove altro non si sostituisce
+await page.selectOption("#examples", "bilanciere-camma");
+const own = await page.locator(".m-disc").boundingBox(); await page.mouse.click(own.x + own.width * 0.25, own.y + own.height * 0.6);
+await page.getByLabel("Cedente", { exact: true }).selectOption({ label: "Punteria" });
+assert.match(await page.textContent("#toast"), /muove altri elementi/); assert.match(await props(), /Alzata °/);
 // il punto centrale elenca la camma tra i collegamenti
 await page.selectOption("#examples", "camma-gola");
 const pin = await page.locator(".m-pin").first().boundingBox(); await page.mouse.click(pin.x + pin.width / 2, pin.y + pin.height / 2);
 assert.match(await props(), /Camma K1/);
 await page.getByLabel("Apri: camma K1").click(); assert.match(await props(), /La gola guida il rullo/);
-for (const id of ["camma-piattello", "camma-gola", "camma-interna", "camme-coniugate", "camma-quadro", "camma-lineare"]) {
+for (const id of ["camma-gola", "camma-interna", "camme-coniugate", "camma-verme", "camma-lineare"]) {
   await page.selectOption("#examples", id); assert.match(await status(), /1 GDL/);
   await page.click("#btn-sim"); await page.selectOption("#graph-q", "contact"); await page.waitForTimeout(200); await shot(id); await page.click("#btn-draw");
 }

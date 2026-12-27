@@ -7,7 +7,7 @@
  */
 import { corePoints, type MechDoc, linkOf, slotOf, usedPoints } from "../model/doc";
 import { slotPath } from "../model/slots";
-import { type CamContact, camMotion, isFlat } from "./cam";
+import { type CamContact, camMotion } from "./cam";
 import { cylinderDrive, motorDrive } from "./drive";
 
 type Vec = Float64Array;
@@ -20,11 +20,9 @@ export interface Row {
   cam?: string;
   /** contatto opposto, per le camme che ne hanno due: prende il posto di `jac` quando la spinta cambia lato */
   mate?: Row["jac"];
-  /** corpo del cedente a cui va la spinta che non passa dal centro di un rullo; `side` riconosce le coordinate della camma */
+  /** corpo del cedente a cui va la spinta del contatto opposto; `side` riconosce le coordinate della camma */
   body?: string;
   side?(coord: number): boolean;
-  /** il primo contatto è il perno di un rullo */
-  pin?: boolean;
   phi(q: Vec, t: number): number;
   jac(q: Vec, t: number, add: (coord: number, v: number) => void): void;
   /** −∂Φ/∂t: termine noto delle velocità (0 se il vincolo non dipende dal tempo) */
@@ -217,7 +215,7 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
     const cam = new Set([o, o + 1, w, w + 1]);
     rows.push({
       owner: c.link, cam: c.id,
-      ...(m.mate ? { mate: push(m.mate) } : {}), ...(m.body && (m.mate || isFlat(c)) ? { body: m.body.link, side: (i: number) => cam.has(i), pin: !isFlat(c) } : {}),
+      ...(m.mate ? { mate: push(m.mate) } : {}), ...(m.body && m.mate ? { body: m.body.link, side: (i: number) => cam.has(i) } : {}),
       phi: (q) => {
         const { k, turn } = place(q, m), rx = q[b]! - q[p]!, ry = q[b + 1]! - q[p + 1]!;
         // origine del profilo: il centro della camma, o il punto da cui una lineare è partita

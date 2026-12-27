@@ -10,7 +10,7 @@ const text = (s: string) => s.replace(/[\u0000-\u001f]/g, " ").replace(/[^\u0020
 
 const LAYERS: [string, number][] = [["ASTE", 7], ["ASOLE", 6], ["CILINDRI", 4], ["CERNIERE", 1], ["CAMME", 4], ["GUIDE", 8], ["TRAIETTORIE", 5], ["QUOTE", 3], ["NOMI", 2], ["SCHELETRO", 9]];
 
-export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], travel: ReadonlyMap<string, readonly [number, number]>, cams: { cuts: { points: XY[]; closed: boolean }[]; rollers: (XY & { r: number })[]; faces: { a: XY; b: XY }[] }[] = []): string {
+export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], travel: ReadonlyMap<string, readonly [number, number]>, cams: { cuts: { points: XY[]; closed: boolean }[]; rollers: (XY & { r: number })[] }[] = []): string {
   const e: string[] = [];
   const pts = [...doc.points.map((p) => pos(p.id)), ...traces.flat(), ...cams.flatMap((c) => c.cuts.flatMap((x) => x.points))];
   const span = pts.length ? Math.max(...pts.map((p) => p.x)) - Math.min(...pts.map((p) => p.x)) + Math.max(...pts.map((p) => p.y)) - Math.min(...pts.map((p) => p.y)) : 100;
@@ -40,7 +40,6 @@ export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], tra
   for (const c of cams) {
     for (const x of c.cuts) poly("CAMME", x.closed ? [...x.points, x.points[0]!] : x.points);
     for (const r of c.rollers) if (r.r > 0) circle("CAMME", r, r.r);
-    for (const x of c.faces) line("CAMME", x.a, x.b);
   }
   const ends = new Set([...slotEnds(doc), ...camMarks(doc)]);
   for (const c of doc.cylinders) {
