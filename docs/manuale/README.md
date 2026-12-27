@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione 0.18.0.
+Aggiornato alla versione **0.18.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -376,5 +376,6 @@ Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori man
 - **File → Installa l'app…** mette Motiontrack tra le app del computer o del tablet. Se il browser non apre la richiesta, compaiono le istruzioni.
 - Dopo la prima apertura funziona anche senza rete, pure nella scheda del browser.
 - Con Chrome ed Edge su computer, l'app installata apre i file `.motiontrack` con doppio clic. Il file prende il posto del foglio aperto; Ctrl+Z lo riporta.
-- Quando esce una versione nuova compare un avviso in basso a destra: **Aggiorna** ricarica la pagina e ritrova il lavoro aperto.
+- Quando esce una versione nuova compare un avviso in basso a destra: **Aggiorna** ricarica la pagina e ritrova il lavoro aperto. Dopo l'aggiornamento si aprono, una volta, le novità.
+- La versione in uso è accanto al nome dell'app. Un clic sul numero, o **File → Novità…**, apre le modifiche di ogni versione.
 - I progetti restano quelli salvati nel browser da cui si installa.

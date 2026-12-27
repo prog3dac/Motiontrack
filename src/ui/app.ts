@@ -31,6 +31,7 @@ import { initPwa } from "./pwa";
 import { Graph, QUANTITIES, type Quantity, type Series, valuesOf } from "./graph";
 import { imageData, loadImage, pack, unpack } from "./images";
 import { MANUAL_PARTS, renderManual } from "./manual";
+import { initNews, openNews } from "./news";
 import { bounds, camExtent, drawMechanism, followerShape, drawSkeleton, fmt, hull, type Pt, thumbnail } from "./render";
 import { deleteProject, download, listProjects, loadDraft, loadPaletteHidden, loadProject, newProjectId, persistent, readFile, saveDraft, savePaletteHidden, saveProject } from "./storage";
 
@@ -2228,6 +2229,7 @@ export function start() {
     "export-dxf": () => { if (doc.points.length) send("dxf", toDxf({ ...doc, points: shown(doc.points), links: shown(doc.links), cylinders: shown(doc.cylinders), slots: shown(doc.slots) }, posAt(sample()), cycle && opts.traces ? tracesOf(doc, cycle, false).map((t) => (t.closed ? [...t.points, t.points[0]!] : t.points)) : [], travels(), camOutlines()), "application/dxf"); else toast("Il foglio è vuoto"); },
     "export-csv": () => { if (cycle) send("csv", csv(doc, cycle, forces()), "text/csv"); else toast("Prima completa il meccanismo: i dati vengono dalla simulazione"); },
     "manual": () => showManual(),
+    "news": () => void openNews(),
     "close-dialog": closeDialogs,
   };
   function closeDialogs() { for (const o of document.querySelectorAll<HTMLElement>(".overlay")) o.hidden = true; }
@@ -2319,7 +2321,7 @@ export function start() {
   };
 
   // --- avvio ------------------------------------------------------------------------------
-  $("#app-version").textContent = `v${__APP_VERSION__}`;
+  initNews();
   $("#cmdbar").innerHTML = barHtml(commands, LAYOUT);
   for (const [id, icon] of [["zoom-out", ICON.zoomOut], ["zoom-in", ICON.zoomIn], ["fit", ICON.fit]] as const) $(`#view-tools [data-act="${id}"]`).innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${icon}</svg>`;
   const labels: [keyof typeof opts, string][] = [["grid", "Griglia"], ["snap", "Aggancio alla griglia (Alt lo sospende)"], ["traces", "Traiettorie"], ["names", "Nomi dei punti"], ["lengths", "Lunghezze delle aste"], ["vectors", "Vettori velocità in Simula"], ["loads", "Carichi"], ["image", "Immagine di sfondo"], ["skeleton", "Scheletro di riferimento"], ["ghost", "Livelli nascosti in trasparenza"]];
