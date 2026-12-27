@@ -1,5 +1,13 @@
 # Novità
 
+## 0.5.0 (27 dicembre 2026)
+
+- Scheletro di riferimento: punti, linee, polilinee, assi, circonferenze, archi, rettangoli e poligoni regolari, con quote e vincoli.
+- Si modifica solo nel suo ambiente. Sul foglio resta sotto il meccanismo, senza poter essere scelto o spostato.
+- Aste, cerniere, corsoi e punti si agganciano allo scheletro; una guida posata su una sua linea ne prende la direzione.
+- Vincoli nuovi, anche per gli elementi: concentriche e simmetrici. Raggi quotabili come diametro. Arco, rettangolo e poligono di costruzione.
+- Lo scheletro è nel DXF, sul layer SCHELETRO, e nell'SVG.
+
 ## 0.4.0 (27 dicembre 2026)
 
 - App installabile da Chrome, Edge e Safari: si apre in una finestra sua e funziona anche senza rete.

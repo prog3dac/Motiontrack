@@ -1,5 +1,6 @@
 /** Disegno del meccanismo in SVG. Coordinate in mm con Y verso il basso (−y del modello); i simboli hanno misura costante sullo schermo. */
-import { corePoints, type MechDoc, guideOf, linksAt, pointOf, slotEnds, slotOf } from "../model/doc";
+import { corePoints, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf } from "../model/doc";
+import { features, onArc } from "../model/skeleton";
 import { type SlotPath, slotPath } from "../model/slots";
 
 export interface Pt { x: number; y: number }
@@ -177,6 +178,19 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     out.push(`<text class="m-name" x="${f(q.x + 9 * k)}" y="${f(-q.y - 9 * k)}" font-size="${f(12.5 * k)}" stroke-width="${f(3.5 * k)}">${esc(p.name)}</text>`);
   }
   return out.join("");
+}
+
+/** scheletro di riferimento sul foglio: linee sottili sotto il meccanismo, assi a tratto e punto */
+export function drawSkeleton(s: MSketch, k: number): string {
+  const { lines, arcs } = features(s), attr = (aux: boolean) => `class="m-skel${aux ? " aux" : ""}" stroke-width="${f((aux ? 1 : 1.5) * k)}"${aux ? ` stroke-dasharray="${[12, 4, 2, 4].map((v) => f(v * k)).join(" ")}"` : ""}`;
+  return lines.map((l) => `<path ${attr(l.aux)} d="${pathOf([l.a, l.b], false)}"/>`).join("") +
+    arcs.map((a) => {
+      if (a.sweep > 6.283) return `<circle ${attr(a.aux)} cx="${f(a.c.x)}" cy="${f(-a.c.y)}" r="${f(a.r)}"/>`;
+      const p = onArc(a, a.from), q = onArc(a, a.from + a.sweep);
+      return `<path ${attr(a.aux)} d="M${f(p.x)} ${f(-p.y)}A${f(a.r)} ${f(a.r)} 0 ${a.sweep > Math.PI ? 1 : 0} 0 ${f(q.x)} ${f(-q.y)}"/>`;
+    }).join("") +
+    s.nodes.map((n) => (n.mark ? `<path class="m-skel" stroke-width="${f(1.5 * k)}" d="M${f(n.x - 6 * k)} ${f(-n.y)}h${f(12 * k)}M${f(n.x)} ${f(-n.y - 6 * k)}v${f(12 * k)}"/>`
+      : `<circle class="m-skel-dot" cx="${f(n.x)}" cy="${f(-n.y)}" r="${f(1.8 * k)}"/>`)).join("");
 }
 
 /** rettangolo che contiene i punti dati */

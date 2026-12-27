@@ -166,7 +166,7 @@ describe("schizzo dell'elemento", () => {
   });
   it("foro all'incrocio di una circonferenza e di una linea a 45°", () => {
     const { a, b, c, s: s0 } = plate();
-    let s: Shape = { ...s0, sketch: { nodes: [{ id: "n1", x: 60, y: 50 }], lines: [{ id: "r1", a: a.id, b: "n1" }], circles: [{ id: "k1", c: a.id, r: 40 }], cons: [] } };
+    let s: Shape = { ...s0, sketch: { nodes: [{ id: "n1", x: 60, y: 50 }], lines: [{ id: "r1", a: a.id, b: "n1" }], circles: [{ id: "k1", c: a.id, r: 40 }], arcs: [], cons: [] } };
     s = must(addConstraint(s, { type: "coincident", a: c.id, b: "k1" })); s = must(addConstraint(s, { type: "coincident", a: c.id, b: "r1" }));
     s = dim(s, "k1", undefined, 65); s = dim(s, "X", "r1", 45); s = dim(s, a.id, b.id, 100);
     expect(s.points[2]!.x).toBeCloseTo(65 * Math.SQRT1_2, 6); expect(s.points[2]!.y).toBeCloseTo(65 * Math.SQRT1_2, 6);
@@ -223,7 +223,7 @@ describe("schizzo e foglio insieme", () => {
     const { d, a, b, c, l } = plate(), e = addPoint(d, 90, 120);
     l.points.push(e.id);
     const s0 = shapeOf(d, l.id), n = { x: 30, y: 12 };
-    l.sketch = { nodes: [{ id: "n1", ...n }], lines: [{ id: "r1", a: b.id, b: "n1" }], circles: [], cons: [{ id: "q1", type: "distance", a: c.id, b: "n1", value: Math.hypot(s0.points[2]!.x - n.x, s0.points[2]!.y - n.y) }] };
+    l.sketch = { nodes: [{ id: "n1", ...n }], lines: [{ id: "r1", a: b.id, b: "n1" }], circles: [], arcs: [], cons: [{ id: "q1", type: "distance", a: c.id, b: "n1", value: Math.hypot(s0.points[2]!.x - n.x, s0.points[2]!.y - n.y) }] };
     const far = Math.hypot(s0.points[3]!.x - n.x, s0.points[3]!.y - n.y);
     removeItems(d, new Set([a.id]));
     const s = shapeOf(d, l.id), m = s.sketch.nodes[0]!, q = s.points[2]!;

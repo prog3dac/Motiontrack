@@ -1,17 +1,19 @@
 /**
- * Schizzo quotato di un elemento: punti, asole e geometrie di costruzione legati da quote e vincoli.
- * Riferimento: origine nel primo punto dell'elemento, asse X verso il secondo.
+ * Schizzo quotato: punti, asole e geometrie legati da quote e vincoli.
+ * Per un elemento il riferimento ha l'origine nel suo primo punto e l'asse X verso il secondo;
+ * lo scheletro del foglio (`world`) usa le coordinate del foglio e non ha punti propri.
  */
-import { type ConstraintType, linkOf, type MConstraint, type MechDoc, type MSketch, type MSlot, pointOf, pruneSketch, slotEnds, slotsOf } from "../model/doc";
+import { type ConstraintType, emptySketch, isEmptySketch, linkOf, type MConstraint, type MechDoc, type MSketch, type MSlot, pointOf, pruneSketch, slotEnds, slotsOf } from "../model/doc";
 import { slotPath } from "../model/slots";
 import { withMeasure } from "./cycle";
-import { numericJacobian, project, rowBasis } from "./project";
+import { type Block, blockJacobian, blockResidual, project, rowBasis } from "./project";
 import { settle, shapeChange } from "./settle";
 
 export interface XY { x: number; y: number }
-export interface Shape { points: { id: string; name: string; x: number; y: number }[]; slots: MSlot[]; sketch: MSketch }
+export interface Shape { points: { id: string; name: string; x: number; y: number }[]; slots: MSlot[]; sketch: MSketch; /** scheletro: coordinate del foglio, tutto libero di muoversi */ world?: boolean }
 
-export const emptySketch = (): MSketch => ({ nodes: [], lines: [], circles: [], cons: [] });
+export { emptySketch };
+export const skeletonShape = (doc: MechDoc): Shape => ({ points: [], slots: [], sketch: structuredClone(doc.skeleton ?? emptySketch()), world: true });
 export const DIMENSIONS: ReadonlySet<ConstraintType> = new Set<ConstraintType>(["distance", "angle", "radius"]);
 export const isDim = (c: MConstraint) => DIMENSIONS.has(c.type);
 
@@ -40,7 +42,10 @@ export function entity(s: Shape, ref: string, r: Reader = reader(s)): Entity | n
   const l = s.sketch.lines.find((x) => x.id === ref) ?? s.slots.find((x) => x.id === ref && !x.c);
   if (l) { const a = r.point(l.a), b = r.point(l.b); return a && b ? { kind: "line", a, b } : null; }
   const c = s.sketch.circles.find((x) => x.id === ref), o = c && r.point(c.c);
-  return c && o ? { kind: "circle", c: o, r: r.radius(c.id) } : null;
+  if (c) return o ? { kind: "circle", c: o, r: r.radius(c.id) } : null;
+  // un arco vale come la sua circonferenza
+  const k = s.sketch.arcs.find((x) => x.id === ref), kc = k && r.point(k.c), ka = k && r.point(k.a);
+  return kc && ka ? { kind: "circle", c: kc, r: len(ka, kc) } : null;
 }
 
 const len = (a: XY, b: XY) => Math.hypot(b.x - a.x, b.y - a.y);
@@ -109,6 +114,13 @@ function residual(s: Shape, c: MConstraint, r: Reader, S: number): number[] {
       const m = center(b);
       return [a.p.x - m.x, a.p.y - m.y];
     }
+    case "symmetric": {
+      const l = c.c === undefined ? null : entity(s, c.c, r);
+      if (!b || l?.kind !== "line") return [];
+      const p = center(a), q = center(b), L = len(l.a, l.b) || 1;
+      return [side(l.a, l.b, { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }), ((q.x - p.x) * (l.b.x - l.a.x) + (q.y - p.y) * (l.b.y - l.a.y)) / L];
+    }
+    case "fix": return a.kind === "point" && c.at ? [a.p.x - c.at[0], a.p.y - c.at[1]] : [];
   }
 }
 
@@ -117,39 +129,53 @@ function setup(s: Shape) {
   const x0 = Float64Array.from([...ids.flatMap((p) => [p.x, p.y]), ...s.sketch.circles.map((c) => c.r)]);
   const S = Math.max(1, ...ids.map((p) => Math.hypot(p.x, p.y)));
   const read = (x: Float64Array): Reader => ({ point: (id) => { const i = pos.get(id); return i === undefined ? undefined : { x: x[i]!, y: x[i + 1]! }; }, radius: (id) => x[rad.get(id)!]! });
-  const res = (x: Float64Array) => {
-    const r = read(x);
-    return [...s.sketch.cons.flatMap((c) => residual(s, c, r, S)), ...s.slots.flatMap((k) => { if (!k.c) return []; const c = r.point(k.c)!; return [len(r.point(k.a)!, c) - len(r.point(k.b)!, c)]; })];
+  /** incognite da cui dipende un elemento */
+  const deps = (ref: string | undefined): number[] => {
+    if (ref === undefined || ref === "X" || ref === "Y") return [];
+    const i = pos.get(ref);
+    if (i !== undefined) return [i, i + 1];
+    const l = s.sketch.lines.find((x) => x.id === ref) ?? s.slots.find((x) => x.id === ref);
+    if (l) return [...deps(l.a), ...deps(l.b)];
+    const c = s.sketch.circles.find((x) => x.id === ref);
+    if (c) return [...deps(c.c), rad.get(ref)!];
+    const a = s.sketch.arcs.find((x) => x.id === ref);
+    return a ? [...deps(a.c), ...deps(a.a)] : [];
   };
-  // il riferimento non si muove: origine nel primo punto, il secondo resta sull'asse X
-  const free = [...x0.keys()].filter((i) => i > 1 && i !== 3);
-  return { ids, pos, rad, x0, S, res, free, read };
+  /** i due estremi di un arco alla stessa distanza dal centro */
+  const even = (k: { a: string; b: string; c: string }): Block => ({ deps: [...deps(k.a), ...deps(k.b), ...deps(k.c)], f: (x) => { const r = read(x), c = r.point(k.c)!; return [len(r.point(k.a)!, c) - len(r.point(k.b)!, c)]; } });
+  const blocks: Block[] = [...s.sketch.cons.map((c) => ({ deps: [...new Set([...deps(c.a), ...deps(c.b), ...deps(c.c)])], f: (x: Float64Array) => residual(s, c, read(x), S) })),
+    ...s.slots.flatMap((k) => (k.c ? [even({ ...k, c: k.c })] : [])), ...s.sketch.arcs.map(even)];
+  // il riferimento di un elemento non si muove: origine nel primo punto, il secondo resta sull'asse X
+  const free = [...x0.keys()].filter((i) => s.world || (i > 1 && i !== 3));
+  return { ids, pos, rad, x0, S, res: blockResidual(blocks), jac: (x: Float64Array) => blockJacobian(x, blocks, free), blocks, free, read };
 }
 function write(s: Shape, x: Float64Array): Shape {
   const n = s.points.length, xy = (i: number) => ({ x: x[2 * i]!, y: x[2 * i + 1]! });
-  return { points: s.points.map((p, i) => ({ ...p, ...xy(i) })), slots: s.slots,
+  return { ...s, points: s.points.map((p, i) => ({ ...p, ...xy(i) })),
     sketch: { ...s.sketch, nodes: s.sketch.nodes.map((p, i) => ({ ...p, ...xy(n + i) })), circles: s.sketch.circles.map((c, i) => ({ ...c, r: x[2 * (n + s.sketch.nodes.length) + i]! })) } };
 }
 /** forma accettabile: i primi due punti distinti e nell'ordine, cerchi e linee non nulli */
-const sane = (s: Shape) => s.points[1]!.x > 1e-6 && s.sketch.circles.every((c) => c.r > 1e-6) && [...s.sketch.lines, ...s.slots].every((l) => { const r = reader(s); return len(r.point(l.a)!, r.point(l.b)!) > 1e-6; });
+const sane = (s: Shape) => { const r = reader(s), apart = (a: string, b: string) => len(r.point(a)!, r.point(b)!) > 1e-6; return (s.world || s.points[1]!.x > 1e-6) && s.sketch.circles.every((c) => c.r > 1e-6) && [...s.sketch.lines, ...s.slots].every((l) => apart(l.a, l.b)) && s.sketch.arcs.every((k) => apart(k.a, k.c) && apart(k.a, k.b)); };
 
 /** rispetta tutte le quote e i vincoli spostando il meno possibile; `pins` sono i punti trascinati */
 export function solveShape(s: Shape, pins: ReadonlyMap<string, XY> = new Map()): Shape | null {
   const k = setup(s), x = k.x0, held = new Set<number>();
-  for (const [id, p] of pins) { const i = k.pos.get(id); if (i !== undefined) { if (i > 1) x[i] = p.x; if (i > 3) x[i + 1] = p.y; held.add(i); held.add(i + 1); } else if (k.rad.has(id)) { x[k.rad.get(id)!] = Math.max(1e-3, p.x); held.add(k.rad.get(id)!); } }
+  for (const [id, p] of pins) { const i = k.pos.get(id); if (i !== undefined) { if (s.world || i > 1) x[i] = p.x; if (s.world || i > 3) x[i + 1] = p.y; held.add(i); held.add(i + 1); } else if (k.rad.has(id)) { x[k.rad.get(id)!] = Math.max(1e-3, p.x); held.add(k.rad.get(id)!); } }
   const tol = 1e-10 * Math.max(10, k.S), step = 0.3 * k.S;
-  const out = (held.size ? project(x, k.res, k.free.filter((i) => !held.has(i)), tol, step) : null) ?? project(x, k.res, k.free, tol, step);
+  const rest = k.free.filter((i) => !held.has(i));
+  const out = (held.size ? project(x, k.res, rest, tol, step, (y) => blockJacobian(y, k.blocks, rest)) : null) ?? project(x, k.res, k.free, tol, step, k.jac);
   const r = out && write(s, out);
   return r && sane(r) ? r : null;
 }
 
 export interface Freedom { dof: number; /** elementi (punti, cerchi) con posizione e misura del tutto determinate */ fixed: Set<string> }
 export function freedom(s: Shape): Freedom {
-  const k = setup(s), B = rowBasis(numericJacobian(k.x0, k.res, k.free)), col = new Map(k.free.map((i, j) => [i, j]));
+  const k = setup(s), B = rowBasis(k.jac(k.x0)), col = new Map(k.free.map((i, j) => [i, j]));
   const known = (i: number) => { const j = col.get(i); if (j === undefined) return true; let t = 0; for (const u of B) t += u[j]! ** 2; return t > 1 - 1e-6; };
   const fixed = new Set<string>();
   for (const p of k.ids) { const i = k.pos.get(p.id)!; if (known(i) && known(i + 1)) fixed.add(p.id); }
   for (const c of s.sketch.circles) if (known(k.rad.get(c.id)!) && fixed.has(c.c)) fixed.add(c.id);
+  for (const a of s.sketch.arcs) if ([a.a, a.b, a.c].every((x) => fixed.has(x))) fixed.add(a.id);
   return { dof: k.free.length - B.length, fixed };
 }
 
@@ -238,11 +264,12 @@ export function removeFromShape(s: Shape, ids: ReadonlySet<string>): Shape {
   for (const k of n.slots) if (gone.has(k.id) || gone.has(k.a) || gone.has(k.b)) for (const id of [k.id, k.a, k.b]) gone.add(id);
   for (const l of n.sketch.lines) if (gone.has(l.a) || gone.has(l.b)) gone.add(l.id);
   for (const c of n.sketch.circles) if (gone.has(c.c)) gone.add(c.id);
+  for (const c of n.sketch.arcs) if (gone.has(c.a) || gone.has(c.b) || gone.has(c.c)) gone.add(c.id);
   n.slots = n.slots.filter((k) => !gone.has(k.id) && !(k.c && gone.has(k.c)));
   const ends = new Set(n.slots.flatMap((k) => [k.a, k.b])), lost = s.slots.filter((k) => !n.slots.some((x) => x.id === k.id)).flatMap((k) => [k.a, k.b]).filter((p) => !ends.has(p));
   n.points = n.points.filter((p) => !gone.has(p.id) && !lost.includes(p.id));
   const k = n.sketch;
-  k.nodes = k.nodes.filter((x) => !gone.has(x.id)); k.lines = k.lines.filter((x) => !gone.has(x.id)); k.circles = k.circles.filter((x) => !gone.has(x.id)); k.cons = k.cons.filter((x) => !gone.has(x.id));
+  k.nodes = k.nodes.filter((x) => !gone.has(x.id)); k.lines = k.lines.filter((x) => !gone.has(x.id)); k.circles = k.circles.filter((x) => !gone.has(x.id)); k.arcs = k.arcs.filter((x) => !gone.has(x.id)); k.cons = k.cons.filter((x) => !gone.has(x.id));
   pruneSketch(k, new Set([...n.points.map((p) => p.id), ...n.slots.filter((x) => !x.c).map((x) => x.id)]));
   return n;
 }
@@ -266,7 +293,7 @@ export function applyShape(doc: MechDoc, link: string, s: Shape, locked: boolean
   d.motors = d.motors.filter((m) => m.link !== link || l.points.includes(m.pivot));
   d.loads = d.loads.filter((x) => pts.has(x.point));
   const k = structuredClone(s.sketch);
-  if (k.nodes.length || k.lines.length || k.circles.length || k.cons.length) l.sketch = k; else delete l.sketch;
+  if (!isEmptySketch(k)) l.sketch = k; else delete l.sketch;
   if (locked) l.locked = true; else delete l.locked;
 
   const fits = (x: MechDoc) => x.guides.every((g) => {

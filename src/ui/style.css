@@ -132,8 +132,8 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
 .el-canvas.tool { cursor: crosshair; }
 .el-canvas.over { cursor: move; }
 .el-zoom { right: 12px; bottom: 12px; }
-.el-rules { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.el-rules button { display: flex; gap: 6px; align-items: center; font-size: 11.5px; padding: 5px 6px; text-align: left; }
+.el-rules { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.el-rules button { display: flex; gap: 4px; align-items: center; font-size: 11.5px; padding: 5px 4px; text-align: left; white-space: nowrap; }
 .el-rules button b { width: 14px; text-align: center; }
 .el-list { list-style: none; margin: 0; padding: 0; }
 .el-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; padding: 3px 4px; border-radius: 6px; }
@@ -178,3 +178,13 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
   background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
   box-shadow: 0 8px 28px rgba(0, 0, 0, .16); padding: 8px 8px 8px 14px; font-size: 13px;
 }
+
+/* scheletro di riferimento */
+.m-skel { fill: none; stroke: var(--s7); opacity: .75; }
+.m-skel.aux { opacity: .6; }
+.m-skel-dot { fill: var(--s7); }
+.m-snap { fill: none; stroke: var(--sel); }
+.e-line.solid.done { stroke: var(--ink); }
+.e-line.solid.sel, .e-line.solid.over { stroke: var(--sel); }
+.e-origin { fill: none; stroke: var(--muted); }
+.e-back { opacity: .3; pointer-events: none; }

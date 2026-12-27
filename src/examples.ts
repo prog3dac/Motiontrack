@@ -154,7 +154,7 @@ function slottedLever(): MechDoc {
   m.slide(f, 90);
   lever.locked = true;
   lever.sketch = {
-    nodes: [], lines: [{ id: "r1", a: q.id, b: t.id }, { id: "r2", a: q.id, b: e.id }], circles: [],
+    nodes: [], lines: [{ id: "r1", a: q.id, b: t.id }, { id: "r2", a: q.id, b: e.id }], circles: [], arcs: [],
     cons: [
       { id: "q1", type: "distance", a: "r1", value: 135 }, { id: "q2", type: "distance", a: "r2", value: 90 }, { id: "q3", type: "angle", a: "r1", b: "r2", value: 90, sign: -1 },
       { id: "q4", type: "coincident", a: s.a, b: "r1" }, { id: "q5", type: "coincident", a: s.b, b: "r1" },
