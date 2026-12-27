@@ -180,10 +180,13 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const wide = Math.max(0, ...doc.slots.filter((x) => x.link === l.id).map((x) => x.width / 2)), d = wide + 17 * k;
     out.push(`<g class="m-lock" transform="translate(${f((a.x + b.x) / 2 - nx * d)} ${f(-((a.y + b.y) / 2 - ny * d))}) scale(${f(k)})"><rect x="-4.5" y="-1.5" width="9" height="7" rx="1"/><path d="M-2.8 -1.5V-4A2.8 2.8 0 0 1 2.8 -4V-1.5"/></g>`);
   }
+  const stacked = new Map<string, number>();
   if (o.names !== false) for (const p of doc.points) {
     if (ends.has(p.id) && !sel.has(p.id) && !doc.slots.some((s) => sel.has(s.id) && (s.a === p.id || s.b === p.id))) continue;
-    const q = pos(p.id);
-    out.push(`<text class="m-name" x="${f(q.x + 9 * k)}" y="${f(-q.y - 9 * k)}" font-size="${f(12.5 * k)}" stroke-width="${f(3.5 * k)}">${esc(p.name)}</text>`);
+    // due punti scollegati ma ancora sovrapposti: i nomi vanno uno sopra l'altro
+    const q = pos(p.id), key = `${f(q.x)} ${f(q.y)}`, over = stacked.get(key) ?? 0;
+    stacked.set(key, over + 1);
+    out.push(`<text class="m-name" x="${f(q.x + 9 * k)}" y="${f(-q.y - (9 + 13 * over) * k)}" font-size="${f(12.5 * k)}" stroke-width="${f(3.5 * k)}">${esc(p.name)}</text>`);
   }
   return out.join("");
 }

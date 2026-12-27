@@ -7,6 +7,7 @@ import {
   type MechDoc, mergeDoc, type MGuide, type MLink, type MPoint, mirrorSketch, type MSlot, newId, parseDoc, pointOf, type Profile, type Program, prune, putInSlot, reframeSketch, removeItems, setLoad, slotEnds, slotOf, slotsOf,
 } from "../model/doc";
 import { toDxf } from "../model/dxf";
+import { disconnect, type Joint, jointsOf, sharedPoints, splitAll } from "../model/joints";
 import { lineAngleAt, skeletonExtent, type Snap, snapTo } from "../model/skeleton";
 import { nearestInSlot, slotPath } from "../model/slots";
 import { type Analysis, analyse, describe, family, transmission } from "../sim/analysis";
@@ -94,6 +95,8 @@ export function start() {
   type Drag = { kind: "pan"; x: number; y: number } | { kind: "move"; ids: string[]; grab: string | null; start: Pt; before: string; orig: Map<string, Pt>; was: MechDoc; moved: boolean }
     | { kind: "marquee"; keep: Set<string> } | { kind: "curve"; pts: Pt[] } | { kind: "image"; from: Pt; x: number; y: number; before: string } | { kind: "scrub"; id: string } | null;
   let drag: Drag = null, hoverSnap = false;
+  /** collegamento indicato nel pannello, da mettere in evidenza sul foglio */
+  let spot: Joint | null = null;
 
   const stage = $("#stage"), canvas = $<SVGSVGElement>("#canvas"), viewport = $<SVGGElement>("#viewport"), backdrop = $<SVGGElement>("#background"), app = $("#app");
 
@@ -226,7 +229,9 @@ export function start() {
   function hitPoint(w: Pt, except?: ReadonlySet<string>): MPoint | null {
     const pos = posAt(sample());
     let best: MPoint | null = null, d = HIT / view.k;
-    for (const p of doc.points) { if (except?.has(p.id)) continue; const e = dist(pos(p.id), w); if (e < d) { d = e; best = p; } }
+    // tra punti sovrapposti si prende quello dell'elemento scelto
+    const mine = selPoints();
+    for (const p of doc.points) { if (except?.has(p.id)) continue; const e = dist(pos(p.id), w); if (e < d - 1e-9 || (best && Math.abs(e - d) <= 1e-9 && mine.has(p.id) && !mine.has(best.id))) { d = e; best = p; } }
     return best;
   }
   function hitLinks(w: Pt): MLink[] {
@@ -297,7 +302,7 @@ export function start() {
   function mechanism(s: Sample | null, forFile = false) {
     const bad = new Set(info.issues.filter((i) => i.level === "error").flatMap((i) => i.ids));
     return drawMechanism(doc, posAt(s), {
-      k: 1 / view.k, sel: forFile ? undefined : sel, bad: forFile ? undefined : bad, names: opts.names, lengths: opts.lengths && !s,
+      k: 1 / view.k, sel: forFile ? undefined : spot ? new Set([...sel, ...(spot.type === "hinge" ? [spot.element, ...spot.others] : spot.type === "motor" ? [spot.link] : [])]) : sel, bad: forFile ? undefined : bad, names: opts.names, lengths: opts.lengths && !s,
       traces: traces(), vectors: vectors(s), travel: travels(), loads: opts.loads, locks: !s && !forFile,
       colors: new Map(doc.points.filter((p) => p.trace).map((p) => [p.id, colorOf(p.id)])),
     });
@@ -317,6 +322,7 @@ export function start() {
       extra += `<rect class="marquee" style="vector-effect:non-scaling-stroke" x="${Math.min(a.x, b.x)}" y="${Math.min(-a.y, -b.y)}" width="${Math.abs(a.x - b.x)}" height="${Math.abs(a.y - b.y)}"/>`;
     }
     if (caught && !sim && (pending || hoverSnap || (drag?.kind === "move" && drag.moved))) extra += `<circle class="m-snap" stroke-width="${1.8 / view.k}" cx="${caught.p.x}" cy="${-caught.p.y}" r="${(caught.kind === "point" ? 10 : 6) / view.k}"/>`;
+    if (spot) { const p = posAt(s)(spot.at); extra += `<circle class="m-spot" stroke-width="${3 / view.k}" cx="${p.x}" cy="${-p.y}" r="${12 / view.k}"/>`; }
     drawBackdrop();
     viewport.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.k})`);
     viewport.innerHTML = skeletonTag() + mechanism(s) + extra;
@@ -345,6 +351,7 @@ export function start() {
     backdrop.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.k})`);
   }
   function refresh() {
+    spot = null; // il pannello si rifà: la riga indicata non c'è più
     app.classList.toggle("simulating", sim);
     stage.classList.toggle("hide-grid", !opts.grid);
     canvas.classList.toggle("tool", !sim && tool !== "select");
@@ -476,6 +483,7 @@ export function start() {
       out.push(field("Direzione guida", on.angle, "°", (n) => { const x = guideOf(doc, p.id)!; if (x.on.type === "ground") x.on.angle = n; }));
     }
     if (p.kind !== "ground") out.push(check("Mostra traiettoria e grafico", p.trace, (v) => edit(() => { get().trace = v; })));
+    out.push(...jointList(p.id));
     for (const m of doc.motors.filter((x) => x.pivot === p.id)) out.push(h3("Motore"), ...motorFields(m));
     const l = loadOf(doc, p.id) ?? { fx: 0, fy: 0, resist: 0, mass: 0 };
     if (p.kind !== "ground") out.push(h3("Carichi"),
@@ -485,14 +493,44 @@ export function start() {
     // tolto il punto, un'asta con due soli punti e un cilindro non esistono più: il pulsante lo dice
     const lost = [...doc.links.filter((x) => x.points.includes(p.id) && x.points.length < 3).map((x) => linkTitle(x).replace(/^./, (c) => c.toLowerCase())), ...doc.cylinders.filter((c) => c.a === p.id || c.b === p.id).map((c) => `cilindro ${c.name}`)];
     out.push(el("div", { className: "actions" },
-      ...(heldPoints(doc, new Set([p.id])).length ? [button(p.kind === "ground" ? "Togli cerniera" : g?.on.type === "slot" ? "Togli dall'asola" : "Togli guida", () => runCommand("delete"))] : []),
       button(`Elimina punto${lost.length === 1 ? ` e ${lost[0]}` : lost.length ? ` e ${lost.length} elementi collegati` : ""}`, () => edit(() => removeItems(doc, new Set([p.id]))), "danger")));
     return out;
   }
-  /** Canc: da un punto vincolato toglie prima la cerniera o la guida, così le aste restano; poi elimina */
+  const nameOf = (id: string) => { const l = linkOf(doc, id); return l ? linkTitle(l).replace(/^./, (c) => c.toLowerCase()) : `cilindro ${cylinderOf(doc, id)!.name}`; };
+  /** collegamenti dell'elemento scelto, ognuno con il pulsante per toglierlo. Le misure non cambiano, quindi vale anche per gli elementi bloccati */
+  function jointList(id: string): Node[] {
+    const list = jointsOf(doc, id), hold = (at: string) => {
+      const g = guideOf(doc, at), on = g?.on;
+      return pointOf(doc, at)!.kind === "ground" ? "a telaio" : !on ? "" : on.type === "ground" ? "su guida fissa" : on.type === "slot" ? `nell'asola ${slotOf(doc, on.slot)!.name}` : `lungo ${nameOf(on.link)}`;
+    };
+    if (!list.length) return [];
+    const rows = list.map((j) => {
+      const name = pointOf(doc, j.at)!.name, here = j.at === id;
+      const text = j.type === "motor" ? `Motore di ${nameOf(j.link)}` : j.type === "hold" ? (here ? hold(j.at).replace(/^./, (c) => c.toUpperCase()) : `${name} scorre ${hold(j.at)}`)
+        : here ? nameOf(j.element).replace(/^./, (c) => c.toUpperCase()) : `${name}: ${[hold(j.at), j.others.length ? `con ${j.others.map(nameOf).join(", ")}` : ""].filter(Boolean).join(", ")}`;
+      const b = button(j.type === "hinge" ? "Scollega" : "Togli", () => {
+        const what = j.type === "motor" ? "Motore tolto" : j.type === "hold" ? `${name} non è più ${hold(j.at)}` : `${nameOf(j.element).replace(/^./, (c) => c.toUpperCase())}: scollegato il punto ${name}`;
+        edit(() => { const free = disconnect(doc, j); if (here && free) sel = new Set([free]); }, true);
+        toast(j.type === "hinge" ? `${what}. Resta dov'è finché non lo trascini` : what);
+      });
+      b.setAttribute("aria-label", `${b.textContent}: ${text}`);
+      const row = el("li", {}, el("span", { textContent: text }), b), show = (on: boolean) => () => { spot = on ? j : null; render(); };
+      row.onmouseenter = show(true); row.onmouseleave = show(false);
+      b.onfocus = show(true); b.onblur = show(false);
+      return row;
+    });
+    return [h3("Collegamenti"), el("ul", { className: "joints" }, ...rows)];
+  }
+  /** Canc: da un punto toglie prima la cerniera a telaio o la guida, poi separa le aste che unisce; alla fine elimina */
   function removeSelection() {
     const held = heldPoints(doc, sel);
-    if (!held.length) { edit(() => removeItems(doc, sel)); return; }
+    if (!held.length) {
+      const shared = sharedPoints(doc, sel), many = shared.length > 1;
+      if (!shared.length) { edit(() => removeItems(doc, sel)); return; }
+      edit(() => { for (const id of shared) splitAll(doc, id); }, true);
+      toast(`${many ? "Separati gli elementi uniti nei punti scelti" : `Separati gli elementi uniti in ${pointOf(doc, shared[0]!)!.name}`}. Premi ancora Canc per eliminare ${many ? "i punti" : "il punto"}`);
+      return;
+    }
     const still = held.find((p) => p.locked);
     if (still) { toast(`La cerniera ${still.name} è bloccata`); return; }
     const motor = doc.motors.some((m) => held.some((p) => p.id === m.pivot)), [p] = held;
@@ -522,7 +560,7 @@ export function start() {
     else out.push(field(c.from === "in" ? "Lungh. chiuso" : "Lungh. aperto", dist(A, B), "mm", (n) => place(withMeasure(doc, { link: c.id, length: n }), `${show(n)} mm`), (n) => n > 0));
     out.push(field("Corsa", c.stroke, "mm", (n) => { get().stroke = n; }, (n) => n > 0),
       choice("Disegnato con", c.from, [["in", "Stelo dentro"], ["out", "Stelo fuori"]], (v) => { get().from = v === "out" ? "out" : "in"; }),
-      h3("Ciclo"), ...programFields(c.program, () => get().program),
+      ...jointList(c.id), h3("Ciclo"), ...programFields(c.program, () => get().program),
       el("div", { className: "actions" }, button("Inverti attacchi", () => edit(() => { const g = get(); [g.a, g.b] = [g.b, g.a]; })), button("Elimina", () => runCommand("delete"), "danger")));
     return out;
   }
@@ -545,6 +583,7 @@ export function start() {
       out.push(check("Mossa da un motore", !!m, (v) => edit(() => { if (v) putMotor(pivot, l.id); else doc.motors = doc.motors.filter((x) => x.link !== l.id); })));
       if (m) out.push(...motorFields(m));
     } else out.push(table([["Angolo", `${show(deg, 2)}°`]]));
+    out.push(...jointList(l.id));
     if (grounds < l.points.length) out.push(h3("Carichi"), field("Massa", l.mass ?? 0, "kg", (n) => { const x = linkOf(doc, l.id)!; if (n) x.mass = n; else delete x.mass; }, (n) => n >= 0));
     out.push(el("div", { className: "actions" }, button("Elimina", () => runCommand("delete"), "danger")));
     return out;
@@ -578,9 +617,9 @@ export function start() {
     return out;
   }
   function slotPanel(k: MSlot): Node[] {
-    const l = linkOf(doc, k.link)!, pins = doc.guides.filter((g) => g.on.type === "slot" && g.on.slot === k.id).map((g) => pointOf(doc, g.point)!.name);
+    const l = linkOf(doc, k.link)!, joints = jointList(k.id), pins = doc.guides.filter((g) => g.on.type === "slot" && g.on.slot === k.id).map((g) => pointOf(doc, g.point)!.name);
     return [h2(`Asola ${k.name}`), table([["Elemento", linkTitle(l)], ["Perni", pins.join(", ") || "nessuno"]]), ...slotFields(k),
-      ...(pins.length ? [] : [note("Trascina un punto di un'altra asta sull'asola per farcelo scorrere.")]), ...(l.locked ? [note("L'elemento è bloccato.")] : []),
+      ...(pins.length ? [] : [note("Trascina un punto di un'altra asta sull'asola per farcelo scorrere.")]), ...(l.locked ? [note("L'elemento è bloccato.")] : []), ...joints,
       el("div", { className: "actions" }, button("Quota elemento…", () => editElement(l.id), "primary"), ...(l.locked ? [] : [button("Elimina asola", () => runCommand("delete"), "danger")]))];
   }
   /** misure tra due elementi scelti insieme */
@@ -1306,7 +1345,7 @@ export function start() {
     act("undo", "Annulla", "Annulla", ICON.undo, () => travelBack(undo, redo), { keys: [{ key: "z", mod: true }], enabled: () => !sim && undo.length > 0 }),
     act("redo", "Ripeti", "Ripeti", ICON.redo, () => travelBack(redo, undo), { keys: [{ key: "y", mod: true }, { key: "z", mod: true, shift: true }], enabled: () => !sim && redo.length > 0 }),
     act("duplicate", "Duplica", "Duplica la selezione", ICON.duplicate, duplicate, { keys: [{ key: "d", mod: true }], enabled: some }),
-    act("delete", "Elimina", "Elimina la selezione. Da un punto toglie prima la cerniera o la guida", ICON.delete, removeSelection, { keys: [{ key: "delete" }, { key: "backspace" }], enabled: some, danger: true }),
+    act("delete", "Elimina", "Elimina la selezione. Da un punto toglie prima i collegamenti", ICON.delete, removeSelection, { keys: [{ key: "delete" }, { key: "backspace" }], enabled: some, danger: true }),
     act("select-all", "Seleziona tutto", "Seleziona tutto il foglio", ICON.selectAll, () => { setTool("select"); sel = new Set([...doc.points, ...doc.links, ...doc.cylinders, ...doc.slots].map((x) => x.id)); refresh(); }, { keys: [{ key: "a", mod: true }], enabled: any }),
     act("join", "Unisci", "Unisci aste e punti selezionati in un solo corpo rigido", JOIN, join, { keys: [{ key: "u" }], enabled: () => !sim && sel.size > 1 }),
     act("element", "Quota", "Quota e blocca l'elemento selezionato in un foglio a parte", `<path d="M3 15 L17 15M3 12v5M17 12v5"/><path d="M5 9 L15 4" stroke-width="4"/>`, () => { const l = pickedLink(); if (l) editElement(l); }, { keys: [{ key: "q" }], enabled: () => !sim && !!pickedLink() }),
