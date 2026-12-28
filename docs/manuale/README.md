@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.24.0**.
+Aggiornato alla versione **0.25.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -34,6 +34,7 @@ La sezione **Disegna** contiene gli elementi:
 | Cerniera a telaio | T | Fissa o libera un punto |
 | Corsoio su guida | G | Il punto scorre nell'asola o lungo l'asta che ha sotto, altrimenti su una guida fissa |
 | Motore | M | Fa girare un'asta attorno a una cerniera a telaio |
+| Trasmissione flessibile | B | Cinghia o catena tra due o più alberi: un clic sul centro che muove, uno su quello mosso. Vedi [Trasmissione flessibile](#trasmissione-flessibile) |
 | Punto e traiettoria | P | Aggiunge un punto a un'asta e ne mostra la traiettoria |
 
 - Un **corpo** con più di due punti si ottiene selezionando aste e punti e premendo Unisci (U). Se l'asta è semplice, basta aggiungerle un punto e poi spostarlo.
@@ -62,6 +63,7 @@ Il clic destro sceglie l'elemento sotto il puntatore e apre i suoi comandi. Se f
 | Punto | Asta o cilindro da lì; Mobile, Cerniera a telaio o Corsoio; motore (uno per albero), attuatore lineare, Fisso, traiettoria; separa gli elementi uniti; elimina |
 | Asta | Editor, asta o cilindro da lì, aggiungi un punto lì, motore, caletta o rendi folle, duplica, elimina |
 | Cilindro, asola, camma | Inverti attacchi per il cilindro, Editor per l'asola, motore e albero per la camma; elimina |
+| Trasmissione | Editor, aggiungi un centro, elimina |
 | Più elementi | Unisci, duplica, ruota, specchia, sposta in un livello nuovo, elimina |
 | Foglio vuoto | Asta, cilindro o cerniera a telaio in quel punto; Annulla, Ripeti, seleziona tutto, adatta la vista, Simula |
 | Simula | Avvia o pausa, riparti dall'inizio, adatta la vista, torna a Disegna |
@@ -296,6 +298,7 @@ Il nome compare sul foglio solo dove ci sono elementi calettati.
 | Per dire che | Si usa |
 |---|---|
 | più elementi girano insieme sullo stesso centro | lo stesso **albero** |
+| alberi diversi sono collegati, ognuno con la sua velocità | una [**trasmissione flessibile**](#trasmissione-flessibile) |
 | alberi diversi hanno lo stesso comando, senza un collegamento meccanico | lo stesso [**motore**](#motore-in-comune) |
 
 - **Calettato su**, nel pannello di un'asta o di una camma, elenca gli alberi con lo stesso centro. **Niente: rendi folle** stacca l'elemento e gli dà un albero suo, senza motore.
@@ -319,7 +322,7 @@ moto, velocità, verso e tabella delle posizioni si cambiano da uno qualsiasi e 
 - **Un solo motore**: compare se non c'è niente di selezionato e se selezioni elementi con motori diversi. L'elenco riporta il comando di ogni motore: quello che scegli resta, gli altri lo prendono.
 - **Motore**, nel pannello di una camma o di un'asta, sposta solo quell'elemento su un altro motore. **Un motore suo, separato** lo stacca e gli lascia il comando che aveva.
 - **Nome del motore** cambia il nome per tutti gli alberi. Se scrivi il nome di un motore che c'è già, i due diventano uno e vale il comando di quello che c'era.
-- **Gira al contrario del motore** inverte solo quell'albero, a parità di giri: nella realtà servono due ruote dentate uguali. Altri rapporti tra gli alberi non sono previsti.
+- **Gira al contrario del motore** inverte solo quell'albero, a parità di giri: nella realtà servono due ruote dentate uguali. Per una velocità diversa serve una [trasmissione](#trasmissione-flessibile).
 
 Collegando un motore, posizione disegnata, fase e legge di ogni camma restano uguali. Se una camma cambia verso il suo profilo si specchia, come quando inverti il motore, e un messaggio lo dice.
 Gli alberi collegati contano come un solo grado di libertà e un solo azionamento. Se uno dei meccanismi si blocca si fermano tutti.
@@ -329,6 +332,35 @@ Gli alberi collegati contano come un solo grado di libertà e un solo azionament
 - Un motore ricavato da un **movimento voluto** muove un albero solo: per collegarlo prima fissalo come legge propria. Con un motore in comune si ricavano le camme, non il motore.
 - Nei Risultati coppia e potenza sono la somma, istante per istante, di quelle di tutti gli alberi, seguita dalla coppia massima su ognuno. Nel CSV ci sono sia i valori di ogni albero sia i totali.
 - Se in un file due motori hanno lo stesso nome ma comandi diversi, vale quello del primo.
+
+### Trasmissione flessibile
+
+Collega due o più alberi con una cinghia o una catena: il tipo non si sceglie, contano solo i diametri. Un motore solo muove così più camme e cinematismi, ognuno alla sua velocità.
+
+1. Con lo strumento **Trasmissione flessibile** (B) fai clic sul centro che muove, poi su quello mosso. Su una cerniera a telaio, o su un elemento che ci gira attorno, la puleggia sta su quell'**albero** e fa girare tutto quello che vi è calettato. Nel vuoto nasce un centro nuovo.
+2. Scrivi i **diametri** nel pannello: da 40 a 80 mm il secondo albero gira a metà velocità. Per una catena vale il diametro primitivo.
+3. **Aggiungi un centro** mette nella stessa trasmissione un altro albero, con un clic sul foglio.
+
+Pulegge e cinghia sono disegnate in scala. Il pannello dà la lunghezza della cinghia e, per ogni centro, velocità, giri per ogni giro della motrice e angolo di avvolgimento.
+
+- **Cinghia**: *Dentro* è il lato normale, e l'albero gira nello stesso verso; *Fuori* vuol dire che la cinghia preme dall'esterno, e l'albero gira al contrario. Con due soli centri *Fuori* dà la cinghia incrociata.
+- **Rinvio o tenditore**: un centro senza niente montato, o con *Nessuno: rinvio folle* alla voce Albero. Cambia il percorso, non i rapporti né la durata del ciclo.
+- **Motrice**: è il centro da cui arriva il moto. Cambiandola il motore si sposta su quell'albero e tutte le velocità restano uguali.
+- **Un motore solo**: un albero trascinato non ne ha uno suo. Se lo aveva, un messaggio dice quale va via. Il suo pannello rimanda alla trasmissione.
+- **Più stadi**: un albero trascinato può muoverne altri con una seconda trasmissione, e i rapporti si moltiplicano. Un anello chiuso tra alberi già collegati non si può fare.
+- **Moto a posizioni e avanti e indietro**: angoli e corse si moltiplicano per il rapporto.
+- Eliminando la trasmissione ogni albero tiene la sua velocità, con un motore suo.
+
+**Editor.** Un doppio clic sulla cinghia, o **Apri Editor**, mostra i centri con il meccanismo in trasparenza. Si trascinano e si quotano come i punti di un elemento; gli assi sono quelli del foglio e l'origine è il primo centro.
+Lo strumento **Centro** (F) aggiunge una puleggia, anche su una cerniera a telaio che c'è già. Con *Fine* le cerniere vanno al loro posto e quello che c'è montato le segue senza cambiare misura:
+se il meccanismo non si chiude la modifica viene rifiutata, con il motivo. Le quote valgono anche sul foglio.
+
+**Avvisi.** Un errore segnala pulegge che si toccano, una cinghia che non può passare o che non tocca una puleggia, e una trasmissione senza motore. Un avviso compare quando i rapporti allungano molto il ciclo:
+con 17 e 43 mm servono 43 giri del motore perché tutto torni alla partenza, e il calcolo è meno fitto. Meglio diametri con un rapporto semplice, se il progetto lo permette.
+
+- Il moto parte sempre da un motore: da un bilanciere senza motore non si può prendere. Un motore ricavato da un movimento voluto non può trascinare altri alberi.
+- Non sono calcolati lo slittamento, il tiro della cinghia sui perni, la sua inerzia e quella delle pulegge, né la resistenza.
+- **Duplica** copia la trasmissione se copi tutti i suoi centri. Altrimenti gli alberi copiati tengono un motore con la velocità che avevano.
 
 ### Attuatore lineare
 
@@ -452,7 +484,7 @@ Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori man
 
 - **Salva** conserva il progetto nel browser, solo su quel dispositivo. **Esporta file .motiontrack** serve per copie e altri computer.
 - **Esporta disegno SVG** è in scala: un millimetro del meccanismo è un millimetro sul foglio.
-- **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, camme, cerniere, guide, traiettorie, quote, nomi e scheletro. Contiene gli assi delle aste, non i contorni; le asole hanno il contorno vero.
+- **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, camme, trasmissioni, cerniere, guide, traiettorie, quote, nomi e scheletro. Contiene gli assi delle aste, non i contorni; le asole hanno il contorno vero.
 - **Esporta dati CSV** contiene tutto il ciclo, forze comprese se ci sono carichi, con punto e virgola e virgola decimale, da aprire con Excel.
 
 ## Installare l'app

@@ -3,10 +3,11 @@ import readmeText from "../../docs/manuale/README.md?raw";
 import calcoliText from "../../docs/manuale/calcoli.md?raw";
 import { EXAMPLES } from "../examples";
 import {
-  addCam, addCamBody, addCylinder, addMotion, addSlide, AXIS_LIMITS, defaultSteps, driverIds, driverName, type MAxis, type MMotion, type MotionStep, type MMotor, motionOf, motorMates, sourceIds, sameTarget, isDriving, motionDrivers, releaseDriver, slideAt, targetId, targetName, camOf, defaultLaw, isCamBody, type CamType, type MCam, type MCamStep, addGroundGuide, addLink, addPoint, addSlot, corePoints, cylinderOf, defaultProgram, dist, emptyDoc, freePoints, guideLink, guideOf, heldPoints, isEmptySketch, linkOf, linksAt, loadOf, mergePoints, type MCylinder,
+  addCam, addCamBody, addCylinder, addMotion, addSlide, AXIS_LIMITS, defaultSteps, driverIds, driverName, type MAxis, type MMotion, type MotionStep, type MMotor, motionOf, motorMates, sourceIds, sameTarget, isDriving, motionDrivers, releaseDriver, slideAt, targetId, targetName, camOf, defaultLaw, isCamBody, type CamType, type MCam, type MCamStep, addGroundGuide, addLink, addPoint, addSlot, corePoints, cylinderOf, defaultProgram, dist, emptyDoc, freePoints, guideLink, guideOf, heldPoints, isEmptySketch, linkOf, linksAt, loadOf, mergePoints, type MBelt, type MBeltWheel, type MCylinder,
   type MechDoc, mergeDoc, type MGuide, type MLayer, type MLink, type MPoint, mirrorSketch, type MSlot, newId, pointOf, type Profile, type Program, prune, putInSlot, reframeSketch, removeItems, setLoad, slotEnds, slotOf, slotsOf, usedPoints,
 } from "../model/doc";
 import { toDxf } from "../model/dxf";
+import { addBelt, addWheel, alignBelts, beltBar, beltOf, beltRatio, beltRun, leadFrom, rootMotor, wheelShaft } from "../model/belts";
 import { flipShaft, joinMotor, linkBar, motorGroups, motorNamed, nameMotors, nextMotorName, sameCommand, splitMotor, syncMotors } from "../model/motors";
 import { alignShafts, coaxialLinks, joinShaft, motorAt, nameShafts, pivotOf, renameShaft, shaftGroups, shaftLinks, splitShaft } from "../model/shafts";
 import { disconnect, type Joint, jointsOf, sharedPoints, splitAll } from "../model/joints";
@@ -23,19 +24,19 @@ import { computeForces, driverTotals, type Forces, hasLoads } from "../sim/force
 import { crankAngle, csv, cylinderLength, extremes, movingLinks, movingPoints, peak, slotUse, swingOf, travelOf } from "../sim/results";
 import { type GuideRail, rails, ranges } from "../sim/rails";
 import { nudge, shapeChange, settle } from "../sim/settle";
-import { applyShape } from "../sim/apply";
-import { follow, freedom, holds, isDefined, isSet, missing, resize, type Shape, shapeOf } from "../sim/sketch";
+import { applyBelt, applyShape } from "../sim/apply";
+import { beltHolds, follow, freedom, turnBelt, holds, isDefined, isSet, missing, resize, type Shape, shapeOf } from "../sim/sketch";
 import { resample, type Solution, solutionCurve, synthesize } from "../sim/synthesis";
 import { basePair, localOf } from "../sim/system";
 import { barHtml, canRun, type Command, commandForKey, ICON, keyLabel } from "./commands";
-import { elementOpen, openElement, openSkeleton } from "./element";
+import { elementOpen, openBelt, openElement, openSkeleton } from "./element";
 import { initPwa } from "./pwa";
 import { Graph, QUANTITIES, type Quantity, type Series, valuesOf } from "./graph";
 import { imageData, loadImage, pack, unpack } from "./images";
 import { MANUAL_PARTS, renderManual } from "./manual";
 import { closeMenu, isRight, listing, type MenuGroups, type MenuItem, openMenu } from "./menu";
 import { initNews, openNews } from "./news";
-import { bounds, camExtent, drawMechanism, followerShape, drawSkeleton, fmt, hull, type Pt, thumbnail } from "./render";
+import { beltExtent, bounds, camExtent, drawMechanism, followerShape, drawSkeleton, fmt, hull, type Pt, thumbnail } from "./render";
 import { deleteProject, download, listProjects, loadDraft, loadPaletteHidden, loadProject, newProjectId, persistent, readFile, saveDraft, savePaletteHidden, saveProject } from "./storage";
 
 const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -48,9 +49,9 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string,
 const parseNum = (s: string) => { const t = s.trim().replace("−", "-").replace(",", "."); return t === "" ? NaN : Number(t); };
 const show = (n: number, dec = 3) => fmt(n, dec).replace(/,?0+$/, (m) => (m.startsWith(",") ? "" : m.replace(/0+$/, ""))).replace(/^$/, "0");
 
-type Tool = "select" | "link" | "slot" | "cylinder" | "actuator" | "cam" | "ground" | "guide" | "motor" | "trace" | "curve" | "image" | "calibrate";
+type Tool = "select" | "link" | "slot" | "cylinder" | "actuator" | "cam" | "ground" | "guide" | "motor" | "belt" | "trace" | "curve" | "image" | "calibrate";
 type Rail = "draw" | "skeleton" | "ready" | "synth" | "variants" | "image";
-type Hit = { type: "point"; p: MPoint } | { type: "link"; l: MLink } | { type: "cylinder"; c: MCylinder } | { type: "slot"; s: MSlot } | { type: "cam"; k: MCam } | null;
+type Hit = { type: "point"; p: MPoint } | { type: "link"; l: MLink } | { type: "cylinder"; c: MCylinder } | { type: "slot"; s: MSlot } | { type: "cam"; k: MCam } | { type: "belt"; b: MBelt } | null;
 
 const TOOLS: { id: Tool; name: string; key: string; icon: string; hint: string }[] = [
   { id: "select", name: "Seleziona e sposta", key: "v", icon: `<path d="M12 5 L12 23 L17 18.5 L20.5 26 L23.5 24.5 L20 17.5 L26.5 17 Z"/>`, hint: "" },
@@ -70,6 +71,8 @@ const TOOLS: { id: Tool; name: string; key: string; icon: string; hint: string }
     hint: "Corsoio: fai clic su un punto. Scorre nell'asola o lungo l'asta che ha sotto, altrimenti su una guida fissa." },
   { id: "motor", name: "Motore", key: "m", icon: `<circle cx="18" cy="16" r="3"/><path d="M27 21 A10 10 0 1 0 9 21 M9 21l-3.5-3.5M9 21l3.5-4"/>`,
     hint: "Motore: fai clic su una cerniera a telaio, o sull'asta da far girare." },
+  { id: "belt", name: "Trasmissione flessibile", key: "b", icon: `<circle cx="10" cy="19" r="6"/><circle cx="27" cy="12" r="3.5"/><path d="M7.9 13.4 L25.8 8.7 M12.6 24.4 L28.6 15.1"/><circle cx="10" cy="19" r="1.3"/><circle cx="27" cy="12" r="1.3"/>`,
+    hint: "Trasmissione flessibile: fai clic sul centro che muove, poi su quello mosso. Una cerniera a telaio tiene il suo albero; nel vuoto nasce un centro nuovo." },
   { id: "trace", name: "Punto e traiettoria", key: "p", icon: `<path d="M6 22 C8 4 28 4 30 18" stroke-dasharray="3 3"/><circle cx="17.5" cy="8.5" r="3" fill="var(--accent)" stroke="none"/>`,
     hint: "Punto: fai clic su un'asta per aggiungerle un punto con traiettoria, o su un punto per mostrarla o nasconderla." },
 ];
@@ -107,7 +110,7 @@ export function start() {
   let marquee: { a: Pt; b: Pt } | null = null;
   /** riscrive le spunte di «Mostra» */
   let syncView = () => {}, bonesKey = "";
-  type Drag = { kind: "pan"; x: number; y: number } | { kind: "move"; ids: string[]; grab: string | null; start: Pt; before: string; orig: Map<string, Pt>; was: MechDoc; moved: boolean; /** perché non si può spostare */ no?: string; /** elemento da scegliere da solo se era un semplice clic */ only?: string }
+  type Drag = { kind: "pan"; x: number; y: number } | { kind: "move"; ids: string[]; grab: string | null; start: Pt; before: string; orig: Map<string, Pt>; was: MechDoc; moved: boolean; /** perché non si può spostare */ no?: string; /** quote di una trasmissione che hanno fermato lo spostamento */ tied?: string; /** elemento da scegliere da solo se era un semplice clic */ only?: string }
     | { kind: "marquee"; keep: Set<string> } | { kind: "curve"; pts: Pt[] } | { kind: "image"; from: Pt; x: number; y: number; before: string } | { kind: "scrub"; id: string } | null;
   let drag: Drag = null, hoverSnap = false;
   /** collegamento indicato nel pannello, da mettere in evidenza sul foglio */
@@ -215,6 +218,7 @@ export function start() {
     if (fn() === false || (!free && !respectSketches(JSON.parse(before) as MechDoc))) { doc = JSON.parse(before) as MechDoc; refresh(); return; }
     changed(before, swap);
   }
+  const tiedText = (b: MBelt) => `Trasmissione ${b.name}: le quote tra i centri non permettono questa modifica. Si cambiano nell'Editor`;
   /** dopo una modifica rimette i perni nelle asole e controlla che quote e vincoli degli elementi siano rispettati */
   function respectSketches(before: MechDoc): boolean {
     const no = (t: string) => { toast(t); return false; };
@@ -229,12 +233,21 @@ export function start() {
       if (full && (shapeChange(before, doc, o.id) > 1e-5 || JSON.stringify(slotsOf(before, o.id)) !== JSON.stringify(slotsOf(doc, o.id)))) return no(`${name}: vincolato del tutto. Per modificarlo cambia o togli una quota nell'Editor`);
       if (!holds(doc, o.id)) return no(`${name}: le quote e i vincoli non permettono questa modifica`);
     }
+    for (const o of before.belts) {
+      const b = beltOf(doc, o.id);
+      if (!b || !o.sketch?.cons.length) continue;
+      if (o.sketch.cons.some((c) => !b.sketch?.cons.some((x) => x.id === c.id))) return no(`Trasmissione ${o.name}: ci sono quote o vincoli su quello che vuoi togliere. Toglili prima nell'Editor`);
+      if (!beltHolds(doc, b)) return no(tiedText(b));
+    }
     const still = before.points.find((p) => p.locked && (!pointOf(doc, p.id) || dist(pointOf(doc, p.id)!, p) > 1e-6));
     return !still || no(`La cerniera ${still.name} ha il vincolo Fisso: toglilo dal suo pannello per spostarla`);
   }
   function changed(before: string, swap = false) {
     // il comando di un motore in comune si cambia da uno qualsiasi dei suoi alberi
     if (!swap) syncMotors(JSON.parse(before) as MechDoc, doc);
+    nameMotors(doc); alignShafts(doc);
+    const idle = alignBelts(doc);
+    if (idle.length) warn(`${idle.length > 1 ? "Tolti i motori" : "Tolto il motore"} ${listing(idle.map((m) => m.name!))}: l'albero è già mosso dalla trasmissione`);
     if (doc.layers) {
       const was = JSON.parse(before) as MechDoc, hurt = swap ? [] : touchedUnseen(was);
       settleLayers(was, doc, activeLayer().id);
@@ -243,7 +256,8 @@ export function start() {
     if (JSON.stringify(doc) === before) { meant = false; refresh(); return; }
     if (!swap && !meant) {
       const was = JSON.parse(before) as MechDoc, lost = [...was.slides.filter((s) => !doc.slides.some((x) => x.id === s.id)).map((s) => `l'attuatore ${s.name}`),
-        ...was.motions.filter((m) => !doc.motions.some((x) => x.id === m.id)).map((m) => `il movimento voluto di ${targetName(was, m.on)}`)];
+        ...was.motions.filter((m) => !doc.motions.some((x) => x.id === m.id)).map((m) => `il movimento voluto di ${targetName(was, m.on)}`),
+        ...was.belts.filter((b) => !sel.has(b.id) && !beltOf(doc, b.id)).map((b) => `la trasmissione ${b.name}`)];
       if (lost.length) warn(`Con questa modifica ${lost.length > 1 ? "vanno" : "va"} via anche ${lost.join(" e ")}`);
     }
     meant = false;
@@ -254,9 +268,9 @@ export function start() {
     afterChange();
   }
   function afterChange() {
-    const ids = new Set([...doc.points, ...doc.links, ...doc.cylinders, ...doc.slots, ...doc.cams].map((e) => e.id));
+    const ids = new Set([...doc.points, ...doc.links, ...doc.cylinders, ...doc.slots, ...doc.cams, ...doc.belts].map((e) => e.id));
     sel = new Set([...sel].filter((s) => ids.has(s)));
-    nameMotors(doc); alignShafts(doc); nameShafts(doc);
+    nameMotors(doc); alignShafts(doc); nameShafts(doc); alignBelts(doc);
     recompute();
     if (sim && !cycle) setMode(false);
     saveDraft({ id: project.id, dirty: project.dirty, doc: pack(doc) });
@@ -300,7 +314,7 @@ export function start() {
     render();
   }
   function fit() {
-    const pts: Pt[] = [...shown(doc.points), ...camExtent({ ...doc, cams: shown(doc.cams) }), ...goal.pts, ...(doc.skeleton && !doc.skeletonOff ? skeletonExtent(doc.skeleton) : [])];
+    const pts: Pt[] = [...shown(doc.points), ...camExtent({ ...doc, cams: shown(doc.cams) }), ...beltExtent({ ...doc, belts: shown(doc.belts) }), ...goal.pts, ...(doc.skeleton && !doc.skeletonOff ? skeletonExtent(doc.skeleton) : [])];
     if (!pts.length && doc.background) { const g = doc.background; pts.push({ x: g.x, y: g.y }, { x: g.x + g.width, y: g.y - g.width * g.ratio }); }
     if (cycle) { const at = shown(doc.points).map((p) => cycle!.index.get(p.id)! * 2); for (const s of cycle.samples) for (const i of at) pts.push({ x: s.q[i]!, y: s.q[i + 1]! }); }
     const b = bounds(pts), H = canvas.clientHeight, box = $("#layers-window");
@@ -360,7 +374,14 @@ export function start() {
     }
     return found.sort((a, b) => a.d - b.d).map((f) => f.l);
   }
-  const hit = (w: Pt): Hit => { const p = hitPoint(w); if (p) return { type: "point", p }; const c = hitCylinder(w); if (c) return { type: "cylinder", c }; const s = hitSlot(w); if (s) return { type: "slot", s }; const l = hitLinks(w)[0]; if (l) return { type: "link", l }; const k = hitCam(w); return k ? { type: "cam", k } : null; };
+  const hit = (w: Pt): Hit => { const p = hitPoint(w); if (p) return { type: "point", p }; const c = hitCylinder(w); if (c) return { type: "cylinder", c }; const s = hitSlot(w); if (s) return { type: "slot", s }; const l = hitLinks(w)[0]; if (l) return { type: "link", l }; const t = hitBelt(w, true); if (t) return { type: "belt", b: t }; const k = hitCam(w); if (k) return { type: "cam", k }; const b = hitBelt(w); return b ? { type: "belt", b } : null; };
+  /** trasmissione sotto il puntatore: una puleggia o la cinghia. Con `edge` solo il bordo delle pulegge e la cinghia, che si scelgono anche sopra una camma */
+  function hitBelt(w: Pt, edge = false): MBelt | undefined {
+    return shown(doc.belts).find((b) => {
+      const run = beltRun(doc, b), near = 7 / view.k;
+      return b.wheels.some((x) => { const r = dist(pointOf(doc, x.point)!, w) - x.d / 2; return r < near && (!edge || r > -near); }) || (typeof run !== "string" && run.stops.some((x, i, all) => dist(nearestInSlot(slotPath(x.to, all[(i + 1) % all.length]!.from), w), w) < near));
+    });
+  }
   const pathOfSlot = (k: MSlot, pos: (id: string) => Pt = (id) => pointOf(doc, id)!) => slotPath(pos(k.a), pos(k.b), k.c ? pos(k.c) : undefined);
   /** camma sotto il puntatore: dentro il suo profilo */
   function hitCam(w: Pt): MCam | undefined {
@@ -428,7 +449,7 @@ export function start() {
   function mechanism(s: Sample | null, forFile = false) {
     const bad = new Set(info.issues.filter((i) => i.level === "error").flatMap((i) => i.ids));
     const faint = seen && opts.ghost && !forFile ? `<g class="m-unseen">${drawMechanism(doc, posAt(s), { k: 1 / view.k, names: false, travel: travels(), tints: opts.tints ? tints : undefined,
-      show: new Set([...doc.points, ...doc.links, ...doc.cylinders, ...doc.cams, ...doc.guides, ...doc.motors, ...doc.slides, ...doc.motions].map((e) => e.id).filter((id) => !sees(id))) })}</g>` : "";
+      show: new Set([...doc.points, ...doc.links, ...doc.cylinders, ...doc.cams, ...doc.belts, ...doc.guides, ...doc.motors, ...doc.slides, ...doc.motions].map((e) => e.id).filter((id) => !sees(id))) })}</g>` : "";
     return faint + drawMechanism(doc, posAt(s), {
       k: 1 / view.k, show: seen, sel: forFile ? undefined : spot ? new Set([...sel, ...(spot.type === "hinge" ? [spot.element, ...spot.others] : spot.type === "motor" ? [spot.link] : [])]) : sel, bad: forFile ? undefined : bad, names: opts.names, lengths: opts.lengths && !s,
       traces: traces(), vectors: vectors(s), travel: travels(), loads: opts.loads, locks: !s && !forFile, motions: !forFile, over: doc.skeletonFront ? `<g class="m-skel-front">${skeletonTag()}</g>` : "", tints: opts.tints ? tints : undefined,
@@ -639,14 +660,14 @@ export function start() {
   const bodies = (g: MLink[], d = doc) => g.map((l) => bodyName(l.id, d)).join(", ");
   /** che cosa muove un motore: tutti gli elementi calettati sul suo albero */
   const shaftName = (m: MMotor, d = doc): string => bodies(shaftLinks(d, m.link), d);
-  const shaftList = (g: MMotor[]) => g.map((m) => shaftName(m) + (m.rev ? " (al contrario)" : "")).join(", ");
+  const shaftList = (g: MMotor[]) => g.map((m) => shaftName(m) + (m.belt ? ` (con ${beltOf(doc, m.belt)?.name ?? "la trasmissione"})` : m.rev ? " (al contrario)" : "")).join(", ");
   const turnText = (rpm: number) => `${show(Math.abs(rpm))} g/min ${rpm < 0 ? "orario" : "antiorario"}`;
   function motorText(g: MMotor[]): string {
-    const m = g.find((x) => !x.rev) ?? g[0]!;
+    const m = g.find((x) => !x.rev && !x.belt) ?? g.find((x) => !x.belt) ?? g[0]!;
     return `${m.name}: ${m.law ? "a posizioni" : m.swing ? `avanti e indietro, ${show(m.swing.angle)}°` : turnText(m.rpm)}, muove ${shaftList(g)}`;
   }
   /** titolo di un motore, con tutto quello che muove se è in comune */
-  const motorTitle = (g: MMotor[]) => (g.length > 1 ? `Motore ${g[0]!.name}, in comune` : driverName(doc, g[0]!.id));
+  const motorTitle = (g: MMotor[]) => (g.filter((m) => !m.belt).length > 1 ? `Motore ${g[0]!.name}, in comune` : driverName(doc, g[0]!.id));
   /** passa gli alberi al motore `name` e dice che cosa è cambiato; false se non si può */
   function toMotor(ids: string[], name: string): boolean {
     const was = structuredClone(doc), moved: string[] = [];
@@ -666,7 +687,8 @@ export function start() {
   }
   /** scelta di un motore solo per più alberi: l'elenco dice il comando di ognuno, così si vede quale resta */
   function commonMotor(ms: MMotor[], text: string): Node[] {
-    const mine = new Set(ms.map((m) => m.id)), groups = motorGroups(doc).filter((g) => g.some((m) => mine.has(m.id)));
+    // un albero trascinato segue il motore della sua trasmissione
+    const mine = new Set(ms.map((m) => rootMotor(doc, m).id)), groups = motorGroups(doc).filter((g) => g.some((m) => mine.has(m.id)));
     if (groups.length < 2 || groups.some((g) => linkBar(doc, g[0]!))) return [];
     const ids = [...mine];
     return [note(text), choice("Un solo motore", "", [["", "Scegli quale resta"], ...groups.map((g): [string, string] => [g[0]!.name!, motorText(g)])], (v) => v !== "" && toMotor(ids, v))];
@@ -717,27 +739,36 @@ export function start() {
   }
   /** nome del motore e alberi che muove */
   function motorLinks(m: MMotor): Node[] {
-    const mates = motorMates(doc, m.id), get = () => doc.motors.find((x) => x.id === m.id)!;
+    const all0 = motorMates(doc, m.id), mates = all0.filter((x) => !x.belt), get = () => doc.motors.find((x) => x.id === m.id)!;
     const others = motorGroups(doc).filter((g) => g[0]!.name !== m.name && !linkBar(doc, g[0]!));
     return [textField("Nome del motore", m.name!, (v) => {
-      const used = motorNamed(doc, v), all = [m, ...mates].map((x) => x.id);
+      const used = motorNamed(doc, v), all = [m, ...mates].map((x) => x.id), whole = [m, ...all0].map((x) => x.id);
       if (used && used !== m.name) return toMotor(all, used);
-      for (const x of doc.motors) if (all.includes(x.id)) x.name = v;
-    }), ...(linkBar(doc, m) || !(others.length || mates.length) ? [] : [choice("Motore", m.name!, [[m.name!, motorText([m, ...mates])], ...others.map((g): [string, string] => [g[0]!.name!, motorText(g)]), ...(mates.length ? [["\n", "Un motore suo, separato"] as [string, string]] : [])], (v) => {
+      for (const x of doc.motors) if (whole.includes(x.id)) x.name = v;
+    }), ...(linkBar(doc, m) || !(others.length || mates.length) ? [] : [choice("Motore", m.name!, [[m.name!, motorText([m, ...all0])], ...others.map((g): [string, string] => [g[0]!.name!, motorText(g)]), ...(mates.length ? [["\n", "Un motore suo, separato"] as [string, string]] : [])], (v) => {
       if (v !== "\n") return toMotor([m.id], v);
       splitMotor(doc, m.id);
       toast(`${shaftName(m)}: motore ${get().name}, separato, con lo stesso comando di prima`);
     })]),
-    ...(mates.length ? [check("Gira al contrario del motore", !!m.rev, (v) => edit(() => { if (!!get().rev !== v) flipShaft(get()); })), note(`Muove anche ${shaftList(mates)}: il comando vale per tutti.`)] : [])];
+    ...(mates.length ? [check("Gira al contrario del motore", !!m.rev, (v) => edit(() => { if (!!get().rev !== v) flipShaft(get()); })), note(`Muove anche ${shaftList(mates)}: il comando vale per tutti.`)] : []),
+    ...(all0.length > mates.length ? [note(`Trascina ${shaftList(all0.filter((x) => x.belt))}.`)] : [])];
   }
   /** campi di un motore. Con `whole` si parla del motore intero e non di un suo albero */
   function motorFields(m: MMotor, whole = false): Node[] {
     const get = () => doc.motors.find((x) => x.id === m.id)!;
+    if (m.belt) return whole ? motorFields(rootMotor(doc, m), true) : drivenFields(m);
     if (motionOf(doc, m.id)) return derivedFields(m.id);
     if (!whole) return [...motorLinks(m), ...commandFields(m, get)];
     const g = [m, ...motorMates(doc, m.id)];
     return [...(g.length > 1 ? [note(`Muove ${shaftList(g)}.`)] : []), ...commandFields(m, get)];
   }
+  /** moto di un albero mosso da una trasmissione: si cambia dal motore o dai diametri */
+  function drivenFields(m: MMotor): Node[] {
+    const b = beltOf(doc, m.belt!)!, r = rootMotor(doc, m), how = m.law ? `a posizioni, ${show(Math.abs(m.ratio!))} volte quelle del motore` : m.swing ? `avanti e indietro, ${show(m.swing.angle)}°` : turnText(m.rpm);
+    return [note(`Mosso dalla trasmissione ${b.name} con il motore ${r.name}, che è su ${shaftName(r)}: ${how}.`), button(`Apri la trasmissione ${b.name}…`, () => { sel = new Set([b.id]); refresh(); }, "link")];
+  }
+  /** casella «Mossa da un motore»: un albero trascinato non ne può avere uno suo */
+  const motorCheck = (pivot: string, link: string, m: MMotor | undefined): Node[] => (m?.belt ? [] : [check("Mossa da un motore", !!m, (v) => edit(() => { if (v) putMotor(pivot, link); else dropMotor(link); }))]);
   function commandFields(m: MMotor, get: () => MMotor): Node[] {
     const kind = choice("Moto", m.law ? "law" : m.swing ? "swing" : "turn", [["turn", "Rotazione continua"], ["swing", "Avanti e indietro"], ["law", "A posizioni"]], (v) => {
       const g = get();
@@ -773,7 +804,7 @@ export function start() {
     out.push(...jointList(p.id));
     const own = doc.motors.filter((x) => x.pivot === p.id);
     if (p.kind === "ground") out.push(...commonShaft(linksAt(doc, p.id).map((l) => l.id), "Gli elementi incernierati qui girano ognuno per conto suo. Per calettarli scegli un albero solo."));
-    for (const m of own) out.push(h3(`Motore di ${shaftName(m)}`), ...motorFields(m));
+    for (const m of own) out.push(h3(`${m.belt ? "Moto" : "Motore"} di ${shaftName(m)}`), ...motorFields(m));
     if (g?.on.type === "ground") {
       const s = slideAt(doc, p.id);
       out.push(...(s ? [h3(`Attuatore ${s.name}`), ...slideFields(s.id)] : []), ...motionFields({ type: "slide", point: p.id }));
@@ -791,7 +822,7 @@ export function start() {
       button(`Elimina punto${lost.length === 1 ? ` e ${lost[0]}` : lost.length ? ` e ${lost.length} elementi collegati` : ""}`, () => edit(() => removeItems(doc, new Set([p.id]))), "danger")));
     return out;
   }
-  const nameOf = (id: string, d = doc): string => { const l = linkOf(d, id); return l && isCamBody(d, l) ? nameOf(d.cams.find((c) => c.link === id)!.id, d) : l ? linkTitle(l, d).replace(/^./, (c) => c.toLowerCase()) : cylinderOf(d, id) ? `cilindro ${cylinderOf(d, id)!.name}` : `camma ${camOf(d, id)!.name}`; };
+  const nameOf = (id: string, d = doc): string => { const l = linkOf(d, id); return l && isCamBody(d, l) ? nameOf(d.cams.find((c) => c.link === id)!.id, d) : l ? linkTitle(l, d).replace(/^./, (c) => c.toLowerCase()) : cylinderOf(d, id) ? `cilindro ${cylinderOf(d, id)!.name}` : beltOf(d, id) ? `trasmissione ${beltOf(d, id)!.name}` : `camma ${camOf(d, id)!.name}`; };
   /** collegamenti dell'elemento scelto, ognuno con il pulsante per toglierlo. Le misure non cambiano, quindi vale anche per gli elementi vincolati */
   function jointList(id: string): Node[] {
     const list = jointsOf(doc, id), hold = (at: string) => {
@@ -1215,7 +1246,7 @@ export function start() {
     }
     if (!m && wanted) out.push(...sourceField(c.id));
     const motor = motorAt(doc, c.link);
-    if (!c.linear) out.push(...shaftFields(c.link), h3("Motore"), check("Mossa da un motore", !!motor, (v) => edit(() => { if (v) putMotor(c.pivot, c.link); else dropMotor(c.link); })), ...(motor ? motorFields(motor) : []));
+    if (!c.linear) out.push(...shaftFields(c.link), h3("Motore"), ...motorCheck(c.pivot, c.link, motor), ...(motor ? motorFields(motor) : []));
     out.push(el("div", { className: "actions" }, button("Elimina camma", () => runCommand("delete"), "danger")));
     return out;
   }
@@ -1239,7 +1270,7 @@ export function start() {
         return place(withRotation(doc, l.id, pivot, d), `l'angolo ${show(n)}°`);
       }));
       const m = motorAt(doc, l.id);
-      out.push(...shaftFields(l.id), check("Mossa da un motore", !!m, (v) => edit(() => { if (v) putMotor(pivot, l.id); else dropMotor(l.id); })));
+      out.push(...shaftFields(l.id), ...motorCheck(pivot, l.id, m));
       if (m) out.push(...motorFields(m));
       out.push(...motionFields({ type: "turn", link: l.id, pivot }));
     } else out.push(table([["Angolo", `${show(deg, 2)}°`]]));
@@ -1322,6 +1353,23 @@ export function start() {
       return null;
     });
   }
+  /** editor di una trasmissione: posizione, diametro e lato di ogni centro, con il meccanismo in trasparenza */
+  function editBelt(id: string) {
+    if (sim) setMode(false);
+    $("#toast").classList.remove("show");
+    const b = beltOf(doc, id)!, o = pointOf(doc, b.wheels[0]!.point)!, still: MechDoc = { ...doc, loads: [], belts: doc.belts.filter((x) => x !== b) }, show = seen;
+    openBelt(doc, b, (k) => drawMechanism(still, (p) => { const q = pointOf(still, p)!; return { x: q.x - o.x, y: q.y - o.y }; }, { k, show, names: true }), (shape) => {
+      let no: string | null = null;
+      edit(() => {
+        const r = applyBelt(doc, id, shape);
+        if (typeof r === "string") { no = r; return false; }
+        doc = r.doc; sel = new Set([id]);
+        if (r.lost.length) toast(yielded(r.lost).slice(2));
+      }, true);
+      if (!no) fit();
+      return no;
+    });
+  }
   /** editor: quote e vincoli di un solo elemento */
   function editElement(id: string) {
     if (sim) setMode(false);
@@ -1332,6 +1380,40 @@ export function start() {
       if (!no) fit();
       return no;
     });
+  }
+  /** pannello di una trasmissione: centri, diametri, lato della cinghia e rapporti */
+  function beltPanel(b: MBelt): Node[] {
+    const get = () => beltOf(doc, b.id)!, run = beltRun(doc, b), motorOf = (w: MBeltWheel) => (w.link ? motorAt(doc, w.link) : undefined);
+    const lead = b.wheels.find((w) => { const m = motorOf(w); return m && m.belt !== b.id; }), out: Node[] = [h2(`Trasmissione ${b.name}`), textField("Nome", b.name, (s) => { get().name = s; })];
+    const shafts = b.wheels.filter((w) => w.link), nameAt = (w: MBeltWheel) => pointOf(doc, w.point)!.name;
+    if (lead) {
+      const m = motorOf(lead)!;
+      out.push(choice("Motrice", lead.point, shafts.map((w): [string, string] => [w.point, `${nameAt(w)}, con ${bodies(shaftLinks(doc, w.link!))}`]), (v) => {
+        const w = get().wheels.find((x) => x.point === v)!;
+        leadFrom(doc, w.link!);
+        toast(`Il motore ${m.name} ora è in ${nameAt(w)}: le velocità restano quelle di prima`);
+      }));
+    } else if (shafts.length) out.push(el("div", { className: "actions" }, button(`Metti un motore in ${nameAt(shafts[0]!)}`, () => edit(() => putMotor(shafts[0]!.point, shafts[0]!.link!)))));
+    out.push(typeof run === "string" ? note(run.replace(/^./, (c) => c.toUpperCase()) + ".") : table([["Lunghezza della cinghia", `${fmt(run.length, 1)} mm`]]));
+    for (const w of b.wheels) {
+      const at = () => get().wheels.find((x) => x.point === w.point)!, p = pointOf(doc, w.point)!, m = motorOf(w), stop = typeof run === "string" ? null : run.stops.find((s) => s.point === w.point)!;
+      const here = shaftGroups(doc).filter((g) => pivotOf(doc, g[0]!) === w.point), shaft = wheelShaft(doc, w), r = lead && w.link && w !== lead ? beltRatio(lead, w) : null;
+      out.push(h3(`Centro ${p.name}${w === lead ? ", motrice" : w.link ? "" : ", rinvio"}`),
+        field("Diametro", w.d, "mm", (n) => { at().d = n; }, (n) => n > 0 && n <= 1e5, `Diametro in ${p.name}`),
+        choice(`Cinghia in ${p.name}`, w.out ? "out" : "", [["", "Dentro"], ["out", "Fuori, al contrario"]], (v) => { if (v) at().out = true; else delete at().out; }),
+        ...(here.length ? [choice(`Albero in ${p.name}`, shaft ?? "", [...here.map((g): [string, string] => [g[0]!.id, `${g[0]!.shaft}, con ${bodies(g)}`]), ["", "Nessuno: rinvio folle"]], (v) => {
+          const x = at();
+          if (!v) { x.idle = true; delete x.link; return; }
+          const probe = { ...get(), wheels: get().wheels.filter((y) => y !== x) }, no = beltBar({ ...doc, belts: doc.belts.map((y) => (y.id === b.id ? probe : y)) }, [{ point: x.point, link: v }], probe);
+          if (no) { toast(no); return false; }
+          delete x.idle; x.link = v;
+        })] : []),
+        table([...(m && !m.law && !m.swing ? [["Velocità", turnText(m.rpm)] as [string, string]] : []), ...(r ? [["Giri per ogni giro della motrice", `${show(Math.abs(r))}${r < 0 ? ", al contrario" : ""}`] as [string, string]] : []), ...(stop ? [["Avvolgimento", `${fmt((stop.wrap * 180) / Math.PI, 0)}°`] as [string, string]] : [])]),
+        ...(b.wheels.length > 2 ? [button(`Togli il centro ${p.name}`, () => { edit(() => { const g = get(); g.wheels = g.wheels.filter((x) => x.point !== w.point); }); toast(`${p.name} non è più nella trasmissione. La cerniera resta sul foglio`); }, "link")] : []));
+    }
+    out.push(note("Per una catena il diametro è quello primitivo. La cinghia non slitta e il suo tiro sui perni non è calcolato."),
+      el("div", { className: "actions" }, button("Aggiungi un centro", () => { setTool("belt"); growing = b.id; if (rail !== "draw") { rail = "draw"; } renderPalette(); refresh(); }), button("Apri Editor", () => editBelt(b.id), "primary"), button("Elimina", () => runCommand("delete"), "danger")));
+    return out;
   }
   function docPanel(): Node[] {
     const out: Node[] = [h2("Meccanismo"), textField("Nome", doc.name, (s) => { doc.name = s; })];
@@ -1349,6 +1431,7 @@ export function start() {
     for (const s of shown(doc.slides)) out.push(h3(`Attuatore ${s.name}`), button(`Movimento di ${pointOf(doc, s.point)!.name}…`, () => { sel = new Set([s.point]); refresh(); }, "link"));
     for (const m of shown(doc.motions)) out.push(h3(`Movimento voluto di ${targetName(doc, m.on)}`), table([["Ricava", isDriving(m) ? motionDrivers(m).map((x) => driverName(doc, x)).join(" e ") : "niente (sospeso)"]]), button("Posizioni e tempi…", () => { sel = new Set([targetId(m.on)]); refresh(); }, "link"));
     for (const c of shown(doc.cylinders)) if (c.axis || motionOf(doc, c.id)) out.push(h3(driverName(doc, c.id)), button("Movimento e misure…", () => { sel = new Set([c.id]); refresh(); }, "link")); else out.push(h3(`Cilindro ${c.name}`), field("Corsa", c.stroke, "mm", (n) => { cylinderOf(doc, c.id)!.stroke = n; }, (n) => n > 0, `Corsa ${c.name}`), button("Ciclo e misure…", () => { sel = new Set([c.id]); refresh(); }, "link"));
+    for (const b of shown(doc.belts)) out.push(h3(`Trasmissione ${b.name}`), button("Diametri e rapporti…", () => { sel = new Set([b.id]); refresh(); }, "link"));
     for (const c of shown(doc.cams)) { const m = camMotion(doc, c); if (m) out.push(h3(`Camma ${c.name}`), field(c.linear ? "Altezza base" : "Raggio base", m.base, "mm", (n) => camEdit(c.id, () => {}, n), (n) => n > 0, `Raggio base ${c.name}`), button("Legge e misure…", () => { sel = new Set([c.id]); refresh(); }, "link")); }
     if (hasLoads(doc)) out.push(h3("Forze"), check("Il peso agisce verso il basso", doc.gravity, (v) => edit(() => { doc.gravity = v; })));
     return out;
@@ -1612,8 +1695,8 @@ export function start() {
   }
   function renderPanel() {
     const box = $("#properties"), top = box.scrollTop;
-    const p = sel.size === 1 ? pointOf(doc, [...sel][0]!) : undefined, l = sel.size === 1 ? linkOf(doc, [...sel][0]!) : undefined, y = sel.size === 1 ? cylinderOf(doc, [...sel][0]!) : undefined, k = sel.size === 1 ? slotOf(doc, [...sel][0]!) : undefined, cam = sel.size === 1 ? camOf(doc, [...sel][0]!) : undefined;
-    const nodes = sim && cycle ? resultPanel() : p ? pointPanel(p) : l ? linkPanel(l) : y ? cylinderPanel(y) : k ? slotPanel(k) : cam ? camPanel(cam) : sel.size > 1
+    const p = sel.size === 1 ? pointOf(doc, [...sel][0]!) : undefined, l = sel.size === 1 ? linkOf(doc, [...sel][0]!) : undefined, y = sel.size === 1 ? cylinderOf(doc, [...sel][0]!) : undefined, k = sel.size === 1 ? slotOf(doc, [...sel][0]!) : undefined, cam = sel.size === 1 ? camOf(doc, [...sel][0]!) : undefined, belt = sel.size === 1 ? beltOf(doc, [...sel][0]!) : undefined;
+    const nodes = sim && cycle ? resultPanel() : p ? pointPanel(p) : l ? linkPanel(l) : y ? cylinderPanel(y) : k ? slotPanel(k) : cam ? camPanel(cam) : belt ? beltPanel(belt) : sel.size > 1
       ? [h2(`${sel.size} elementi selezionati`), ...pairFields(), ...fixedFields(), ...pickedShafts(), ...commonMotor(pickedMotors(), "Gli elementi scelti hanno motori diversi. Per muoverli insieme scegline uno."), note("Unisci in un corpo rigido blocca tra loro i punti e le aste scelti."), el("div", { className: "actions" }, button("Unisci in un corpo rigido", () => runCommand("join")), button("Elimina", () => runCommand("delete"), "danger"))]
       : docPanel();
     if (!sim && sel.size) {
@@ -1831,10 +1914,54 @@ export function start() {
   function setTool(t: Tool) {
     // il tipo di camma si sceglie nella palette solo con il suo strumento
     if ((t === "cam") !== (tool === "cam") && rail === "draw") queueMicrotask(renderPalette);
-    tool = t; pending = null; hoverSnap = false; if (t !== "calibrate" && calib.length) { calib = []; queueMicrotask(renderPalette); } if (t !== "select") sel.clear();
+    tool = t; pending = null; growing = null; hoverSnap = false; if (t !== "calibrate" && calib.length) { calib = []; queueMicrotask(renderPalette); } if (t !== "select") sel.clear();
+  }
+
+  // --- trasmissioni ------------------------------------------------------------------------
+  /** trasmissione a cui lo strumento sta aggiungendo un centro */
+  let growing: string | null = null;
+  type Center = { point?: string; link?: string; at: Pt };
+  /** centro sotto il puntatore: una cerniera a telaio, quella di un elemento che gira, o un posto vuoto. Testo se non va bene */
+  function centerAt(w: Pt, e: { altKey: boolean }): Center | string {
+    const h = asLink(hit(w));
+    if (h?.type === "point") return h.p.kind === "ground" ? { point: h.p.id, at: { x: h.p.x, y: h.p.y } } : "Una puleggia sta su una cerniera a telaio: scegline una, o un posto vuoto";
+    if (h?.type === "link") {
+      const p = pivotOf(doc, h.l);
+      return p ? { point: p, link: h.l.id, at: { x: pointOf(doc, p)!.x, y: pointOf(doc, p)!.y } } : "Questo elemento non gira attorno a una cerniera a telaio";
+    }
+    const at = snapPt(w, e);
+    return { at };
+  }
+  const wheelOf = (c: Center, d: number, out = false): MBeltWheel => ({ point: c.point ?? addPoint(doc, c.at.x, c.at.y, "ground").id, ...(c.link ? { link: c.link } : {}), d, ...(out ? { out: true } : {}) });
+  /** il motore che il condotto aveva non serve più: va detto */
+  const yielded = (lost: MMotor[]) => (lost.length ? `. ${lost.length > 1 ? "Tolti i motori" : "Tolto il motore"} ${listing(lost.map((m) => m.name!))}: ora il moto arriva dalla trasmissione` : "");
+  const tidyD = (n: number) => { const s = n >= 20 ? 5 : n >= 4 ? 1 : 0.1; return Math.max(0.1, Math.round((Math.floor(n / s + 1e-9) * s) * 10) / 10); };
+  function finishBelt(from: Center, to: Center) {
+    const no = beltBar(doc, [from, to].flatMap((c) => (c.point ? [{ point: c.point, ...(c.link ? { link: c.link } : {}) }] : [])));
+    if (no) { toast(no); render(); return; }
+    let made = "";
+    edit(() => {
+      const d = tidyD(dist(from.at, to.at) * 0.36), { belt, lost } = addBelt(doc, [wheelOf(from, d), wheelOf(to, d)]);
+      made = belt.id; sel = new Set([made]);
+      toast(`Trasmissione ${belt.name}: i diametri nel pannello danno il rapporto${yielded(lost)}`);
+    });
+    if (made) { setTool("select"); sel = new Set([made]); refresh(); }
+  }
+  /** aggiunge un centro alla trasmissione, con il primo diametro e il primo lato con cui la cinghia passa */
+  function growBelt(id: string, c: Center) {
+    const b = beltOf(doc, id)!, no = c.point ? beltBar(doc, [{ point: c.point, ...(c.link ? { link: c.link } : {}) }], b) : null;
+    if (no) { toast(no); return; }
+    edit(() => {
+      const w = wheelOf(c, b.wheels[b.wheels.length - 1]!.d), fits = [1, 0.7, 0.5, 0.35].flatMap((k) => [false, true].map((out) => ({ d: tidyD(w.d * k), out }))).find((x) => typeof beltRun(doc, { ...b, wheels: [...b.wheels, { point: w.point, d: x.d, ...(x.out ? { out: true } : {}) }] }) !== "string");
+      if (fits) { w.d = fits.d; if (fits.out) w.out = true; }
+      const lost = addWheel(doc, id, w);
+      toast(`${pointOf(doc, w.point)!.name} è nella trasmissione ${b.name}${w.out ? ", con la cinghia che passa all'esterno: gira al contrario" : ""}${yielded(lost)}`);
+    });
+    setTool("select"); sel = new Set([id]); refresh();
   }
 
   // --- azioni degli strumenti --------------------------------------------------------------
+  const drivenWhy = (m: MMotor) => `L'albero è mosso dalla trasmissione ${beltOf(doc, m.belt!)!.name}: per dargli il motore scegli la motrice nel suo pannello`;
   /** toglie il motore dell'albero su cui sta l'elemento */
   function dropMotor(link: string) { const m = motorAt(doc, link); doc.motors = doc.motors.filter((x) => x !== m); }
   function putMotor(pivot: string, link: string) {
@@ -1842,6 +1969,8 @@ export function start() {
     doc.motors.push({ id: newId(doc, "m"), name: nextMotorName(doc), pivot, link, rpm: 30 });
   }
   function toggleMotor(pivot: string, link: string) {
+    const m = motorAt(doc, link);
+    if (m?.belt) { toast(drivenWhy(m)); return; }
     if (motorAt(doc, link)) dropMotor(link);
     else putMotor(pivot, link);
   }
@@ -1852,7 +1981,7 @@ export function start() {
     return under ? `${under.id}/${basePair(doc, under.id).join("/")}` : "guide";
   }
   /** per gli strumenti che lavorano sulle aste, una camma vale come il corpo su cui è calettata */
-  const asLink = (h: Hit): Exclude<Hit, { type: "cam" }> => (h?.type === "cam" ? { type: "link", l: linkOf(doc, h.k.link)! } : h);
+  const asLink = (h: Hit): Exclude<Hit, { type: "cam" | "belt" }> => (h?.type === "belt" ? null : h?.type === "cam" ? { type: "link", l: linkOf(doc, h.k.link)! } : h);
   function clickTool(w: Pt, e: PointerEvent) {
     const h = asLink(hit(w));
     if (tool === "ground") {
@@ -1903,6 +2032,14 @@ export function start() {
   }
   function finishLink(e: PointerEvent) {
     const s = pending!, w = toWorld(e);
+    if (tool === "belt") {
+      const to = centerAt(w, e);
+      if (typeof to === "string") { toast(to); return; }
+      if (dist(s.from, to.at) * view.k < 6) return;
+      pending = null;
+      finishBelt({ at: s.from, ...(s.id ? { point: s.id } : {}), ...(s.link ? { link: s.link } : {}) }, to);
+      return;
+    }
     pending = null;
     if (tool === "slot") { finishSlot(s.link!, s.from, w, e); return; }
     if (tool === "cam") { finishCam(s.id, s.from, w, e); return; }
@@ -2005,6 +2142,7 @@ export function start() {
     if (e) return [...linkOf(doc, e.link)!.points, ...(e.linear ? doc.cylinders.filter((y) => [y.a, y.b].some((p) => linkOf(doc, e.link)!.points.includes(p))).flatMap((y) => [y.a, y.b]) : []), e.point, ...(f?.type === "rocker" ? f.link.points : linksAt(doc, e.point).flatMap((l) => l.points))];
     // il rullo di una punteria porta con sé lo stelo
     const own = doc.cams.find((x) => x.point === id), rail = own && guideOf(doc, id)?.on;
+    if (beltOf(doc, id)) return [];
     if (rail?.type === "ground") return [id, ...linksAt(doc, id).filter((l) => l.points.every((p) => { const o = guideOf(doc, p)?.on; return o?.type === "ground" && o.angle === rail.angle; })).flatMap((l) => l.points)]; const c = cylinderOf(doc, id), k = slotOf(doc, id); if (k) return [k.a, k.b]; return c ? [c.a, c.b] : linkOf(doc, id)?.points ?? [id]; }));
 
   /** la selezione è fatta di più elementi: i punti di un'asta scelta non contano a parte */
@@ -2061,6 +2199,15 @@ export function start() {
       if (camLinear && h?.type === "point" && !slides) { toast("Una camma lineare trasla: parti da un corsoio su guida fissa o da un punto vuoto"); return; }
       if (h?.type === "point" && h.p.kind !== "ground" && !slides) { toast("La camma gira attorno a una cerniera a telaio: parti da lì o da un punto vuoto"); return; }
     }
+    if (tool === "belt") {
+      if (pending) return;
+      const c = centerAt(w, e);
+      if (typeof c === "string") { toast(c); return; }
+      if (growing) { growBelt(growing, c); return; }
+      pending = { from: c.at, id: c.point ?? null, link: c.link ?? null, to: c.at, downAt: { x: e.clientX, y: e.clientY } };
+      render();
+      return;
+    }
     if (tool === "link" || tool === "cylinder" || tool === "actuator" || tool === "cam") {
       if (pending) return; // secondo clic: si conclude al rilascio
       begin(tool === "cam" && hit(w)?.type !== "point" ? null : hit(w), w, e);
@@ -2073,7 +2220,8 @@ export function start() {
     const twice = !e.shiftKey && e.timeStamp - lastClick.t < 400 && Math.hypot(e.clientX - lastClick.x, e.clientY - lastClick.y) < 6;
     lastClick = { t: twice || e.shiftKey ? 0 : e.timeStamp, x: e.clientX, y: e.clientY };
     if (twice && (h?.type === "link" || h?.type === "slot")) { editElement(h.type === "link" ? h.l.id : h.s.link); return; }
-    const id = h ? (h.type === "point" ? h.p.id : h.type === "cylinder" ? h.c.id : h.type === "slot" ? h.s.id : h.type === "cam" ? h.k.id : h.l.id) : null;
+    if (twice && h?.type === "belt") { editBelt(h.b.id); return; }
+    const id = h ? (h.type === "point" ? h.p.id : h.type === "cylinder" ? h.c.id : h.type === "slot" ? h.s.id : h.type === "cam" ? h.k.id : h.type === "belt" ? h.b.id : h.l.id) : null;
     if (!id) {
       const keep = e.shiftKey ? new Set(sel) : new Set<string>();
       sel = new Set(keep);
@@ -2102,6 +2250,8 @@ export function start() {
     const before = JSON.stringify(doc), picked = [...sel].join(), now = performance.now(), { ids, hidden, no } = movers();
     if (no) { toast(no); return; }
     if (!nudge(doc, [...ids, ...hidden], dx, dy)) { toast("La selezione non si sposta in questa direzione: la tengono quote, vincoli o cerniere con il vincolo Fisso"); return; }
+    const tied = doc.belts.find((b) => !beltHolds(doc, b));
+    if (tied) { toast(tiedText(tied)); doc = JSON.parse(before) as MechDoc; refresh(); return; }
     const same = !!run && run.sel === picked && now - run.t < 1000 && undo[undo.length - 1] === run.undo, was = undo.slice();
     changed(before);
     if (same) undo = was;
@@ -2128,7 +2278,7 @@ export function start() {
       render();
       return;
     }
-    if (!drag && !sim && doc.skeleton && (tool === "link" || tool === "cylinder" || tool === "actuator" || tool === "cam" || tool === "ground" || tool === "curve")) {
+    if (!drag && !sim && doc.skeleton && (tool === "link" || tool === "cylinder" || tool === "actuator" || tool === "cam" || tool === "ground" || tool === "belt" || tool === "curve")) {
       // prima del clic si vede già dove si aggancia
       const was = hoverSnap;
       if (hitPoint(w)) hoverSnap = false; else { snapPt(w, e); hoverSnap = !!caught; }
@@ -2163,7 +2313,10 @@ export function start() {
       for (const p of doc.points) { const q = drag.orig.get(p.id), w0 = pointOf(drag.was, p.id)!; p.x = q ? q.x + t.x - o.x : w0.x; p.y = q ? q.y + t.y - o.y : w0.y; }
       // quote, vincoli e asole restano rispettati: gli altri punti seguono
       for (const l of doc.links) if (l.sketch?.cons.length) l.sketch = structuredClone(linkOf(drag.was, l.id)!.sketch!);
-      if (!settle(drag.was, doc, new Set(drag.orig.keys()))) for (const p of doc.points) { const w0 = pointOf(drag.was, p.id)!; p.x = w0.x; p.y = w0.y; }
+      for (const b of doc.belts) { const o0 = beltOf(drag.was, b.id)!; if (o0.sketch) b.sketch = structuredClone(o0.sketch); }
+      const free = settle(drag.was, doc, new Set(drag.orig.keys())), tied = doc.belts.find((b) => !beltHolds(doc, b));
+      drag.tied = tied && tiedText(tied);
+      if (!free || tied) for (const p of doc.points) { const w0 = pointOf(drag.was, p.id)!; p.x = w0.x; p.y = w0.y; }
       recompute();
       refresh();
     }
@@ -2199,6 +2352,7 @@ export function start() {
         if (k) { putInSlot(doc, p.id, k.id); const w0 = structuredClone(doc); Object.assign(p, nearestInSlot(pathOfSlot(k), p)); settle(w0, doc, new Set([p.id])); toast(`${p.name} scorre nell'asola ${k.name}`); }
       }
       changed(d.before);
+      if (d.tied) toast(d.tied);
       if (!e.altKey) hintCoaxial(JSON.parse(d.before) as MechDoc);
     }
   }
@@ -2346,7 +2500,10 @@ export function start() {
       if (mirror) for (const c of doc.cams) if (ids.has(c.pivot) && !c.linear) { if (c.cw) delete c.cw; else c.cw = true; }
       // allo specchio anche i motori girano al contrario
       if (mirror) for (const l of doc.links) if (l.sketch && l.points.every((p) => ids.has(p))) mirrorSketch(l.sketch);
-      if (mirror) for (const m of doc.motors) if (ids.has(m.pivot)) { if (m.rev) delete m.rev; else if (motorMates(doc, m.id).length) m.rev = true; m.rpm = -m.rpm; if (m.swing) m.swing.angle = -m.swing.angle; for (const s of m.law ?? []) s.to = -s.to || 0; }
+      if (mirror) for (const m of doc.motors) if (ids.has(m.pivot) && !m.belt) { if (m.rev) delete m.rev; else if (motorMates(doc, m.id).length) m.rev = true; m.rpm = -m.rpm; if (m.swing) m.swing.angle = -m.swing.angle; for (const s of m.law ?? []) s.to = -s.to || 0; }
+      let lost = 0;
+      for (const b of doc.belts) if (b.wheels.every((w) => ids.has(w.point))) lost += turnBelt(doc, b, fn);
+      if (lost) warn(`Nelle trasmissioni ${lost > 1 ? `sono decaduti ${lost} vincoli` : "è decaduto un vincolo"} che non si potevano girare`);
       const flip = (law: MotionStep[]) => { for (const s of law) s.to = -s.to || 0; };
       if (mirror) for (const m of doc.motions) if (m.on.type === "turn" && ids.has(m.on.pivot)) flip(m.law);
       // corsoi: se la direzione della guida ora punta dall'altra parte, cambiano segno le posizioni
@@ -2379,6 +2536,7 @@ export function start() {
       for (const w of doc.motions) if (w.on.type === "turn" && gone.has(w.on.link)) w.on.link = body.id;
       for (const k of doc.slots) if (gone.has(k.link)) k.link = body.id;
       for (const k of doc.cams) if (gone.has(k.link)) k.link = body.id;
+      for (const b of doc.belts) for (const w of b.wheels) if (w.link && gone.has(w.link)) w.link = body.id;
       doc.links = doc.links.filter((l) => !gone.has(l.id));
       if (shaft) body.shaft = shaft;
       prune(doc);
@@ -2387,6 +2545,7 @@ export function start() {
   }
   function duplicate() {
     const ids = selPoints();
+    if (!ids.size) { toast("Per copiare una trasmissione scegli anche gli elementi sui suoi centri"); return; }
     const part: MechDoc = { ...emptyDoc(), points: doc.points.filter((p) => ids.has(p.id)), links: shown(doc.links).filter((l) => l.points.every((p) => ids.has(p))) };
     const has = new Set(part.links.map((l) => l.id));
     part.guides = doc.guides.filter((g: MGuide) => ids.has(g.point) && (g.on.type === "ground" || has.has(guideLink(doc, g)!)));
@@ -2398,25 +2557,31 @@ export function start() {
     part.slides = doc.slides.filter((s) => ids.has(s.point));
     part.motions = doc.motions.filter((m) => (m.on.type !== "turn" ? ids.has(m.on.point) : has.has(m.on.link)));
     part.loads = doc.loads.filter((l) => ids.has(l.point));
+    // una trasmissione si copia intera: senza uno dei centri gli alberi tengono un motore con la loro velocità
+    part.belts = doc.belts.filter((b) => b.wheels.every((w) => ids.has(w.point))).map((b) => ({ ...b, wheels: b.wheels.map((w) => {
+      const link = w.link && (has.has(w.link) ? w.link : shaftLinks(doc, w.link).find((l) => has.has(l.id))?.id), { link: _, ...rest } = w;
+      return { ...rest, ...(link ? { link } : {}) };
+    }) }));
     // senza livelli propri le copie vanno in quello attivo, come ogni elemento nuovo
     const bare = <T extends { layers?: string[] }>(list: T[]) => list.map((e) => { const c = { ...e }; delete c.layers; return c; });
     part.points = bare(part.points); part.links = bare(part.links); part.cylinders = bare(part.cylinders);
     // un motore ricavato da un movimento non può muovere anche la copia
     part.motors = part.motors.map((m) => { const c = { ...m }; if (motionOf(doc, m.id)) delete c.name; return c; });
-    const kept = [...new Set(part.motors.flatMap((m) => m.name ?? []))];
+    const kept = [...new Set(part.motors.flatMap((m) => (m.belt ? [] : m.name ?? [])))];
     edit(() => { sel = new Set(mergeDoc(doc, part, gridStep() * 3, -gridStep() * 3, true)); });
     if (kept.length) toast(`La copia usa ${kept.length > 1 ? "gli stessi motori" : "lo stesso motore"} ${kept.join(", ")}. Per separarla scegli «Un motore suo» nel pannello`);
   }
   const pickedLink = () => { const id = sel.size === 1 ? [...sel][0]! : ""; return linkOf(doc, id)?.id ?? slotOf(doc, id)?.link; };
+  const pickedBelt = () => (sel.size === 1 ? beltOf(doc, [...sel][0]!) : undefined);
   const some = () => !sim && sel.size > 0, any = () => !sim && doc.points.length > 0;
   const commands: Command<undefined>[] = [
     act("undo", "Annulla", "Annulla", ICON.undo, () => travelBack(undo, redo), { keys: [{ key: "z", mod: true }], enabled: () => !sim && undo.length > 0 }),
     act("redo", "Ripeti", "Ripeti", ICON.redo, () => travelBack(redo, undo), { keys: [{ key: "y", mod: true }, { key: "z", mod: true, shift: true }], enabled: () => !sim && redo.length > 0 }),
     act("duplicate", "Duplica", "Duplica la selezione", ICON.duplicate, duplicate, { keys: [{ key: "d", mod: true }], enabled: some }),
     act("delete", "Elimina", "Elimina la selezione. Da un punto toglie prima i collegamenti", ICON.delete, removeSelection, { keys: [{ key: "delete" }, { key: "backspace" }], enabled: some, danger: true }),
-    act("select-all", "Seleziona tutto", "Seleziona tutto quello che si vede sul foglio", ICON.selectAll, () => { setTool("select"); sel = new Set([...doc.points, ...doc.links, ...doc.cylinders, ...doc.slots, ...doc.cams].map((x) => x.id).filter(sees)); refresh(); }, { keys: [{ key: "a", mod: true }], enabled: any }),
+    act("select-all", "Seleziona tutto", "Seleziona tutto quello che si vede sul foglio", ICON.selectAll, () => { setTool("select"); sel = new Set([...doc.points, ...doc.links, ...doc.cylinders, ...doc.slots, ...doc.cams, ...doc.belts].map((x) => x.id).filter(sees)); refresh(); }, { keys: [{ key: "a", mod: true }], enabled: any }),
     act("join", "Unisci", "Unisci aste e punti selezionati in un solo corpo rigido", JOIN, join, { keys: [{ key: "u" }], enabled: () => !sim && sel.size > 1 }),
-    act("element", "Editor", "Apri l'elemento selezionato nell'Editor: quote e vincoli", `<path d="M3 15 L17 15M3 12v5M17 12v5"/><path d="M5 9 L15 4" stroke-width="4"/>`, () => { const l = pickedLink(); if (l) editElement(l); }, { keys: [{ key: "q" }], enabled: () => !sim && !!pickedLink() }),
+    act("element", "Editor", "Apri l'elemento selezionato nell'Editor: quote e vincoli", `<path d="M3 15 L17 15M3 12v5M17 12v5"/><path d="M5 9 L15 4" stroke-width="4"/>`, () => { const l = pickedLink(), b = pickedBelt(); if (l) editElement(l); else if (b) editBelt(b.id); }, { keys: [{ key: "q" }], enabled: () => !sim && !!(pickedLink() ?? pickedBelt()) }),
     act("skeleton", "Scheletro", "Disegna o modifica lo scheletro di riferimento", `<path d="M3 17 L10 3 L17 17 Z" stroke-dasharray="3 2"/><circle cx="10" cy="12" r="3.4"/>`, editSkeleton, { keys: [{ key: "k" }] }),
     act("layers", "Livelli", "Apri o chiudi la finestra dei livelli: nomi, colori, cosa si vede", `<path d="M10 3 L18 7.5 L10 12 L2 7.5 Z"/><path d="M2 11 L10 15.5 L18 11M2 14 L10 18.5 L18 14"/>`, () => showLayerWindow($("#layers-window").hidden), { keys: [{ key: "l" }], enabled: () => true }),
     act("rotate", "Ruota", "Ruota di 90° (la selezione o tutto)", ICON.rotate90, () => transform((p) => ({ x: p.y, y: -p.x }), (a) => a - 90), { keys: [{ key: "r" }], enabled: any }),
@@ -2432,7 +2597,7 @@ export function start() {
     try { fn(); next = doc; } finally { doc = was; }
     const gone = <T extends { id: string }>(a: T[], b: T[], name: (x: T) => string) => a.filter((x) => !skip.has(x.id) && !b.some((y) => y.id === x.id)).map(name);
     return [...gone(was.links.filter((l) => !isCamBody(was, l)), next.links, (l) => nameOf(l.id)), ...gone(was.cylinders, next.cylinders, (c) => `${c.axis ? "attuatore" : "cilindro"} ${c.name}`),
-      ...gone(was.cams, next.cams, (c) => `camma ${c.name}`), ...gone(was.slots, next.slots, (k) => `asola ${k.name}`), ...gone(was.motors, next.motors, (m) => `motore in ${pointOf(was, m.pivot)!.name}`),
+      ...gone(was.cams, next.cams, (c) => `camma ${c.name}`), ...gone(was.slots, next.slots, (k) => `asola ${k.name}`), ...gone(was.belts, next.belts, (b) => `trasmissione ${b.name}`), ...gone(was.motors.filter((m) => !m.belt), next.motors, (m) => `motore in ${pointOf(was, m.pivot)!.name}`),
       ...gone(was.slides, next.slides, (s) => `attuatore ${s.name}`), ...gone(was.motions, next.motions, (m) => `movimento voluto di ${targetName(was, m.on)}`),
       ...gone(was.guides.filter((g) => !skip.has(g.point) && pointOf(next, g.point)), next.guides, (g) => `guida di ${pointOf(was, g.point)!.name}`)];
   }
@@ -2450,7 +2615,7 @@ export function start() {
     setTool(t); if (rail !== "draw") { rail = "draw"; renderPalette(); }
     begin(h, w, e); refresh();
   } });
-  const motorItem = (pivot: string, link: string, label = "Motore"): MenuItem => ({ checked: !!motorAt(doc, link), run: () => edit(() => toggleMotor(pivot, link)),
+  const motorItem = (pivot: string, link: string, label = "Motore"): MenuItem => motorAt(doc, link)?.belt ? { label, checked: false, off: drivenWhy(motorAt(doc, link)!), run: () => {} } : ({ checked: !!motorAt(doc, link), run: () => edit(() => toggleMotor(pivot, link)),
     label: taking(label, () => toggleMotor(pivot, link), motorAt(doc, link) ? [motorAt(doc, link)!.id] : []) });
   /** calettare su un altro albero con lo stesso centro, o rendere folle */
   const shaftItems = (link: string): MenuItem[] => {
@@ -2492,7 +2657,8 @@ export function start() {
       [l && pivots.length === 1 && motorItem(pivots[0]!, l.id), h.type === "cam" && !h.k.linear && motorItem(h.k.pivot, h.k.link), ...(l ? shaftItems(l.id) : h.type === "cam" && !h.k.linear ? shaftItems(h.k.link) : []),
         h.type === "cylinder" && { label: "Inverti attacchi", run: () => edit(() => { const g = cylinderOf(doc, id)!; [g.a, g.b] = [g.b, g.a]; }) }],
       under.map((x) => ({ label: `Scegli ${nameOf(x.id)}, che sta sotto`, run: () => { sel = new Set([x.id]); refresh(); } })),
-      [h.type !== "slot" && cmdItem("duplicate"),
+      [h.type === "belt" && { label: "Aggiungi un centro", run: () => { setTool("belt"); growing = h.b.id; refresh(); } }],
+      [h.type !== "slot" && h.type !== "belt" && cmdItem("duplicate"),
         cmdItem("delete", { label: taking(`Elimina ${h.type === "slot" ? `asola ${h.s.name}` : nameOf(id)}`, () => removeItems(doc, new Set([id])), [id]), off: h.type === "slot" && full && "L'elemento è vincolato del tutto: togli l'asola nell'Editor" })],
     ];
   }
@@ -2523,7 +2689,7 @@ export function start() {
     if (pick) { pick = null; refresh(); return; }
     if (pending) { pending = null; caught = null; render(); return; }
     if (tool !== "select") setTool("select");
-    const w = toWorld(e), h = hit(w), id = !h ? "" : h.type === "point" ? h.p.id : h.type === "link" ? h.l.id : h.type === "cylinder" ? h.c.id : h.type === "slot" ? h.s.id : h.k.id;
+    const w = toWorld(e), h = hit(w), id = !h ? "" : h.type === "point" ? h.p.id : h.type === "link" ? h.l.id : h.type === "cylinder" ? h.c.id : h.type === "slot" ? h.s.id : h.type === "belt" ? h.b.id : h.k.id;
     const all = selPoints(), many = !!id && sel.size > 1 && (sel.has(id) || [...selPoints([id])].every((i) => all.has(i)));
     if (!many) sel = new Set(id ? [id] : []);
     refresh();
@@ -2584,7 +2750,7 @@ export function start() {
     if (anchor) box.querySelector(`[id="${CSS.escape(anchor)}"]`)?.scrollIntoView();
   }
   function exportSvg() {
-    const pts: Pt[] = [...shown(doc.points), ...traces().flatMap((t) => t.points)], s = sample(), pos = posAt(s), b = bounds([...pts, ...camExtent({ ...doc, cams: shown(doc.cams) }), ...shown(doc.points).map((p) => pos(p.id)), ...(doc.skeleton && !doc.skeletonOff ? skeletonExtent(doc.skeleton) : [])]);
+    const pts: Pt[] = [...shown(doc.points), ...traces().flatMap((t) => t.points)], s = sample(), pos = posAt(s), b = bounds([...pts, ...beltExtent({ ...doc, belts: shown(doc.belts) }), ...camExtent({ ...doc, cams: shown(doc.cams) }), ...shown(doc.points).map((p) => pos(p.id)), ...(doc.skeleton && !doc.skeletonOff ? skeletonExtent(doc.skeleton) : [])]);
     if (!b) return;
     const m = 50 / view.k, w = b.x1 - b.x0 + 2 * m, h = b.y1 - b.y0 + 2 * m;
     // il file non ha il foglio di stile: si scrivono i colori effettivi del tema chiaro
@@ -2614,7 +2780,7 @@ export function start() {
     "import": () => $<HTMLInputElement>("#file-input").click(),
     "export": () => send("motiontrack", JSON.stringify(pack(doc), null, 1), "application/json"),
     "export-svg": exportSvg,
-    "export-dxf": () => { if (doc.points.length) send("dxf", toDxf({ ...doc, skeleton: doc.skeletonOff ? undefined : doc.skeleton, points: shown(doc.points), links: shown(doc.links), cylinders: shown(doc.cylinders), slots: shown(doc.slots) }, posAt(sample()), cycle && opts.traces ? tracesOf(doc, cycle, false).map((t) => (t.closed ? [...t.points, t.points[0]!] : t.points)) : [], travels(), camOutlines()), "application/dxf"); else toast("Il foglio è vuoto"); },
+    "export-dxf": () => { if (doc.points.length) send("dxf", toDxf({ ...doc, skeleton: doc.skeletonOff ? undefined : doc.skeleton, points: shown(doc.points), links: shown(doc.links), cylinders: shown(doc.cylinders), slots: shown(doc.slots), belts: shown(doc.belts) }, posAt(sample()), cycle && opts.traces ? tracesOf(doc, cycle, false).map((t) => (t.closed ? [...t.points, t.points[0]!] : t.points)) : [], travels(), camOutlines()), "application/dxf"); else toast("Il foglio è vuoto"); },
     "export-csv": () => { if (cycle) send("csv", csv(doc, cycle, forces()), "text/csv"); else toast("Prima completa il meccanismo: i dati vengono dalla simulazione"); },
     "manual": () => showManual(),
     "news": () => void openNews(),

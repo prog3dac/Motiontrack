@@ -29,7 +29,7 @@ export function jointsOf(d: MechDoc, id: string): Joint[] {
   }
   if (!pointOf(d, id)) return [];
   const all = elementsAt(d, id);
-  return [...(held(d, id) ? [{ type: "hold", at: id } as const] : []), ...d.motors.filter((m) => m.pivot === id).map((m) => ({ type: "motor", motor: m.id, link: m.link, at: id }) as const),
+  return [...(held(d, id) ? [{ type: "hold", at: id } as const] : []), ...d.motors.filter((m) => m.pivot === id && !m.belt).map((m) => ({ type: "motor", motor: m.id, link: m.link, at: id }) as const),
     ...(all.length > 1 ? all.map((element) => ({ type: "hinge", element, at: id, others: all.filter((e) => e !== element) }) as const) : [])];
 }
 

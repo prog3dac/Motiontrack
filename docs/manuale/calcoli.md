@@ -139,7 +139,7 @@ rispetta tutti e tre i valori ai due estremi. Da qui il profilo segue le formule
 
 Noti il moto e i carichi, le forze dei vincoli λ risolvono Jᵀ·λ = M·a − F (dinamica inversa). Da λ si ricavano:
 
-- coppia del motore: forza del vincolo per il braccio; potenza: coppia per velocità angolare. Per un motore che muove più alberi si sommano a ogni passo, e la coppia di un albero al contrario cambia segno;
+- coppia del motore: forza del vincolo per il braccio; potenza: coppia per velocità angolare. Per un motore che muove più alberi si sommano a ogni passo, ognuna per i giri che quell'albero fa a ogni giro del motore, con il segno;
 - su un albero con più elementi calettati la coppia del motore comprende il carico di tutti, e ognuno riceve la sua parte attraverso il vincolo di calettamento;
 - spinta di cilindri e attuatori tra due punti, positiva quando lo stelo spinge; per l'attuatore su guida è positiva nel verso della guida;
 - reazione in una cerniera a telaio: risultante sul telaio. Nelle altre cerniere: la più grande tra le forze che le aste collegate esercitano sul perno.
@@ -168,9 +168,22 @@ può risultare un grado in più.
 
 Gli alberi con lo stesso motore (stesso nome) hanno ognuno la propria equazione, con la stessa legge nel tempo, cambiata di segno per quelli al contrario. Nei gradi di libertà e negli azionamenti riportati contano come uno.
 
+## Trasmissioni flessibili
+
+Una trasmissione non aggiunge vincoli: ogni albero trascinato ha la propria equazione di motore, con la legge di quello che lo muove moltiplicata per il rapporto. Tra due pulegge di diametro d₁ e d₂
+
+i = ω₂ / ω₁ = ± d₁ / d₂
+
+con il segno meno se la cinghia passa da lati opposti. Con più stadi i rapporti si moltiplicano. La coppia riportata al motore è Σ iₖ·Mₖ: la potenza del motore è la somma di quelle degli alberi, senza perdite.
+
+**Percorso.** Ogni puleggia ha raggio r e lato s, +1 dentro e −1 fuori. Il tratto dritto dalla i alla j, con i centri a distanza D nella direzione φ, ha direzione θ = φ − arcsin[(sⱼ·rⱼ − sᵢ·rᵢ) / D].
+L'angolo avvolto è la variazione di θ su ogni puleggia, contata nel suo verso; la lunghezza è la somma di archi e tratti dritti. Il percorso è valido se fa un giro solo (Σ s·avvolgimento = 360°), i rami non si incrociano e nessuno attraversa un'altra puleggia;
+fa eccezione la cinghia incrociata tra due centri. L'ordine si ricava: le pulegge interne attorno al loro baricentro, poi ognuna di quelle esterne dove allunga meno la cinghia.
+
 ## Ciclo
 
 Il ciclo dura un giro del motore, un ciclo del cilindro o la somma dei tempi di una tabella di posizioni. Con più azionamenti dura il tempo dopo cui tornano tutti insieme alla partenza (fino a 20 volte il ciclo più lungo).
+Con una trasmissione il limite è più alto: si arriva a 6000 passi, purché l'albero più veloce non superi 6° per passo. Un moto a posizioni si ripete finché ogni albero trascinato ha fatto un numero intero di giri. Oltre il limite un avviso dice che alla ripetizione c'è un salto.
 Se dopo quel tempo il meccanismo è in un'altra configurazione, il calcolo prosegue fino a 4 volte tanto.
 
 ## Misure modificate
@@ -189,3 +202,4 @@ Per le quote controllano fori, angoli e tangenze con i valori esatti, il rifiuto
 Per ogni tipo di camma, nei due versi, controllano che il profilo tocchi il rullo in tutto il ciclo e che la potenza dell'azionamento sia quella di carichi e inerzia.
 Per le camme a rullo confrontano moto, velocità e accelerazione del cedente con la legge, nei due versi di rotazione; la distanza tra rullo e profilo con il raggio del
 rullo; l'angolo di pressione con la formula; la spinta con l'equilibrio della punteria e la potenza con il lavoro virtuale.
+Per le trasmissioni confrontano lunghezza e avvolgimento con le formule della cinghia aperta e incrociata, la velocità di ogni albero con il rapporto, la durata del ciclo (anche 21:40 e 17:43) e la potenza del motore con la somma di quelle degli alberi.

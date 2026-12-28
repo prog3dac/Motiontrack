@@ -1,5 +1,6 @@
 /** Meccanismi pronti: gli stessi della sezione «Meccanismi» e del menu Esempi. */
 import { addCam, addCamBody, addCylinder, addMotion, addSlide, defaultLaw, defaultSteps, addSlot, addGroundGuide, addLink, addPoint, emptyDoc, type MCam, type MCylinder, newId, putInSlot, setLoad, type MechDoc, type MPoint } from "./model/doc";
+import { addBelt } from "./model/belts";
 import { nextMotorName } from "./model/motors";
 
 type XY = [number, number];
@@ -266,6 +267,20 @@ function camPlate(name: string, cam: Partial<MCam>, fy: number): MechDoc {
   return m.doc;
 }
 
+/** un motore solo: la biella-manovella fa due corse per ogni giro della camma, che gira a metà velocità */
+function beltDrive(): MechDoc {
+  const m = new Mech("Trasmissione flessibile");
+  const a = m.ground([0, 0]), b = m.point(polar([0, 0], 30, 60)), c = m.point([b.x + Math.sqrt(110 ** 2 - b.y ** 2), 0], true), crank = m.link(a, b);
+  m.link(b, c); m.slide(c);
+  m.motor(a, crank, 60);
+  const o = m.ground([-160, 0]), body = addCamBody(m.doc, o.id, 25), q = m.point([-160, 60]), t = m.point([-160, 130], true);
+  m.link(q, t); m.slide(q, 90); m.slide(t, 90);
+  addCam(m.doc, body.id, o.id, q.id, 10, defaultLaw(20));
+  const g = m.ground([-70, -36]);
+  addBelt(m.doc, [{ point: a.id, link: crank.id, d: 40 }, { point: o.id, link: body.id, d: 80 }, { point: g.id, d: 24, out: true }]);
+  return m.doc;
+}
+
 export interface Example { id: string; name: string; note: string; build: () => MechDoc }
 export const EXAMPLES: Example[] = [
   { id: "biella", name: "Biella-manovella", note: "Rotazione in moto alternativo", build: () => sliderCrank() },
@@ -286,6 +301,7 @@ export const EXAMPLES: Example[] = [
   { id: "camma-lineare", name: "Camma lineare", note: "Piastra tirata da un cilindro, rullino singolo", build: () => camPlate("Camma lineare", {}, -80) },
   { id: "camma-lineare-cava", name: "Camma lineare con cava", note: "Il rullino corre in una cava della piastra", build: () => camPlate("Camma lineare con cava", { type: "groove" }, 40) },
   { id: "camma-lineare-doppia", name: "Camma lineare a doppio rullino", note: "Due rullini stringono una nervatura", build: () => camPlate("Camma lineare a doppio rullino", { type: "rib", rib: 8 }, 40) },
+  { id: "trasmissione", name: "Trasmissione flessibile", note: "Un motore solo per biella e camma, 2 giri a 1, con tenditore", build: beltDrive },
   { id: "sollevatore", name: "Sollevatore", note: "Leva mossa da un cilindro, con carico", build: lift },
   { id: "ginocchiera", name: "Pressa a ginocchiera", note: "La spinta cresce a fine corsa", build: togglePress },
   { id: "sequenza", name: "Cilindri in sequenza", note: "Ciclo A+ B+ B− A−", build: sequence },

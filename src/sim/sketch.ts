@@ -3,11 +3,11 @@
  * Per un elemento il riferimento ha l'origine nel suo primo punto; il secondo può stare in qualunque direzione, e `turn` la conserva;
  * lo scheletro del foglio (`world`) usa le coordinate del foglio e non ha punti propri.
  */
-import { type ConstraintType, degrees, emptySketch, linkOf, type MConstraint, type MechDoc, type MSketch, type MSlot, pointOf, pruneSketch, slotsOf } from "../model/doc";
+import { type MBelt, type ConstraintType, degrees, emptySketch, linkOf, type MConstraint, type MechDoc, type MSketch, type MSlot, pointOf, pruneSketch, slotsOf } from "../model/doc";
 import { type Block, blockJacobian, blockResidual, project, rowBasis } from "./project";
 
 export interface XY { x: number; y: number }
-export interface Shape { points: { id: string; name: string; x: number; y: number }[]; slots: MSlot[]; sketch: MSketch; /** scheletro: coordinate del foglio, tutto libero di muoversi */ world?: boolean }
+export interface Shape { points: { id: string; name: string; x: number; y: number; /** centro di una trasmissione: diametro e lato della puleggia */ d?: number; out?: boolean }[]; slots: MSlot[]; sketch: MSketch; /** scheletro: coordinate del foglio, tutto libero di muoversi */ world?: boolean }
 
 export { emptySketch };
 export const skeletonShape = (doc: MechDoc): Shape => ({ points: [], slots: [], sketch: structuredClone(doc.skeleton ?? emptySketch()), world: true });
@@ -23,6 +23,12 @@ export function shapeOf(doc: MechDoc, link: string): Shape {
     points: l.points.map((id, i) => { const p = pointOf(doc, id)!, dx = p.x - a.x, dy = p.y - a.y; return { id, name: p.name, ...(i === 1 ? { x: L * cs, y: L * sn } : { x: dx * ux + dy * uy, y: dy * ux - dx * uy }) }; }),
     slots: structuredClone(slotsOf(doc, link)), sketch: structuredClone(l.sketch ?? emptySketch()),
   };
+}
+
+/** centri di una trasmissione: origine nel primo, assi del foglio */
+export function beltShape(doc: MechDoc, b: MBelt): Shape {
+  const o = pointOf(doc, b.wheels[0]!.point)!;
+  return { points: b.wheels.map((w) => { const p = pointOf(doc, w.point)!; return { id: w.point, name: p.name, x: p.x - o.x, y: p.y - o.y, d: w.d, ...(w.out ? { out: true } : {}) }; }), slots: [], sketch: structuredClone(b.sketch ?? emptySketch()) };
 }
 
 export type Entity = { kind: "point"; p: XY } | { kind: "line"; a: XY; b: XY } | { kind: "circle"; c: XY; r: number };
@@ -324,6 +330,23 @@ export function holds(doc: MechDoc, link: string): boolean {
   if (!linkOf(doc, link)?.sketch?.cons.length) return true;
   const k = setup(shapeOf(doc, link));
   return k.res(k.x0).every((r) => Math.abs(r) < 1e-6 * Math.max(10, k.S));
+}
+/** quote e vincoli tra i centri di una trasmissione, rispettati da dove sono adesso; la costruzione può seguire */
+export function beltHolds(doc: MechDoc, b: MBelt): boolean {
+  if (!b.sketch?.cons.length) return true;
+  const s = beltShape(doc, b), f = follow(s);
+  if (f) b.sketch = f.sketch;
+  return !!f;
+}
+/** dopo una rotazione di 90° o uno specchio del foglio: `fn` è la trasformazione. Restituisce quanti vincoli non si possono portare con sé */
+export function turnBelt(doc: MechDoc, b: MBelt, fn: (p: XY) => XY): number {
+  if (!b.sketch) return 0;
+  const k = b.sketch, swap = Math.abs(fn({ x: 1, y: 0 }).x) < 0.5, n = k.cons.length, axis = (r: string) => (r === "X" ? "Y" : r === "Y" ? "X" : r);
+  k.nodes = k.nodes.map((p) => ({ ...p, ...fn(p) }));
+  const all = k.cons.map((c): MConstraint => ({ ...c, ...(swap ? { a: axis(c.a), ...(c.b ? { b: axis(c.b) } : {}), ...(c.c ? { c: axis(c.c) } : {}), ...(c.axis ? { axis: c.axis === "x" ? "y" as const : "x" as const } : {}), ...(c.type === "horizontal" ? { type: "vertical" as const } : c.type === "vertical" ? { type: "horizontal" as const } : {}) } : {}), ...(c.off ? { off: Object.values(fn({ x: c.off[0], y: c.off[1] })) as [number, number] } : {}) }));
+  const s = beltShape(doc, b), met = (c: MConstraint) => residual(s, c, reader(s), 1).every((r) => Math.abs(r) < 1e-6);
+  k.cons = all.flatMap((c) => [c, { ...c, sign: -(c.sign ?? 1) as 1 | -1 }].find(met) ?? []);
+  return n - k.cons.length;
 }
 /** porta nodi e raggi di costruzione a rispettare i vincoli senza muovere i punti del corpo; null se non basta */
 export function follow(s: Shape): Shape | null {

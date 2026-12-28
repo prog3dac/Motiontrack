@@ -3,6 +3,17 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.25.0 · 2026-12-28
+
+- **Trasmissione flessibile** (B), cinghia o catena, tra due o più alberi: un motore solo muove più camme e cinematismi, ognuno alla sua velocità. Un clic sul centro che muove, uno su quello mosso.
+- I **diametri** danno i rapporti. Se la cinghia passa **fuori** dalla puleggia l'albero gira al contrario. Un centro senza niente montato fa da rinvio o tenditore.
+- Pulegge e cinghia sono in scala, con lunghezza e angoli di avvolgimento. Se si toccano o la cinghia non può passare, un errore lo dice.
+- **Editor** della trasmissione: aggiungi centri, quota le posizioni e cambia i diametri con il meccanismo in trasparenza. Quello che è montato su un centro lo segue.
+- Si possono mettere più trasmissioni in cascata. Un albero trascinato non ha un motore suo: se lo aveva, un messaggio dice quale va via.
+- Il ciclo dura finché tutti gli alberi tornano alla partenza; un avviso segnala i rapporti che lo allungano molto.
+- La coppia del motore comprende quella di tutti gli alberi, secondo il rapporto. Slittamento e tiro sui perni non sono calcolati.
+- Nuovo meccanismo pronto: biella e camma con un motore solo.
+
 ## 0.24.0 · 2026-12-28
 
 - **Alberi con nome**: ogni asta o camma che gira su una cerniera a telaio sta su un albero, AL1, AL2 e così via. Gli elementi sullo stesso albero sono **calettati**: girano insieme, con l'angolo disegnato, anche senza motore.
