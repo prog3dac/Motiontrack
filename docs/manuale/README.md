@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.37.0**.
+Aggiornato alla versione **0.38.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -50,6 +50,11 @@ La sezione **Disegna** contiene gli elementi:
 - **Frecce della tastiera**: spostano la selezione di 1 mm, con Maiusc di 10 mm, con Alt di 0,1 mm. Il passo non dipende dallo zoom né dalla griglia.
   Valgono le regole del trascinamento: quote e vincoli restano rispettati e le cerniere con il vincolo Fisso stanno ferme. Un punto portato sopra un altro però non si unisce: per unirli va trascinato.
   Più passi di seguito si annullano con un solo Ctrl+Z.
+- **Frecce nei campi dei valori**: aumentano o diminuiscono di 1 mm, e tenendole premute il passo si ripete. Maiusc fa passi dieci volte più lunghi, Alt dieci volte più corti. Dentro un campo valgono anche i tasti ↑ e ↓.
+  Il passo è 1 anche per gradi, giri e newton; è 0,1 per secondi e kg, 0,5 per il modulo, e un dente intero per le ruote. Si parte dal valore scritto, senza arrotondarlo: da 12,3 si va a 13,3.
+  Nelle tabelle dei tratti di camme e movimenti le frecce compaiono portando il puntatore sul campo, o scegliendolo.
+  La modifica si applica subito, con le stesse regole di un valore scritto. Nei dati di ingranaggi nuovi e nella casella accanto a una quota cambia solo il numero, che si conferma come sempre.
+  Più passi di seguito sullo stesso campo si annullano con un solo Ctrl+Z. La distanza reale dello sfondo non ha frecce, perché si scrive una volta sola.
 - Canc elimina la selezione. Da un punto toglie un passo alla volta: prima la cerniera a telaio o la guida, poi separa le aste unite in quel punto, infine elimina il punto. Un'asta che rimane con un solo punto sparisce. Togliendo la cerniera al centro di una camma sparisce anche la camma.
   Eliminando un'asta o una camma restano il supporto, l'albero se ha un motore o una ruota, e la guida del corsoio.
   Se con un elemento va via anche un motore, il centro di una trasmissione, un attuatore o un movimento voluto, un messaggio lo dice.

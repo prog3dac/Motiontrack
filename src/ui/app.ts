@@ -42,6 +42,7 @@ import { type ChainStep, chainTo, isLoose, isMoved, leadWheel, netSource, shaftI
 import { refuse, type Rule, whatIs } from "../model/rules";
 import { closeMenu, isRight, listing, type MenuGroups, type MenuItem, openMenu } from "./menu";
 import { initNews, openNews } from "./news";
+import { MODULE_STEP, type StepOptions, stepOf, stepSeries, withSteps } from "./steps";
 import { beltExtent, bounds, camExtent, drawMechanism, followerShape, drawSkeleton, fmt, hull, type Pt, thumbnail } from "./render";
 import { deleteProject, download, listProjects, loadDraft, loadPaletteHidden, loadProject, newProjectId, persistent, readFile, saveDraft, savePaletteHidden, saveProject } from "./storage";
 
@@ -319,8 +320,11 @@ export function start() {
       if (lost.length) warn(`Con questa modifica ${lost.length > 1 ? "vanno" : "va"} via anche ${lost.join(" e ")}`);
     }
     meant = false;
-    undo.push(before);
+    // i passi di seguito con le frecce di un campo si annullano in una volta sola
+    const steps = stepSeries();
+    if (!steps || run?.sel !== steps || undo[undo.length - 1] !== run.undo) undo.push(before);
     if (undo.length > 200) undo.shift();
+    if (steps) run = { undo: undo[undo.length - 1]!, sel: steps, t: 0 };
     redo = [];
     project.dirty = true;
     afterChange();
@@ -617,10 +621,11 @@ export function start() {
   }
 
   // --- pannello di destra ----------------------------------------------------------------
-  function field(label: string, value: number, unit: string, apply: (n: number) => boolean | void, test: (n: number) => boolean = Number.isFinite, name = label, run: (fn: () => boolean | void) => void = edit) {
+  const atLimit = () => toast("Il campo non accetta valori oltre questo");
+  function field(label: string, value: number, unit: string, apply: (n: number) => boolean | void, test: (n: number) => boolean = Number.isFinite, name = label, run: (fn: () => boolean | void) => void = edit, steps: StepOptions | null = {}) {
     const input = el("input", { type: "text", inputMode: "decimal", value: show(value) });
     input.setAttribute("aria-label", name);
-    const row = el("label", { className: "field" }, el("span", { textContent: label }), el("span", { className: "unit" }, input, el("span", { textContent: unit })));
+    const row = el("label", { className: "field" }, el("span", { textContent: label }), el("span", { className: "unit" }, steps ? withSteps(input, { step: stepOf(unit), exact: value, test, limit: atLimit, ...steps }) : input, el("span", { textContent: unit })));
     input.onchange = () => {
       const n = parseNum(input.value);
       if (!Number.isFinite(n) || !test(n)) { row.classList.add("invalid"); toast("Valore non valido"); return; }
@@ -1069,12 +1074,12 @@ export function start() {
     const edges = law.slice(0, -1).map((s) => { sum += s.time; const x = ((sum / T) * 360).toFixed(2); return `<line class="edge" x1="${x}" x2="${x}" y1="0" y2="80"/>`; }).join(""), chart = el("div");
     chart.innerHTML = `<svg class="cam-chart" viewBox="0 0 360 80" preserveAspectRatio="none" role="img" aria-label="Posizione nel tempo">${edges}<line class="edge" x1="0" x2="360" y1="${y(0)}" y2="${y(0)}"/>${curves.map((c, k) => `<path class="curve${k ? " second" : ""}" d="${c.map((v, i) => `${i ? "L" : "M"}${i * 1.5} ${y(v)}`).join("")}"/>`).join("")}</svg>`;
     const grid = el("div", { className: `cam-law${path ? ` path${path.smooth ? " smooth" : ""}` : choose ? " steps" : ""}` }, ...["", cam ? "Gradi" : "Tempo s", ...(path ? ["X mm", "Y mm"] : [`Fino a ${unit}`]), ...(path?.smooth ? [] : ["Legge"]), ...(choose ? [""] : []), ""].map((t) => el("span", { textContent: t, className: t === "X mm" ? "first" : t === "Y mm" ? "second" : "" })));
-    const cell = (value: number, name: string, test: (v: number) => boolean, apply: (v: number) => void) => {
+    const cell = (value: number, name: string, test: (v: number) => boolean, apply: (v: number) => void, step = 1) => {
       const i = el("input", { type: "text", inputMode: "decimal", value: show(value) });
       i.setAttribute("aria-label", name);
       i.onchange = () => { const v = parseNum(i.value); if (!Number.isFinite(v) || !test(v)) { i.classList.add("invalid"); toast("Valore non valido"); return; } edit(() => apply(v)); };
       i.onkeydown = (e) => { if (e.key === "Enter") i.blur(); };
-      return i;
+      return withSteps(i, { step, exact: value, test, limit: atLimit });
     };
     law.forEach((s, i) => {
       const still = s.to === (i ? law[i - 1]!.to : 0) && (s.y ?? 0) === (i ? law[i - 1]!.y ?? 0 : 0), kind = el("select", {}, ...(still ? [el("option", { value: s.profile, textContent: "Sosta" })] : PROFILES.map(([v, t]) => el("option", { value: v, textContent: t }))));
@@ -1088,7 +1093,7 @@ export function start() {
           // il giro resta di 360°: i gradi si prendono dal tratto successivo
           const l = get(), next = l[(i + 1) % l.length]!, t = (v * T) / 360;
           next.time += s.time - t; l[i]!.time = t;
-        }) : cell(s.time, `Tempo del tratto ${i + 1}: ${what}`, (v) => v > 0 && v <= 3600, (v) => { get()[i]!.time = v; }),
+        }) : cell(s.time, `Tempo del tratto ${i + 1}: ${what}`, (v) => v > 0 && v <= 3600, (v) => { get()[i]!.time = v; }, stepOf("s")),
         cell(s.to, `${path ? "X" : "Posizione"} a fine tratto ${i + 1}: ${what}`, () => true, (v) => { get()[i]!.to = v; }),
         ...(path ? [cell(s.y ?? 0, `Y a fine tratto ${i + 1}: ${what}`, () => true, (v) => { get()[i]!.y = v; })] : []), ...(path?.smooth ? [] : [kind]), ...(aim ? [aim] : []), rm);
     });
@@ -1180,7 +1185,7 @@ export function start() {
   /** limiti dell'asse: vuoti non si controllano */
   function limitFields(a: MAxis, get: () => MAxis): Node[] {
     return [h3("Limiti dell'asse"), ...AXIS_LIMITS.map((k) => {
-      const [label, unit] = LIMIT_NAMES[k], row = field(label, a[k] ?? 0, unit, () => {}, undefined, `${label} massima`), i = row.querySelector("input")!;
+      const [label, unit] = LIMIT_NAMES[k], row = field(label, a[k] ?? 0, unit, () => {}, (n) => n > 0, `${label} massima`), i = row.querySelector("input")!;
       if (a[k] === undefined) i.value = "";
       i.placeholder = "–";
       i.onchange = () => {
@@ -1337,7 +1342,7 @@ export function start() {
       i.setAttribute("aria-label", name);
       i.onchange = () => { const v = parseNum(i.value); if (!Number.isFinite(v) || v < 0) { i.classList.add("invalid"); toast("Valore non valido"); return; } change((law) => apply(v, law)); };
       i.onkeydown = (e) => { if (e.key === "Enter") i.blur(); };
-      return i;
+      return withSteps(i, { exact: value, test: (v) => v >= 0, limit: atLimit });
     };
     c.law.forEach((s, i) => {
       const before = i ? c.law[i - 1]!.to : linear ? 0 : c.law[c.law.length - 1]!.to, still = s.to === before;
@@ -1564,7 +1569,7 @@ export function start() {
   /** denti e dentatura di una ruota */
   function gearFields(b: MBelt, w: MBeltWheel): Node[] {
     const i = b.wheels.indexOf(w), p = pointOf(doc, w.point)!;
-    return [field("Denti", w.z!, "", (n) => { gearEdit(b.id, (g) => { g.wheels[i]!.z = n; }); }, isTeeth, `Denti in ${p.name}`, now),
+    return [field("Denti", w.z!, "", (n) => { gearEdit(b.id, (g) => { g.wheels[i]!.z = n; }); }, isTeeth, `Denti in ${p.name}`, now, { whole: true }),
       choice(`Dentatura in ${p.name}`, w.ring ? "ring" : "", [["", "Esterna"], ["ring", "Interna (corona)"]], (v) => { gearEdit(b.id, (g) => { const x = g.wheels[i]!; if (v) x.ring = true; else delete x.ring; }); }, now),
       ...(!w.ring && w.z! < 17 ? [note("Con meno di 17 denti il profilo normale a 20° è indebolito alla base (sottotaglio).")] : [])];
   }
@@ -1600,7 +1605,7 @@ export function start() {
     } else if (lead) out.push(note(`Il moto arriva dal meccanismo, attraverso ${shaftOf(doc, wheelShaft(doc, lead)!)!.name} in ${nameAt(lead)}. Non serve un motore.`));
     else if (shafts.length) out.push(el("div", { className: "actions" }, button(`Metti un motore in ${nameAt(shafts[0]!)}`, () => edit(() => putMotor(wheelShaft(doc, shafts[0]!)!)))));
     out.push(typeof run === "string" ? note(run.replace(/^./, (c) => c.toUpperCase()) + ".") : b.module ? gearNote(b, lead) : table([["Lunghezza della cinghia", `${fmt(run.length, 1)} mm`]]));
-    if (b.module) out.push(field("Modulo", b.module, "mm", (n) => { gearEdit(b.id, (g) => { g.module = n; }); }, isModule, "Modulo", now),
+    if (b.module) out.push(field("Modulo", b.module, "mm", (n) => { gearEdit(b.id, (g) => { g.module = n; }); }, isModule, "Modulo", now, { step: MODULE_STEP }),
       button("Cambia modulo e denti insieme…", (e) => {
         const box = (e.currentTarget as HTMLElement).getBoundingClientRect(), change = (m: number, z: number[]) => applyGears(doc, b.id, (g) => { g.module = m; g.wheels.forEach((w, i) => { w.z = z[i]!; }); });
         askGears({ x: box.left - 340, y: box.top }, `Dati delle ruote di ${b.name}`, "Applica", b.module!, b.wheels.map((w): [string, number] => [`Denti in ${nameAt(w)}`, w.z!]), (m, z) => ({ id: b.id, r: change(m, z) }), (m, z) => { gearApply(() => change(m, z)); });
@@ -2304,7 +2309,7 @@ export function start() {
       const b = get(), [a, c] = calib as [Pt, Pt], k = n / dist(a, c);
       b.x = a.x + (b.x - a.x) * k; b.y = a.y + (b.y - a.y) * k; b.width *= k;
       calib = []; setTool("select"); queueMicrotask(() => { renderPalette(); fit(); });
-    }, (n) => n > 0, "Distanza reale"), note("Scrivi la distanza reale tra i due punti e premi Invio."));
+    }, (n) => n > 0, "Distanza reale", edit, null), note("Scrivi la distanza reale tra i due punti e premi Invio."));
     stack.append(field("X", g.x, "mm", again((n) => { get().x = n; }), Number.isFinite, "X dello sfondo"), field("Y", g.y, "mm", again((n) => { get().y = n; }), Number.isFinite, "Y dello sfondo"),
       field("Larghezza", g.width, "mm", again((n) => { get().width = n; }), (n) => n > 0, "Larghezza dello sfondo"),
       el("label", { className: "field" }, el("span", { textContent: "Opacità" }), op),
@@ -2396,7 +2401,7 @@ export function start() {
   const isTeeth = (n: number) => Number.isInteger(n) && n >= MIN_TEETH && n <= MAX_TEETH, isModule = (n: number) => n > 0 && n <= 1000;
   /** chiede modulo e denti, o solo i denti, dicendo l'interasse che danno; `make` costruisce il risultato sul meccanismo di adesso */
   function askGears(at: { x: number; y: number }, title: string, verb: string, module: number | null, teeth: [string, number][], make: (module: number, z: number[]) => { r: Moved | string; id: string }, run: (module: number, z: number[]) => void, cancel = () => {}) {
-    const fields: AskField[] = [...(module === null ? [] : [{ label: "Modulo", value: show(module), unit: "mm" }]), ...teeth.map(([label, z]) => ({ label, value: String(z) }))];
+    const fields: AskField[] = [...(module === null ? [] : [{ label: "Modulo", value: show(module), unit: "mm", steps: { step: MODULE_STEP, test: isModule } }]), ...teeth.map(([label, z]) => ({ label, value: String(z), steps: { whole: true, test: isTeeth } }))];
     const read = (v: string[]) => { const n = v.map(parseNum); return module === null ? { m: 0, z: n } : { m: n[0]!, z: n.slice(1) }; };
     openAsk(at.x, at.y, title, fields, verb, (v) => {
       const { m, z } = read(v);

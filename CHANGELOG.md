@@ -3,6 +3,14 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.38.0 · 2026-12-28
+
+- **Frecce aumenta e diminuisci** nei campi dei valori: un clic cambia di 1 mm, e tenendo premuto si ripete. Ci sono nei pannelli, nell'Editor, nello scheletro e nei dati degli ingranaggi.
+- Con Maiusc il passo è dieci volte più lungo, con Alt dieci volte più corto. Dentro il campo valgono anche i tasti ↑ e ↓.
+- Anche gradi, giri e newton vanno di 1. Secondi e kg vanno di 0,1, il modulo di 0,5, i denti restano interi.
+- Nelle tabelle dei tratti le frecce compaiono sul campo in uso.
+- I passi di seguito sullo stesso campo si annullano con un solo Ctrl+Z.
+
 ## 0.37.0 · 2026-12-28
 
 - **Percorso dell'asse del rullo**: su ogni camma, a disco o lineare, una linea a tratto e punto mostra la curva che il centro del rullo percorre rispetto alla camma. Gira o trasla con lei, in Disegno e in Simula.

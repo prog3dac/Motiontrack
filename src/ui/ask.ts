@@ -1,7 +1,8 @@
 /** Riquadro accanto al foglio che chiede dei valori prima di una modifica, e dice intanto che cosa succederà. */
 import { closeMenu } from "./menu";
+import { type StepOptions, withSteps } from "./steps";
 
-export interface AskField { label: string; value: string; unit?: string }
+export interface AskField { label: string; value: string; unit?: string; steps?: StepOptions }
 /** che cosa succede con questi valori; con `ok` falso è il motivo per cui non si può */
 export interface AskPreview { text: string; ok: boolean }
 
@@ -23,7 +24,7 @@ export function openAsk(x: number, y: number, title: string, fields: AskField[],
     const label = document.createElement("label"), name = document.createElement("span"), wrap = document.createElement("span"), input = document.createElement("input"), unit = document.createElement("span");
     label.className = "field"; name.textContent = f.label; wrap.className = "unit"; unit.textContent = f.unit ?? "";
     input.type = "text"; input.inputMode = "decimal"; input.value = f.value; input.setAttribute("aria-label", f.label);
-    wrap.append(input, unit); label.append(name, wrap); box.append(label);
+    wrap.append(withSteps(input, { ...f.steps, draft: true }), unit); label.append(name, wrap); box.append(label);
     return input;
   });
   box.prepend(head);
