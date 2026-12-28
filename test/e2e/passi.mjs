@@ -51,7 +51,9 @@ await page.mouse.click(...await px(await pt()));
 
 // si parte da quello che è scritto, e un altro campo scritto a metà non si perde
 const x1 = (await pt()).x, y1 = (await pt()).y;
+await page.evaluate(() => { window.changes = 0; document.addEventListener("change", () => window.changes++, true); });
 await X.fill(String(x1 + 5)); await arrow(X, "up").click(); near((await pt()).x, x1 + 6, "dal testo");
+assert.equal(await page.evaluate(() => window.changes), 1, "una modifica sola: una seconda arriverebbe a metà del ridisegno");
 await Y.fill(String(y1 + 7)); await arrow(X, "up").click(); near((await pt()).x, x1 + 7); near((await pt()).y, y1 + 7, "altro campo");
 
 // oltre il limite non cambia niente e lo dice; nella tabella della camma il passo vale per il campo giusto

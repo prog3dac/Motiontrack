@@ -73,6 +73,12 @@ export function withSteps(input: HTMLInputElement, o: StepOptions = {}): HTMLEle
     if (o.test && !o.test(to)) { o.limit?.(); return false; }
     const key = input.getAttribute("aria-label") ?? "";
     if (key !== lastKey || performance.now() - lastTime > PAUSE) series++;
+    // la modifica rifà il pannello: togliendo il campo attivo con un testo appena scritto il browser manderebbe un secondo «change» a metà del ridisegno
+    if (!o.draft && document.activeElement === input) {
+      const hush = (x: Event) => x.stopImmediatePropagation();
+      window.addEventListener("change", hush, true);
+      try { input.blur(); } finally { window.removeEventListener("change", hush, true); }
+    }
     input.value = String(to).replace(".", ",").replace("-", "−");
     active = true;
     try { input.dispatchEvent(new Event(o.draft ? "input" : "change", { bubbles: true })); } finally { active = false; lastKey = key; lastTime = performance.now(); }
