@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.21.0**.
+Aggiornato alla versione **0.22.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -51,7 +51,7 @@ La sezione **Disegna** contiene gli elementi:
   **Scollega** stacca solo quell'elemento: riceve un punto suo nella stessa posizione, mentre cerniera a telaio, guida, carichi e traiettoria restano al punto di prima se lì ci sono altri elementi.
   Le misure non cambiano, quindi funziona anche con gli elementi vincolati. Per ricollegare, trascina il punto sopra l'altro.
 - **Tasto destro**: apre un menu con i comandi adatti a quello che c'è sotto il puntatore, descritto qui sotto.
-- Rotella: zoom. Spazio e trascinamento, o tasto centrale: sposta la vista. Due dita su tablet.
+- Rotella: zoom. Spazio e trascinamento, o tasto centrale: sposta la vista. Due dita su tablet. Funziona anche a metà di un disegno, senza interromperlo; con due dita invece il disegno in corso si interrompe.
 
 ### Menu del tasto destro
 
@@ -245,6 +245,10 @@ Quote e vincoli si mettono, si cambiano e si tolgono solo nell'**Editor**: doppi
 - Fatta la quota, scrivi il valore e premi Invio. Doppio clic sul numero per cambiarlo, trascinamento per spostarlo. Tra due punti la quota può essere allineata, orizzontale o verticale.
 - Per la lunghezza di una linea o un raggio: clic sull'elemento, poi clic nel vuoto.
 - I **vincoli** si applicano agli elementi scelti con Maiusc + clic: orizzontale, verticale, parallele, perpendicolari, coincidenti, tangenti, uguali, punto medio, concentriche, simmetrici. Per la simmetria: due punti e una linea.
+- **Il mouse funziona come sul foglio**, anche nello scheletro: trascinando dal vuoto si sceglie con un riquadro, con Maiusc si aggiunge alla selezione; Spazio e trascinamento, o tasto centrale, sposta la vista; la rotella fa lo zoom; il tasto destro apre il menu.
+  Il riquadro prende le geometrie che contiene per intero. Gli estremi di linee, archi e asole seguono la loro figura e non si scelgono a parte.
+- Con più geometrie scelte, trascinandone una si spostano tutte insieme; un clic senza trascinare sceglie solo quella. Se tra i loro punti ce n'è uno già fermo per quote e vincoli, o uno dei primi due dell'elemento, non si sposta niente e un messaggio dice quale.
+  Canc elimina la selezione; i primi due punti dell'elemento restano, perché danno il riferimento.
 - L'origine è nel primo punto dell'elemento e l'asse X passa per il secondo. Orizzontale e verticale si intendono rispetto a quell'asse, non al foglio.
 - In alto si legge quante quote mancano. I punti cerchiati in blu si possono ancora muovere. Una quota già determinata dalle altre viene rifiutata, con il suo valore.
 

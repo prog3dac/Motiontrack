@@ -3,6 +3,14 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.22.0 · 2026-12-28
+
+- **Nell'Editor e nello scheletro il mouse funziona come sul foglio**: trascinando dal vuoto si sceglie con un riquadro, con Maiusc si aggiunge alla selezione. Prima si spostava la vista.
+- La vista si sposta con Spazio e trascinamento o con il tasto centrale, e su tablet con due dita, che fanno anche lo zoom.
+- Più geometrie scelte si trascinano insieme. Se un punto è fermo per quote e vincoli non si deforma niente: un messaggio dice quale.
+- Eliminando una selezione che comprende i due punti di riferimento dell'elemento, quelli restano e il resto va via. Prima non si eliminava niente.
+- Spostare la vista con il tasto centrale a metà di un'asta o di una linea non la conclude più, anche sul foglio.
+
 ## 0.21.0 · 2026-12-27
 
 - **Un motore per più cinematismi**: i motori hanno un nome, e quelli con lo stesso nome sono uno solo. Giri, verso e legge si cambiano una volta per tutti, anche tra assi e meccanismi diversi.

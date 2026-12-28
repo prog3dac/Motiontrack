@@ -2072,7 +2072,7 @@ export function start() {
       return;
     }
     const w = toWorld(e);
-    if (pending) {
+    if (pending && drag?.kind !== "pan") {
       const p = hitPoint(w);
       if (p) caught = null;
       pending.to = p ? { x: p.x, y: p.y } : snapPt(w, e);
@@ -2125,6 +2125,8 @@ export function start() {
     if (right) return;
     if (pinch) { if (touches.size < 2) pinch = null; return; }
     canvas.classList.remove("panning");
+    // spostare la vista non conclude l'elemento che si sta disegnando
+    if (drag?.kind === "pan") { drag = null; return; }
     if (pending && e.type === "pointerup") {
       // un clic lascia l'asta attaccata al puntatore: finisce al clic successivo
       if (Math.hypot(e.clientX - pending.downAt.x, e.clientY - pending.downAt.y) > 6) finishLink(e);
