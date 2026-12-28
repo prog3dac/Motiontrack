@@ -6,6 +6,7 @@
  * Le stesse formule sono spiegate in docs/manuale/calcoli.md.
  */
 import { corePoints, guideOf, type MechDoc, linkOf, type MMotion, motionDrivers, motionOf, slotOf, usedPoints } from "../model/doc";
+import { shaftGroups } from "../model/shafts";
 import { slotPath } from "../model/slots";
 import { type CamContact, camMotion } from "./cam";
 import { looseMotions } from "./camlaw";
@@ -30,6 +31,8 @@ export interface Row {
   nu?(q: Vec, t: number): number;
   /** termine noto delle accelerazioni: J·q̈ = γ(q, q̇, t) */
   gamma?(q: Vec, v: Vec, t: number): number;
+  /** vincolo tra due corpi calettati: la parte di `jac` che spetta a ciascuno */
+  parts?: { owner: string; jac: Row["jac"] }[];
 }
 
 export type DriverType = "motor" | "cylinder" | "slide";
@@ -142,6 +145,19 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
         jac: (_q, _t, add) => { add(p + 1, 1); add(a + 1, al - 1); add(b + 1, -al); add(b, -be); add(a, be); },
       });
     }
+  }
+
+  // --- alberi: gli elementi calettati tengono tra loro l'angolo disegnato ---
+  for (const g of shaftGroups(doc)) for (const l of g.slice(1)) {
+    const [a, b] = basePair(doc, g[0]!.id).map(at) as [number, number], [c, d] = basePair(doc, l.id).map(at) as [number, number];
+    const ux = q0[b]! - q0[a]!, uy = q0[b + 1]! - q0[a + 1]!, wx = q0[d]! - q0[c]!, wy = q0[d + 1]! - q0[c + 1]!, U = Math.hypot(ux, uy), W = Math.hypot(wx, wy);
+    if (!(U > 1e-9) || !(W > 1e-9)) continue;
+    const cs = (ux * wx + uy * wy) / (U * W), sn = (ux * wy - uy * wx) / (U * W), S = Math.max(U, W);
+    // (u × w)·cos θ − (u · w)·sin θ = 0, con u e w direzioni dei due corpi e θ angolo di calettamento
+    const f = (p: Vec, r: Vec) => { const x = p[b]! - p[a]!, y = p[b + 1]! - p[a + 1]!, X = r[d]! - r[c]!, Y = r[d + 1]! - r[c + 1]!; return ((x * Y - y * X) * cs - (x * X + y * Y) * sn) / S; };
+    const first: Row["jac"] = (q, _t, add) => { const X = (q[d]! - q[c]!) / S, Y = (q[d + 1]! - q[c + 1]!) / S, gx = Y * cs - X * sn, gy = -X * cs - Y * sn; add(b, gx); add(b + 1, gy); add(a, -gx); add(a + 1, -gy); };
+    const second: Row["jac"] = (q, _t, add) => { const x = (q[b]! - q[a]!) / S, y = (q[b + 1]! - q[a + 1]!) / S, hx = -y * cs - x * sn, hy = x * cs - y * sn; add(d, hx); add(d + 1, hy); add(c, -hx); add(c + 1, -hy); };
+    rows.push({ owner: l.id, phi: (q) => f(q, q), jac: (q, t, add) => { first(q, t, add); second(q, t, add); }, gamma: (_q, v) => -2 * f(v, v), parts: [{ owner: g[0]!.id, jac: first }, { owner: l.id, jac: second }] });
   }
 
   const stops: System["stops"] = [];

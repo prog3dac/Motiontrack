@@ -1,5 +1,6 @@
 /** Disegno del meccanismo in SVG. Coordinate in mm con Y verso il basso (−y del modello); i simboli hanno misura costante sullo schermo. */
 import { camMarks, corePoints, isDriving, linkOf, isCamBody, type MCam, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf } from "../model/doc";
+import { pivotOf, shaftGroups, shaftLinks } from "../model/shafts";
 import { lawTime, targetLaw } from "../sim/drive";
 import { camAngle, type CamMotion, camMotion, camPlace, camShape, turnOf } from "../sim/cam";
 import { features, onArc } from "../model/skeleton";
@@ -114,7 +115,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     out.push(`<g transform="translate(${f(p0.x)} ${f(-p0.y)}) rotate(${f(-g.on.angle)})">${hatched(lo - 26 * k, hi + 26 * k, 9 * k, k)}</g>`);
   }
 
-  const drivers = new Set(doc.motors.map((m) => m.link)), ends = slotEnds(doc);
+  const drivers = new Set(doc.motors.flatMap((m) => shaftLinks(doc, m.link).map((l) => l.id))), ends = slotEnds(doc);
   const pathIn = (s: MechDoc["slots"][number]) => slotPath(pos(s.a), pos(s.b), s.c ? pos(s.c) : undefined);
   // i corpi grandi sotto, le aste sopra
   for (const l of [...shown(doc.links)].sort((a, b) => b.points.length - a.points.length)) {
@@ -219,10 +220,13 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     out.push(`<g transform="translate(${f(q.x)} ${f(-q.y)}) scale(${ccw} 1)"><path class="m-motor" stroke-width="${f(2.2 * k)}" d="M${f(c)} ${f(s)}A${f(r)} ${f(r)} 0 1 0 ${f(-c)} ${f(s)}"/>` +
       `<path class="m-motor-tip" d="M${f(-c + 5 * k)} ${f(s + 6.5 * k)}L${f(-c - 6 * k)} ${f(s + 1 * k)}L${f(-c + 3.5 * k)} ${f(s - 4 * k)}Z"/></g>`);
   }
-  // con più motori il nome dice quali alberi hanno lo stesso comando
-  if (o.names !== false && doc.motors.length > 1) {
+  // con più motori il nome dice quali alberi hanno lo stesso comando; quello dell'albero dice che lì ci sono elementi calettati
+  const keyed = o.names === false ? [] : shaftGroups(doc).filter((g) => g.length > 1 && (!o.show || g.some((l) => o.show!.has(l.id))));
+  if (o.names !== false && (doc.motors.length > 1 || keyed.length)) {
     const at = new Map<string, { q: Pt; names: Set<string> }>();
-    for (const m of shown(doc.motors)) { const q = pos(m.pivot), key = `${f(q.x)} ${f(q.y)}`, e = at.get(key) ?? { q, names: new Set<string>() }; at.set(key, e); if (m.name) e.names.add(m.name); }
+    const label = (point: string, name: string | undefined) => { const q = pos(point), key = `${f(q.x)} ${f(q.y)}`, e = at.get(key) ?? { q, names: new Set<string>() }; at.set(key, e); if (name) e.names.add(name); };
+    if (doc.motors.length > 1) for (const m of shown(doc.motors)) label(m.pivot, m.name);
+    for (const g of keyed) label(pivotOf(doc, g[0]!)!, g[0]!.shaft);
     for (const { q, names } of at.values()) out.push(`<text class="m-name m-motor-name" text-anchor="end" x="${f(q.x - 19 * k)}" y="${f(-q.y - 9 * k)}" font-size="${f(12.5 * k)}" stroke-width="${f(3.5 * k)}">${esc([...names].join(", "))}</text>`);
   }
   for (const p of shown(doc.points)) {

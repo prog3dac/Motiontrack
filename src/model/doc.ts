@@ -6,6 +6,7 @@
 
 import { nextColor, settleLayers } from "./layers";
 import { alignMotors, nameMotors, nextMotorName } from "./motors";
+import { alignShafts, keepMotors, nextShaftName, shaftLinks } from "./shafts";
 
 export type PointKind = "free" | "ground";
 
@@ -34,6 +35,8 @@ export interface MLink {
   points: string[];
   /** massa in kg, per il calcolo delle forze */
   mass?: number;
+  /** nome dell'albero, per chi gira attorno a una cerniera a telaio: stesso nome, calettati insieme (vedi `shafts.ts`) */
+  shaft?: string;
   /** solo nei file fino alla 0.7: elemento bloccato. All'apertura diventa quote (vedi `upgradeSketches`) */
   locked?: boolean;
   /** quote e geometrie di costruzione dell'elemento */
@@ -505,12 +508,15 @@ export function removeItems(d: MechDoc, ids: ReadonlySet<string>): void {
   const wasLink = new Set([...d.links.filter((l) => ids.has(l.id)).flatMap((l) => l.points),
     ...d.cylinders.filter((c) => ids.has(c.id)).flatMap((c) => [c.a, c.b]), ...d.cams.filter((c) => ids.has(c.id)).map((c) => c.point)]);
   const frames = new Map(d.links.filter((l) => l.sketch).map((l) => [l.id, l.points.slice(0, 2).map((p) => ({ ...pointOf(d, p)! })) as [MPoint, MPoint]]));
+  // tolto l'elemento che porta il motore, il motore resta agli altri dello stesso albero
+  const heirs = d.motors.map((m) => ({ m, links: shaftLinks(d, m.link).map((l) => l.id) }));
   d.points = d.points.filter((p) => !ids.has(p.id));
   const has = new Set(d.points.map((p) => p.id));
   d.links = d.links
     .filter((l) => !ids.has(l.id))
     .map((l) => ({ ...l, points: l.points.filter((p) => has.has(p)) }))
     .filter((l) => l.points.length >= 2);
+  for (const { m, links } of heirs) if (!linkOf(d, m.link)) m.link = links.find((x) => linkOf(d, x)?.points.includes(m.pivot)) ?? m.link;
   for (const l of d.links) { const f = frames.get(l.id); if (f && (f[0].id !== l.points[0] || f[1].id !== l.points[1])) reframeSketch(l, f, [pointOf(d, l.points[0]!)!, pointOf(d, l.points[1]!)!]); }
   d.cylinders = d.cylinders.filter((c) => !ids.has(c.id) && has.has(c.a) && has.has(c.b));
   d.cams = d.cams.filter((c) => !ids.has(c.id) && has.has(c.pivot) && has.has(c.point) && d.links.some((l) => l.id === c.link));
@@ -572,6 +578,7 @@ export function prune(d: MechDoc): void {
     const l = linkOf(d, c.link);
     return (c.linear ? guideOf(d, c.pivot)?.on.type === "ground" : pointOf(d, c.pivot)?.kind === "ground") && !!l?.points.includes(c.pivot) && !l.points.includes(c.point) && pointOf(d, c.point)?.kind === "free" && !rollers.has(c.point) && !!rollers.add(c.point);
   });
+  keepMotors(d);
   d.motors = d.motors.filter((m) => pointOf(d, m.pivot)?.kind === "ground" && !!linkOf(d, m.link)?.points.includes(m.pivot));
   const rail = (p: string) => guideOf(d, p)?.on.type === "ground", busy = new Set<string>();
   d.slides = d.slides.filter((s) => rail(s.point) && !busy.has(s.point) && !!busy.add(s.point));
@@ -638,11 +645,13 @@ export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number, keepM
     if (p.layers) n.layers = [...p.layers];
     map.set(p.id, n.id);
   }
-  const lm = new Map<string, string>();
+  const lm = new Map<string, string>(), shafts = new Map<string, string>();
   const m = (id: string) => map.get(id)!;
   for (const l of src.links) {
     const n: MLink = { id: newId(d, "l"), name: nextLinkName(d), points: l.points.map(m), ...(l.mass ? { mass: l.mass } : {}), ...(l.layers ? { layers: [...l.layers] } : {}) };
     d.links.push(n);
+    // gli elementi calettati restano calettati tra loro, su un albero con un nome nuovo
+    if (l.shaft) { if (!shafts.has(l.shaft)) shafts.set(l.shaft, nextShaftName(d)); n.shaft = shafts.get(l.shaft)!; }
     lm.set(l.id, n.id);
   }
   const sm = new Map<string, string>();
@@ -695,7 +704,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
     .map((p) => ({ id: p.id, name: String(p.name ?? p.id), x: p.x, y: p.y, kind: p.kind === "ground" ? "ground" : "free", trace: !!p.trace, ...(p.locked && p.kind === "ground" ? { locked: true } : {}), ...tags(p.layers) }));
   const has = new Set(d.points.map((p) => p.id));
   d.links = arr<MLink>(r.links).filter((l) => Array.isArray(l.points) && fresh(l.id))
-    .map((l) => ({ id: l.id, name: String(l.name ?? l.id), points: [...new Set(l.points)].filter((p) => has.has(p)), ...(num(l.mass) && l.mass > 0 ? { mass: l.mass } : {}),
+    .map((l) => ({ id: l.id, name: String(l.name ?? l.id), points: [...new Set(l.points)].filter((p) => has.has(p)), ...(num(l.mass) && l.mass > 0 ? { mass: l.mass } : {}), ...(typeof l.shaft === "string" && l.shaft.trim() ? { shaft: l.shaft.trim().slice(0, 60) } : {}),
       ...(l.locked === true ? { locked: true } : {}), ...(l.sketch ? { sketch: readSketch(l.sketch) } : {}), ...tags(l.layers) }))
     .filter((l) => l.points.length >= 2);
   d.slots = arr<MSlot>(r.slots).filter((x) => num(x.width) && x.width > 0 && fresh(x.id))
@@ -753,6 +762,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
   });
   nameMotors(d); alignMotors(d);
   prune(d);
+  alignShafts(d);
   // nei file un elemento senza livello, o con uno che non c'è più, sta nel primo
   if (d.layers) settleLayers(d, d, d.layers[0]!.id);
   return d;

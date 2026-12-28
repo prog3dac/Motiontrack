@@ -1,4 +1,5 @@
 /** Riporta nel meccanismo la forma definita nell'editor di un elemento. */
+import { keepMotors } from "../model/shafts";
 import { degrees, isEmptySketch, linkOf, type MechDoc, pointOf, slotEnds } from "../model/doc";
 import { slotPath } from "../model/slots";
 import { withMeasure } from "./cycle";
@@ -21,6 +22,7 @@ export function applyShape(doc: MechDoc, link: string, s: Shape): Applied | null
   d.slots = [...d.slots.filter((x) => x.link !== link), ...structuredClone(s.slots)];
   const kept = new Set(d.slots.map((x) => x.id)), pts = new Set(d.points.map((p) => p.id)), ends = slotEnds(d);
   d.guides = d.guides.filter((g) => pts.has(g.point) && (g.on.type !== "slot" || kept.has(g.on.slot)) && (g.on.type !== "link" || g.on.link !== link || (l.points.includes(g.on.a) && l.points.includes(g.on.b))) && !ends.has(g.point));
+  keepMotors(d);
   d.motors = d.motors.filter((m) => m.link !== link || l.points.includes(m.pivot));
   d.loads = d.loads.filter((x) => pts.has(x.point));
   const k = { ...structuredClone(s.sketch), turn: degrees(turn) };

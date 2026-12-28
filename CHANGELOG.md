@@ -3,6 +3,15 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.24.0 · 2026-12-28
+
+- **Alberi con nome**: ogni asta o camma che gira su una cerniera a telaio sta su un albero, AL1, AL2 e così via. Gli elementi sullo stesso albero sono **calettati**: girano insieme, con l'angolo disegnato, anche senza motore.
+- Si sceglie dal pannello con **Calettato su**, dal tasto destro, o con **Un solo albero** se selezioni la cerniera o più elementi con lo stesso centro. **Rendi folle** li separa.
+- Un albero ha un centro solo e al massimo un motore. Se calettando se ne incontrano due, resta quello dell'albero scelto e un messaggio dice quale va via.
+- Il motore è dell'albero: se elimini l'elemento a cui l'avevi dato, passa a un altro calettato con lui.
+- Scrivere il nome di un albero che c'è già non caletta niente. **Duplica** crea un albero nuovo.
+- Nei progetti salvati gli elementi con la stessa cerniera restano folli, come prima.
+
 ## 0.23.0 · 2026-12-28
 
 - **Nell'Editor anche il secondo punto di un'asta è libero**: si trascina ovunque e si quota in orizzontale e in verticale. Prima restava sull'asse X. Il primo punto è l'origine e non si muove.
