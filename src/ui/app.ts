@@ -36,7 +36,7 @@ import { initPwa } from "./pwa";
 import { Graph, QUANTITIES, type Quantity, type Series, valuesOf } from "./graph";
 import { imageData, loadImage, pack, unpack } from "./images";
 import { MANUAL_PARTS, renderManual } from "./manual";
-import { type ChainStep, chainTo, isMoved, shaftInfos } from "../model/chain";
+import { type ChainStep, chainTo, leadWheel, netSource, shaftInfos } from "../model/chain";
 import { closeMenu, isRight, listing, type MenuGroups, type MenuItem, openMenu } from "./menu";
 import { initNews, openNews } from "./news";
 import { beltExtent, bounds, camExtent, drawMechanism, followerShape, drawSkeleton, fmt, hull, type Pt, thumbnail } from "./render";
@@ -475,9 +475,11 @@ export function start() {
   }
   function mechanism(s: Sample | null, forFile = false) {
     const bad = new Set(info.issues.filter((i) => i.level === "error").flatMap((i) => i.ids));
-    const faint = seen && opts.ghost && !forFile ? `<g class="m-unseen">${drawMechanism(doc, posAt(s), { k: 1 / view.k, names: false, tags: false, travel: travels(), tints: opts.tints ? tints : undefined,
+    const turn = (id: string) => { const t = s && cycle!.turns.get(id); return t ? s.q[t.i]! / t.r : undefined; };
+    const faint = seen && opts.ghost && !forFile ? `<g class="m-unseen">${drawMechanism(doc, posAt(s), { k: 1 / view.k, turn, names: false, tags: false, travel: travels(), tints: opts.tints ? tints : undefined,
       show: new Set([...doc.points, ...doc.links, ...doc.cylinders, ...doc.cams, ...doc.belts, ...doc.guides, ...doc.motors, ...doc.slides, ...doc.motions, ...doc.shafts].map((e) => e.id).filter((id) => !sees(id))) })}</g>` : "";
     return faint + drawMechanism(doc, posAt(s), {
+      turn,
       k: 1 / view.k, show: seen, frames: !offKinds.has("support"), sel: forFile ? undefined : spot ? new Set([...sel, ...(spot.type === "hinge" ? [spot.element, ...spot.others] : spot.type === "motor" ? [spot.link] : [])]) : sel, bad: forFile ? undefined : bad, names: opts.names, tags: opts.tags, lengths: opts.lengths && !s,
       traces: traces(), vectors: vectors(s), travel: travels(), loads: opts.loads, locks: !s && !forFile, motions: !forFile, over: doc.skeletonFront ? `<g class="m-skel-front">${skeletonTag()}</g>` : "", tints: opts.tints ? tints : undefined,
       colors: new Map(doc.points.filter((p) => p.trace).map((p) => [p.id, colorOf(p.id)])),
@@ -761,7 +763,7 @@ export function start() {
     const links = linksOn(doc, s.id), m = motorOn(doc, s.id), i = shaftInfos(doc).find((x) => x.id === s.id)!, p = pointOf(doc, s.at)!;
     const row = (text: string, open: string, more?: HTMLElement) => { const b = button("Apri", () => { reveal([open]); sel = new Set([open]); refresh(); }); b.setAttribute("aria-label", `Apri: ${text}`); return el("li", {}, el("span", { textContent: text }), ...(more ? [more] : []), b); };
     const free = coaxialShafts(doc, s.at).filter((x) => x !== s).flatMap((x) => linksOn(doc, x.id));
-    return [h2(`Albero ${s.name}`), shaftNameField(s), table([["Moto", m ? chainText(chainTo(doc, s.id)) : isMoved(doc, s.id) ? "Lo muove il meccanismo" : "Senza motore"]]),
+    return [h2(`Albero ${s.name}`), shaftNameField(s), table([["Moto", motionText(s.id)]]),
       h3("Collegamenti"), el("ul", { className: "joints" }, row(`Gira sul supporto ${p.name}`, p.id), ...links.map((l) => {
         const loose = links.length > 1 ? button("Rendi folle", () => edit(() => loosen(l.id))) : undefined;
         loose?.setAttribute("aria-label", `Rendi folle: ${bodyName(l.id)}`);
@@ -880,12 +882,14 @@ export function start() {
   const nameOf = (id: string, d = doc): string => { const l = linkOf(d, id); return l && isCamBody(d, l) ? nameOf(d.cams.find((c) => c.link === id)!.id, d) : l ? linkTitle(l, d).replace(/^./, (c) => c.toLowerCase()) : cylinderOf(d, id) ? `cilindro ${cylinderOf(d, id)!.name}` : beltOf(d, id) ? `trasmissione ${beltOf(d, id)!.name}` : `camma ${camOf(d, id)!.name}`; };
   /** catena del moto in una riga. I giri sono quelli dati per ogni giro ricevuto, con il meno se il verso si inverte */
   const chainText = (steps: ChainStep[]) => steps.map((s) => (s.type === "belt" ? `${s.name} (×${show(s.ratio)})` : s.name)).join(" → ");
+  /** chi muove un albero, in una riga */
+  const motionText = (shaft: string) => { const s = chainTo(doc, shaft); return s.length === 1 ? "Senza motore" : s.length === 2 && s[0]!.type === "mech" ? "Lo muove il meccanismo" : chainText(s); };
   /** alberi e trasmissioni legati all'elemento o al punto: qui si leggono, si cambiano dal loro pannello */
   function linkedShafts(id: string): { text: string; open?: string; label?: string }[] {
     const l = linkOf(doc, id) ?? (camOf(doc, id) && !camOf(doc, id)!.linear ? linkOf(doc, camOf(doc, id)!.link) : undefined), p = pointOf(doc, id);
     const infos = shaftInfos(doc).filter((s) => (l ? s.links.includes(l) : p ? s.at === id : false));
     const kind = (b: MBelt) => (b.module ? "ingranaggi" : "trasmissione"), idle = p ? doc.belts.filter((b) => b.wheels.some((w) => w.point === id && !wheelShaft(doc, w))) : [];
-    return [...infos.flatMap((s) => [{ open: s.id, label: `albero ${s.name}`, text: `Albero ${s.name}${!s.links.length ? ", vuoto" : s.links.length > 1 || p ? `, con ${bodies(s.links.filter((x) => x !== l))}` : ""}${s.motor ? `. Moto: ${chainText(chainTo(doc, s.id))}` : isMoved(doc, s.id) ? ". Lo muove il meccanismo" : ". Senza motore"}` },
+    return [...infos.flatMap((s) => [{ open: s.id, label: `albero ${s.name}`, text: `Albero ${s.name}${!s.links.length ? ", vuoto" : s.links.length > 1 || p ? `, con ${bodies(s.links.filter((x) => x !== l))}` : ""}${chainTo(doc, s.id).length > 2 || s.motor ? ". Moto: " : ". "}${motionText(s.id)}` },
       ...s.belts.map((b) => ({ text: `Albero ${s.name} in ${kind(b)} ${b.name}, con ${listing(b.wheels.filter((w) => w.point !== s.at).map((w) => pointOf(doc, w.point)!.name))}`, open: b.id, label: `${kind(b)} ${b.name}` }))]),
     ...idle.map((b) => ({ text: `Rinvio in ${kind(b)} ${b.name}: gira folle`, open: b.id, label: `${kind(b)} ${b.name}` }))];
   }
@@ -1015,8 +1019,8 @@ export function start() {
   }
   /** da che cosa dipende un azionamento: dalla sua legge o da un movimento voluto. La scelta compare quando c'è un movimento */
   function sourceField(id: string): Node[] {
-    // un motore che muove o segue altri non si ricava da un movimento
-    if (!doc.motions.length || motorMates(doc, id).length || isTied(doc, id)) return [];
+    // un motore che ne segue un altro, o è seguito, non si ricava da un movimento
+    if (!doc.motions.length || isTied(doc, id)) return [];
     return [choice("Comandato da", motionOf(doc, id)?.id ?? "", [["", "Legge propria"], ...doc.motions.map((m): [string, string] => [m.id, `Movimento voluto di ${targetName(doc, m.on)}`])], (v) => {
       releaseDriver(doc, id);
       const m = doc.motions.find((x) => x.id === v);
@@ -1485,9 +1489,10 @@ export function start() {
   /** pannello di una trasmissione: centri, diametri, lato della cinghia e rapporti */
   function beltPanel(b: MBelt): Node[] {
     const get = () => beltOf(doc, b.id)!, run = beltRun(doc, b), motorOf = (w: MBeltWheel) => { const s = wheelShaft(doc, w); return s ? motorOn(doc, s) : undefined; };
-    const lead = b.wheels.find((w) => { const m = motorOf(w); return m && m.belt !== b.id; }), out: Node[] = [h2(`${b.module ? "Ingranaggi" : "Trasmissione"} ${b.name}`), nameField(doc.belts, b)];
+    const lead = leadWheel(doc, b), by = lead && netSource(doc, wheelShaft(doc, lead)!)?.motor, out: Node[] = [h2(`${b.module ? "Ingranaggi" : "Trasmissione"} ${b.name}`), nameField(doc.belts, b)];
     const shafts = b.wheels.filter((w) => wheelShaft(doc, w)), nameAt = (w: MBeltWheel) => pointOf(doc, w.point)!.name;
-    if (lead) {
+    if (lead && by && motionOf(doc, by.id)) out.push(note(`Il moto arriva dal motore ${by.name}, che segue un movimento voluto.`));
+    else if (lead && by) {
       const m = motorOf(lead)!;
       out.push(choice("Motrice", lead.point, shafts.map((w): [string, string] => [w.point, `${nameAt(w)}, ${shaftText(shaftOf(doc, wheelShaft(doc, w)!)!)}`]), (v) => {
         const w = get().wheels.find((x) => x.point === v)!;
@@ -1495,7 +1500,7 @@ export function start() {
         leadFrom(doc, wheelShaft(doc, w)!);
         toast(`Il motore ${m.name} ora è in ${nameAt(w)}: le velocità restano quelle di prima${crew.length ? `, ma non è più legato a ${listing(crew)}` : ""}`);
       }));
-    } else if (shafts.some((w) => isMoved(doc, wheelShaft(doc, w)!))) out.push(note("Uno di questi alberi lo muove già il meccanismo, ma una trasmissione prende il moto solo da un albero con il motore."));
+    } else if (lead) out.push(note(`Il moto arriva dal meccanismo, attraverso ${shaftOf(doc, wheelShaft(doc, lead)!)!.name} in ${nameAt(lead)}. Non serve un motore.`));
     else if (shafts.length) out.push(el("div", { className: "actions" }, button(`Metti un motore in ${nameAt(shafts[0]!)}`, () => edit(() => putMotor(wheelShaft(doc, shafts[0]!)!)))));
     out.push(typeof run === "string" ? note(run.replace(/^./, (c) => c.toUpperCase()) + ".") : b.module ? gearNote(b, lead) : table([["Lunghezza della cinghia", `${fmt(run.length, 1)} mm`]]));
     if (b.module) out.push(field("Modulo", b.module, "mm", (n) => gearEdit(b.id, (g) => { g.module = n; }), (n) => n > 0 && n <= 1000, "Modulo", now));
@@ -1537,7 +1542,7 @@ export function start() {
     if (axles.length) out.push(h3("Alberi"), el("ul", { className: "joints" }, ...axles.map((s) => {
       const b = button("Apri", () => openShaft(s.id));
       b.setAttribute("aria-label", `Apri: albero ${s.name}`);
-      return el("li", {}, el("span", { textContent: `${s.name} in ${pointOf(doc, s.at)!.name}: ${s.links.length ? bodies(s.links) : "vuoto"}. ${s.motor ? chainText(chainTo(doc, s.id)) : isMoved(doc, s.id) ? "Lo muove il meccanismo" : "Senza motore"}` }), b);
+      return el("li", {}, el("span", { textContent: `${s.name} in ${pointOf(doc, s.at)!.name}: ${s.links.length ? bodies(s.links) : "vuoto"}. ${motionText(s.id)}` }), b);
     })));
     for (const s of shown(doc.slides)) out.push(h3(`Attuatore ${s.name}`), button(`Movimento di ${pointOf(doc, s.point)!.name}…`, () => { sel = new Set([s.point]); refresh(); }, "link"));
     for (const m of shown(doc.motions)) out.push(h3(`Movimento voluto di ${targetName(doc, m.on)}`), table([["Ricava", isDriving(m) ? motionDrivers(m).map((x) => driverName(doc, x)).join(" e ") : "niente (sospeso)"]]), button("Posizioni e tempi…", () => { sel = new Set([targetId(m.on)]); refresh(); }, "link"));
@@ -1569,11 +1574,15 @@ export function start() {
       out.push(h3(`Attuatore ${s.name}`), table([...driveRows(driveSeries(doc, c, s.id)), ...(x ? [["Spinta massima", `${fmt(x.max, 1)} N ${when(doc, c, x.iMax)}`] as [string, string]] : [])]));
     }
     for (const g of motorGroups(doc)) { const m = g.find((x) => sees(x.id)); if (m && (!isSteady(doc, m) && !m.swing || motionOf(doc, m.id))) out.push(h3(`Movimento: ${driverName(doc, g[0]!.id).replace(/^M/, "m")}`), table(driveRows(driveSeries(doc, c, m.id)))); }
+    // coppia che la trasmissione porta a ogni albero: serve per scegliere cinghia o ruote
+    const torqueOn = (shaft: string): [string, string][] => { const t = F!.shafts.find((x) => x.id === shaft); return t ? [[`Coppia su ${onShaft(shaft)}`, `${fmt(Math.max(...t.torque.map(Math.abs)), 3)} N·m`]] : []; };
     if (F && !wild) for (const d of driverTotals(doc, F).filter((x) => x.type === "motor" && x.shafts.some(sees))) {
       const t = extremes(d.effort.map(Math.abs)), w = extremes(d.power);
-      const parts = d.shafts.length > 1 ? d.shafts.filter(sees).map((id): [string, string] => [`Coppia su ${shaftName(doc.motors.find((m) => m.id === id)!)}`, `${fmt(Math.max(...F.drivers.find((x) => x.id === id)!.effort.map(Math.abs)), 3)} N·m`]) : [];
+      const parts = d.shafts.length > 1 ? d.shafts.filter(sees).flatMap((id) => torqueOn(doc.motors.find((m) => m.id === id)!.shaft!)) : [];
       out.push(h3(d.name), table([["Coppia massima", `${fmt(t.max, 3)} N·m ${when(doc, c, t.iMax)}`], ["Potenza massima", `${fmt(w.max, 2)} W ${when(doc, c, w.iMax)}`], ...parts]));
     }
+    const fed = F && !wild ? F.shafts.filter((x) => sees(x.id) && !motorMates(doc, motorOn(doc, x.id)?.id ?? "").length) : [];
+    if (fed.length) out.push(h3("Alberi in trasmissione"), table(fed.flatMap((x) => torqueOn(x.id))));
     if (F && !wild) out.push(h3("Reazioni massime"), table([...F.joints.filter((j) => sees(j.point)).map((j): [string, string] => [hingeName(j.point), `${fmt(Math.max(...j.force), 1)} N`]),
       ...F.guides.filter((j) => sees(j.point)).map((j): [string, string] => [`Guida di ${pointOf(doc, j.point)!.name}`, `${fmt(Math.max(...j.force), 1)} N`])]));
     doc.cams.forEach((k, j) => {

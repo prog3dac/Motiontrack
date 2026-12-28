@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addBelt, beltOf } from "../src/model/belts";
-import { chainTo, isMoved, shaftInfos } from "../src/model/chain";
+import { chainTo, isMoved, leadWheel, shaftInfos } from "../src/model/chain";
 import { addCylinder, addLink, addPoint, addSlide, emptyDoc, letter, type MechDoc, nextPointName, retagCylinder } from "../src/model/doc";
 import { alignShafts } from "../src/model/shafts";
 import { EXAMPLES } from "../src/examples";
@@ -26,23 +26,24 @@ describe("catena del moto", () => {
     expect(steps.map((s) => s.name)).toEqual(["M1", "AL1", "T1", "AL2", "T2", "AL3"]);
     expect(steps.flatMap((s) => (s.type === "belt" ? [s.ratio] : []))).toEqual([-0.5, expect.closeTo(-0.5, 9)]);
   });
-  it("senza un motore c'è solo l'albero", () => {
+  it("un bilanciere riceve il moto dal meccanismo; se non lo muove niente c'è solo l'albero", () => {
     const d = example(/^Quadrilatero/), s = shaftInfos(d);
     expect(s).toHaveLength(2);
     expect(chainTo(d, s[0]!.id).map((x) => x.name)).toEqual(["M1", "AL1"]);
-    expect(chainTo(d, s[1]!.id).map((x) => x.name)).toEqual(["AL2"]);
+    expect(chainTo(d, s[1]!.id).map((x) => x.name)).toEqual(["Meccanismo", "AL2"]);
+    expect(chainTo({ ...d, motors: [] }, s[1]!.id).map((x) => x.name)).toEqual(["AL2"]);
   });
   it("un bilanciere è mosso dal meccanismo, un'asta sciolta no", () => {
     const d = fromRocker(), [, rocker, free] = shaftInfos(d);
     expect(isMoved(d, rocker!.id)).toBe(true);
     expect(isMoved(d, free!.id)).toBe(false);
   });
-  it("con una cinghia dal bilanciere non consiglia un motore in più", () => {
-    const d = fromRocker(), of = (x: MechDoc) => analyse(x).issues.map((i) => i.text).join("\n");
-    expect(of(d)).toMatch(/lo muove già il meccanismo/);
-    expect(of(d)).not.toMatch(/mettilo su uno dei suoi alberi/);
-    // senza nessun azionamento il consiglio resta quello di prima
-    expect(of({ ...d, motors: [] })).toMatch(/mettilo su uno dei suoi alberi/);
+  it("una cinghia dal bilanciere porta il moto del meccanismo; senza azionamenti si segnala", () => {
+    const d = fromRocker(), free = shaftInfos(d)[2]!;
+    expect(analyse(d)).toMatchObject({ dof: 1, drivers: 1, ok: true });
+    expect(chainTo(d, free.id).map((x) => x.name)).toEqual(["Meccanismo", "AL2", "T1", "AL3"]);
+    expect(leadWheel(d, d.belts[0]!)).toBe(d.belts[0]!.wheels[0]);
+    expect(analyse({ ...d, motors: [] }).issues.map((i) => i.text).join("\n")).toMatch(/non ha niente che la muova/);
   });
 });
 

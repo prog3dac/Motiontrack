@@ -3,6 +3,7 @@
  * Jᵀλ = M·q̈ − F. Da λ si ricavano coppia dei motori, spinta dei cilindri e reazioni nelle cerniere.
  */
 import { corePoints, driverName, loadOf, type MechDoc, motorMates } from "../model/doc";
+import { linksOn } from "../model/shafts";
 import type { Cycle } from "./cycle";
 import { buildSystem, type DriverType, Factor, jacobian } from "./system";
 
@@ -10,6 +11,8 @@ export const G = 9.80665; // m/s²
 
 export interface Forces {
   drivers: { id: string; name: string; type: DriverType; /** N·m per i motori, N per cilindri e attuatori (positivi quando spingono) */ effort: number[]; /** W */ power: number[] }[];
+  /** coppia che ogni albero con una trasmissione dà ai suoi elementi, N·m */
+  shafts: { id: string; torque: number[] }[];
   /** forza nella cerniera, N: a telaio è la risultante sul telaio, altrove la più grande tra quelle delle aste sul perno */
   joints: { point: string; force: number[] }[];
   /** spinta della camma sul cedente lungo la normale, N; negativa dove si staccherebbe, o dove lavora il contatto opposto */
@@ -18,16 +21,11 @@ export interface Forces {
   guides: { point: string; force: number[] }[];
 }
 
-/** sforzi degli azionamenti, con coppie e potenze sommate per i motori che trascinano altri alberi con le trasmissioni. Un motore che ne segue un altro ha le sue. La coppia di un albero conta per i giri che fa a ogni giro del motore, con il segno */
+/** sforzi degli azionamenti con gli alberi che muovono: quello del motore e quelli che trascina con le trasmissioni. La coppia comprende quella che le trasmissioni chiedono al suo albero */
 export function driverTotals(doc: MechDoc, F: Forces): (Forces["drivers"][number] & { shafts: string[] })[] {
-  const seen = new Set<string>();
-  return F.drivers.flatMap((d) => {
-    if (seen.has(d.id)) return [];
-    const mates = motorMates(doc, d.id).filter((m) => F.drivers.some((x) => x.id === m.id)), all = [d.id, ...mates.map((m) => m.id)];
-    all.forEach((id) => seen.add(id));
-    if (!mates.length) return [{ ...d, shafts: all }];
-    const parts = all.map((id) => ({ x: F.drivers.find((o) => o.id === id)!, k: doc.motors.find((m) => m.id === id)!.ratio ?? 1 })), sum = (f: (p: (typeof parts)[number], i: number) => number) => d.effort.map((_, i) => parts.reduce((t, p) => t + f(p, i), 0));
-    return [{ ...d, name: `Motore ${doc.motors.find((m) => m.id === d.id)!.name}`, effort: sum((p, i) => p.k * p.x.effort[i]!), power: sum((p, i) => p.x.power[i]!), shafts: all }];
+  return F.drivers.map((d) => {
+    const mates = d.type === "motor" ? motorMates(doc, d.id) : [];
+    return { ...d, ...(mates.length ? { name: `Motore ${doc.motors.find((m) => m.id === d.id)!.name}` } : {}), shafts: [d.id, ...mates.map((m) => m.id)] };
   });
 }
 
@@ -37,7 +35,7 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
   if (!hasLoads(doc)) return null;
   const s = buildSystem(doc);
   // le forze le danno gli azionamenti, anche quando il moto è imposto a valle
-  s.drivers.forEach((d, i) => { const r = s.rows[s.rows.length - s.motorRows + i]!; s.rows[s.rows.length - s.motorRows + i] = { ...r, owner: d.type === "motor" ? doc.motors.find((m) => m.id === d.id)!.link : d.type === "cylinder" ? d.id : null, jac: d.jac }; });
+  s.drivers.forEach((d, i) => { const r = s.rows[s.rows.length - s.motorRows + i]!; s.rows[s.rows.length - s.motorRows + i] = { ...r, owner: d.type === "motor" ? (r.shaft || s.turns.has(doc.motors.find((m) => m.id === d.id)!.shaft ?? "") ? null : doc.motors.find((m) => m.id === d.id)!.link) : d.type === "cylinder" ? d.id : null, jac: d.jac }; });
   const n = s.n, N = s.q0.length, first = s.rows.length - s.motorRows;
   const at = (id: string) => s.index.get(id)! * 2;
   const owners = [...doc.links.map((l) => l.id), ...doc.cylinders.map((y) => y.id)];
@@ -45,22 +43,25 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
   const loads = doc.loads.map((l) => ({ ...l, i: at(l.point) }));
   const g = doc.gravity ? G : 0;
   let vmax = 0;
-  for (const k of c.samples) for (const v of k.v) vmax = Math.max(vmax, Math.abs(v));
+  for (const k of c.samples) for (let i = 0; i < 2 * doc.points.length; i++) vmax = Math.max(vmax, Math.abs(k.v[i]!));
 
   const guideRows: { point: string; row: number }[] = [];
   let gr = 0;
-  s.rows.forEach((r, i) => { if (r.owner === null && i < first) { guideRows.push({ point: doc.guides.filter((x) => x.on.type === "ground")[gr++]!.point, row: i }); } });
+  s.rows.forEach((r, i) => { if (r.owner === null && !r.shaft && i < first) { guideRows.push({ point: doc.guides.filter((x) => x.on.type === "ground")[gr++]!.point, row: i }); } });
   const camRow = new Map(s.rows.flatMap((r, i) => (r.cam ? [[r.cam, i] as const] : [])));
   // le cerniere: punti a telaio, o con almeno due elementi collegati
   const pins = doc.points.filter((p) => {
     const k = doc.links.filter((l) => l.points.includes(p.id)).length + doc.cylinders.filter((y) => y.a === p.id || y.b === p.id).length;
     return p.kind === "ground" ? k > 0 : k > 1 || (k > 0 && doc.guides.some((g) => g.point === p.id && g.on.type === "slot")) || (k > 0 && doc.cams.some((c) => c.point === p.id));
   });
+  // equazione che lega un albero in una trasmissione ai suoi elementi: la sua forza è la coppia che passa
+  const turning = [...s.turns].flatMap(([id, t]) => { const l = linksOn(doc, id)[0], row = l ? s.rows.findIndex((r) => r.shaft && r.owner === l.id) : -1; return row < 0 ? [] : [{ id, row, ...t }]; });
   const out: Forces = {
     drivers: s.drivers.map((d) => ({
       id: d.id, type: d.type, effort: [], power: [],
       name: driverName(doc, d.id),
     })),
+    shafts: turning.map((x) => ({ id: x.id, torque: [] })),
     joints: pins.map((p) => ({ point: p.id, force: [] })),
     cams: doc.cams.map((x) => ({ id: x.id, force: [] })),
     guides: guideRows.map((x) => ({ point: x.point, force: [] })),
@@ -115,6 +116,7 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
       jac(i)(q, k.drive, (co, val) => { (apart && !r.side!(co) ? B : F)[co]! += val * lam[i]!; });
     });
     doc.cams.forEach((x, j) => { const i = camRow.get(x.id)!, l = lam[i] ?? 0; out.cams[j]!.force.push(swap.includes(i) ? -l : l); });
+    turning.forEach((x, j) => { let arm = 0; s.rows[x.row]!.jac(q, k.drive, (co, val) => { if (co === x.i) arm -= val * x.r; }); out.shafts[j]!.torque.push((lam[x.row]! * arm) / 1000); });
     s.drivers.forEach((d, i) => {
       const l = lam[first + i]!, row = s.rows[first + i]!;
       out.drivers[i]!.effort.push(d.type === "motor" ? (l * d.arm(q)) / 1000 : l * d.arm(q));

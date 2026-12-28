@@ -1,8 +1,8 @@
 /** Gradi di libertà e controllo del meccanismo. */
-import { isMoved } from "../model/chain";
+import { netSource } from "../model/chain";
 import { activeMotions, corePoints, type MechDoc, dist, driverIds, driverName, guideOf, isDriving, linkOf, type MMotor, type MotionStep, motionOf, pointOf, slotOf, targetId, targetName, usedPoints, working, isIdle, motorMates } from "../model/doc";
-import { beltLoops, beltNet, beltRun, beltsAt, wheelShaft } from "../model/belts";
-import { motorOn, shaftGroups, shaftOf } from "../model/shafts";
+import { beltLoops, beltRun, beltsAt, wheelShaft } from "../model/belts";
+import { shaftGroups, shaftOf } from "../model/shafts";
 import { motorGroups } from "../model/motors";
 import { slotPath } from "../model/slots";
 import { camMotion, camReport, camTypes, followerOf, isPlate, pressLimit, ribRange } from "./cam";
@@ -12,7 +12,7 @@ import { buildSystem, jacobian, rank } from "./system";
 
 export interface Issue { level: "error" | "warning"; text: string; ids: string[] }
 export interface Analysis {
-  /** gradi di libertà senza i motori; gli alberi trascinati da un motore con le trasmissioni contano come uno */
+  /** gradi di libertà senza i motori; gli alberi collegati da trasmissioni contano come uno */
   dof: number;
   /** azionamenti: motori e cilindri */
   drivers: number;
@@ -84,14 +84,7 @@ export function analyse(whole: MechDoc): Analysis {
     if (typeof run === "string") { err(`Trasmissione ${b.name}: ${run}.`, ids); continue; }
     if (loops.has(b)) err(`La trasmissione ${b.name} collega alberi già collegati tra loro: chiude un anello. Toglila, o usa un rinvio.`, ids);
     else if (shafts.length < 2) warn(`La trasmissione ${b.name} muove meno di due alberi: attacca un'asta o una camma ai suoi centri.`, ids);
-    else if (!shafts.every((s) => motorOn(whole, s))) {
-      const led = whole.motors.find((m) => shafts.some((s) => beltNet(whole, s).has(m.shaft!)));
-      // un motore in più su un albero che si muove già bloccherebbe il meccanismo
-      const moved = shafts.map((s) => shaftOf(whole, s)!).find((s) => isMoved(whole, s.id));
-      err(led ? `La trasmissione ${b.name} non gira: il motore ${led.name ?? ""} segue un movimento voluto. Fissalo come legge propria.`
-        : moved ? `La trasmissione ${b.name} non gira: l'albero ${moved.name} in ${pointOf(doc, moved.at)!.name} lo muove già il meccanismo, ma una trasmissione prende il moto solo da un albero con il motore. Falla partire da quello.`
-        : `La trasmissione ${b.name} non ha un motore: mettilo su uno dei suoi alberi.`, ids);
-    }
+    else if (!netSource(whole, shafts[0]!)) err(`La trasmissione ${b.name} non ha niente che la muova: metti un motore su uno dei suoi alberi, o collegane uno al resto del meccanismo.`, ids);
   }
   if (doc.belts.length) {
     const t = beltTurns(whole), ids = doc.belts.map((b) => b.id);
@@ -144,18 +137,18 @@ export function analyse(whole: MechDoc): Analysis {
   const J = jacobian(s, s.q0, 0);
   const free = J.slice(0, J.length - s.motorRows);
   const r = rank(free), rAll = rank(J);
-  const dof = s.n - r, shared = doc.motors.length - motorGroups(doc).length;
+  const dof = s.n - r, tied = s.turns.size > 0;
 
   if (!issues.some((i) => i.level === "error")) {
     if (!doc.points.some((p) => p.kind === "ground") && !doc.guides.some((g) => g.on.type === "ground")) {
       err("Manca il telaio: fissa almeno una cerniera.");
-    } else if (dof === 0) err("Il meccanismo è bloccato: ha 0 gradi di libertà. Togli un'asta, una cerniera a telaio o una guida" + (shaftGroups(doc).some((g) => g.length > 1) ? ", oppure rendi folle un elemento calettato." : "."));
+    } else if (dof === 0) err("Il meccanismo è bloccato: ha 0 gradi di libertà. Togli un'asta, una cerniera a telaio o una guida" + (shaftGroups(doc).some((g) => g.length > 1) ? ", oppure rendi folle un elemento calettato" : "") + (tied ? `, oppure togli una trasmissione: collega alberi che il meccanismo fa già muovere in un altro modo` : "") + ".");
     else if (!drivers) err("Manca il motore: mettilo su una cerniera a telaio, oppure usa un cilindro o un attuatore lineare.");
-    else if (rAll - r < s.motorRows) err(activeMotions(doc).length ? "Il movimento voluto non si può imporre: è già determinato dal resto del meccanismo, oppure la posizione disegnata è un punto morto." : "C'è un azionamento di troppo, oppure la posizione disegnata è un punto morto.",
+    else if (rAll - r < s.motorRows) err(activeMotions(doc).length ? "Il movimento voluto non si può imporre: è già determinato dal resto del meccanismo, oppure la posizione disegnata è un punto morto." : `C'è un azionamento di troppo, oppure la posizione disegnata è un punto morto.${tied ? " Un albero in una trasmissione prende il moto da un motore o dal meccanismo, non da tutti e due." : ""}`,
       [...doc.motions.map((w) => targetId(w.on)), ...doc.motors.map((m) => m.pivot), ...doc.cylinders.map((c) => c.id), ...doc.slides.map((s) => s.point)]);
-    else if (rAll < s.n) err(`I gradi di libertà sono ${dof - shared} ma gli azionamenti sono ${drivers - shared}: ${dof - drivers === 1 ? "manca un vincolo o un motore" : `mancano ${dof - drivers} vincoli o motori`}.`);
+    else if (rAll < s.n) err(`I gradi di libertà sono ${dof} ma gli azionamenti sono ${drivers}: ${dof - drivers === 1 ? "manca un vincolo o un motore" : `mancano ${dof - drivers} vincoli o motori`}.`);
   }
-  return { dof: dof - Math.min(shared, Math.max(0, dof - 1)), drivers: drivers - shared, issues, ok: !issues.some((i) => i.level === "error") };
+  return { dof, drivers, issues, ok: !issues.some((i) => i.level === "error") };
 }
 
 /** nomi delle famiglie più comuni: quadrilatero (regola di Grashof) e manovellismo di spinta */
@@ -168,7 +161,7 @@ export const describe = (doc: MechDoc) => family(doc)?.name ?? null;
 
 export function family(doc: MechDoc): Family | null {
   doc = working(doc);
-  if (doc.motors.length !== 1 || doc.cylinders.length || doc.cams.length || doc.guides.some((g) => g.on.type === "slot")) return null;
+  if (doc.motors.length !== 1 || !linkOf(doc, doc.motors[0]!.link) || doc.cylinders.length || doc.cams.length || doc.guides.some((g) => g.on.type === "slot")) return null;
   const len = (id: string) => { const l = corePoints(doc, linkOf(doc, id)!); return dist(pointOf(doc, l[0]!)!, pointOf(doc, l[1]!)!); };
   const crank = linkOf(doc, doc.motors[0]!.link)!, o = pointOf(doc, doc.motors[0]!.pivot)!;
   // si guarda la catena manovella → biella → bilanciere (o corsoio), qualunque cosa ci sia attaccata dopo

@@ -3,7 +3,8 @@
  * Il moto si descrive nel riferimento del foglio, con origine nel punto `pivot` della camma nella posizione disegnata, in funzione
  * della coordinata di legge φ: radianti per una camma che gira, mm per una lineare. Togliendo il moto della camma si ha il profilo.
  */
-import { type CamType, corePoints, dist, guideOf, linkOf, type MCam, type MechDoc, type MLink, pointOf } from "../model/doc";
+import { type CamType, corePoints, dist, guideOf, linkOf, type MCam, type MechDoc, type MLink, type MMotor, pointOf } from "../model/doc";
+import { drivenBy } from "../model/chain";
 import { motorAt } from "../model/shafts";
 import { camLaw, type CamLaw } from "./camlaw";
 export { lawAt } from "./camlaw";
@@ -40,8 +41,10 @@ function followerBody(doc: MechDoc, c: MCam, f: Follower): { link: string; point
 }
 /** verso in cui si legge la legge: quello del motore, +1 antiorario; per una lineare +1 è la direzione della sua guida */
 export function camDir(doc: MechDoc, c: MCam): 1 | -1 {
-  const m = c.linear ? undefined : motorAt(doc, c.link);
-  return (m ? (m.law ? m.law.find((s) => s.to)?.to ?? 1 : m.swing ? m.swing.angle : m.rpm) < 0 : c.cw) ? -1 : 1;
+  const way = (m: MMotor) => (m.law ? m.law.find((s) => s.to)?.to ?? 1 : m.swing ? m.swing.angle : m.rpm), m = c.linear ? undefined : motorAt(doc, c.link);
+  // un albero trascinato da un motore che segue un movimento voluto non ha una sua voce: il verso è quello del motore, per il rapporto
+  const by = m || c.linear || !doc.belts.length ? null : drivenBy(doc, linkOf(doc, c.link)?.shaft ?? "");
+  return (m ? way(m) < 0 : by ? way(by.motor) * by.ratio < 0 : c.cw) ? -1 : 1;
 }
 
 /** tipi adatti a come si muovono la camma e il suo cedente */

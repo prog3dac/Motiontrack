@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.29.0**.
+Aggiornato alla versione **0.30.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -403,7 +403,7 @@ Ogni motore conta come un azionamento: tre alberi separati con tre motori che si
 
 ### Trasmissione flessibile
 
-Collega due o più alberi con una cinghia o una catena: il tipo non si sceglie, contano solo i diametri. Un motore solo muove così più camme e cinematismi, ognuno alla sua velocità.
+Collega due o più alberi con una cinghia o una catena: il tipo non si sceglie, contano solo i diametri. Un motore solo muove così più camme e cinematismi, ognuno alla sua velocità. Il moto può arrivare anche dal resto del meccanismo, per esempio da un bilanciere.
 
 1. Con lo strumento **Trasmissione flessibile** (B) fai clic sul centro che muove, poi su quello mosso. Su una cerniera a telaio, o su un elemento che ci gira attorno, la puleggia sta su quell'**albero** e fa girare tutto quello che vi è calettato. Nel vuoto nasce un centro nuovo.
 2. Scrivi i **diametri** nel pannello: da 40 a 80 mm il secondo albero gira a metà velocità. Per una catena vale il diametro primitivo.
@@ -413,20 +413,23 @@ Pulegge e cinghia sono disegnate in scala. Il pannello dà la lunghezza della ci
 
 - **Cinghia**: *Dentro* è il lato normale, e l'albero gira nello stesso verso; *Fuori* vuol dire che la cinghia preme dall'esterno, e l'albero gira al contrario. Con due soli centri *Fuori* dà la cinghia incrociata.
 - **Rinvio o tenditore**: un centro senza un albero, o con *Nessuno: rinvio folle* alla voce Albero. Cambia il percorso, non i rapporti né la durata del ciclo.
-- **Motrice**: è il centro da cui arriva il moto. Cambiandola il motore si sposta su quell'albero e tutte le velocità restano uguali. Se quel motore ne seguiva un altro, o era seguito, il legame si scioglie e un messaggio lo dice.
+- **Da dove arriva il moto**: da un motore, oppure da un albero che il meccanismo fa già muovere, come un bilanciere o una leva spinta da un cilindro. Lì non serve un motore: se l'albero mosso ne aveva uno va via, e un messaggio lo dice. La catena del moto comincia allora con «Meccanismo».
+- **Movimento voluto**: si può chiedere a un albero condotto e ricavare il motore che sta a monte, o il cilindro che lo muove.
+- **Motrice**: con un motore, è il centro da cui arriva il moto. Cambiandola il motore si sposta su quell'albero e tutte le velocità restano uguali. Se quel motore ne seguiva un altro, o era seguito, il legame si scioglie e un messaggio lo dice.
 - **Un motore solo**: un albero trascinato non ne ha uno suo. Se lo aveva, un messaggio dice quale va via. Il suo pannello rimanda alla trasmissione.
 - **Più stadi**: un albero trascinato può muoverne altri con una seconda trasmissione, e i rapporti si moltiplicano. Un anello chiuso tra alberi già collegati non si può fare.
 - **Moto a posizioni e avanti e indietro**: angoli e corse si moltiplicano per il rapporto.
-- Eliminando la trasmissione ogni albero con degli elementi tiene la sua velocità, con un motore suo.
+- Eliminando la trasmissione ogni albero con degli elementi tiene la sua velocità, con un motore suo. Se il moto arrivava dal meccanismo, o da un motore che segue un movimento voluto, gli alberi condotti restano senza moto.
+- In Disegna ogni albero si orienta da solo: girare un elemento a mano non gira quelli collegati. Il rapporto vale dalla posizione disegnata in poi.
 
 **Editor.** Un doppio clic sulla cinghia, o **Apri Editor**, mostra i centri con il meccanismo in trasparenza. Si trascinano e si quotano come i punti di un elemento; gli assi sono quelli del foglio e l'origine è il primo centro.
 Lo strumento **Centro** (F) aggiunge una puleggia, anche su una cerniera a telaio che c'è già. Con *Fine* le cerniere vanno al loro posto e quello che c'è montato le segue senza cambiare misura:
 se il meccanismo non si chiude la modifica viene rifiutata, con il motivo. Le quote valgono anche sul foglio.
 
-**Avvisi.** Un errore segnala pulegge che si toccano, una cinghia che non può passare o che non tocca una puleggia, e una trasmissione senza motore. Un avviso compare quando i rapporti allungano molto il ciclo:
+**Avvisi.** Un errore segnala pulegge che si toccano, una cinghia che non può passare o che non tocca una puleggia, una trasmissione che non ha niente che la muova, e un meccanismo che si blocca perché la trasmissione collega alberi che si muovono già in un altro modo. Un avviso compare quando i rapporti allungano molto il ciclo:
 con 17 e 43 mm servono 43 giri del motore perché tutto torni alla partenza, e il calcolo è meno fitto. Meglio diametri con un rapporto semplice, se il progetto lo permette.
 
-- Il moto parte sempre da un motore: da un bilanciere, o da un albero mosso da un cilindro, non si può prendere. In quel caso l'errore dice quale albero è già in moto e non propone un altro motore, che sarebbe di troppo. Un motore ricavato da un movimento voluto non può trascinare altri alberi.
+- I centri sono sempre supporti a telaio: una puleggia o una ruota su una cerniera che si muove, come in un rotismo epicicloidale, non si può fare.
 - Non sono calcolati lo slittamento, il tiro della cinghia sui perni, la sua inerzia e quella delle pulegge, né la resistenza.
 - **Duplica** copia la trasmissione se copi tutti i suoi centri. Altrimenti gli alberi copiati tengono un motore con la velocità che avevano.
 
@@ -523,7 +526,7 @@ Un punto libero nel piano ha bisogno di **due azionamenti**. Il meccanismo deve 
 ## Carichi e forze
 
 Nel pannello di un punto si scrivono la forza (X e Y), una resistenza che si oppone al moto e una massa. Nel pannello di un'asta, la sua massa.
-In Simula compaiono coppia e potenza dei motori, spinta e tiro di cilindri e attuatori, reazioni nelle cerniere e nelle guide.
+In Simula compaiono coppia e potenza dei motori, coppia su ogni albero in una trasmissione, spinta e tiro di cilindri e attuatori, reazioni nelle cerniere e nelle guide.
 Il peso agisce verso il basso del foglio; si può togliere dal pannello Meccanismo.
 
 ## Ricerca da traiettoria

@@ -4,11 +4,11 @@
  */
 import { activeMotions, cylinderOf, linkOf, type MCam, type MechDoc, type MotionStep, motionOf, type MMotor, type MPoint, pointOf, working } from "../model/doc";
 import { motorGroups } from "../model/motors";
-import { shaftLinks } from "../model/shafts";
+import { linksOn, motorOn, shaftLinks } from "../model/shafts";
 import { camDir, camPath } from "./cam";
 import { derivedCurve } from "./camlaw";
 import { isSteady, lawTime, mainMotor, moveTime, programTime } from "./drive";
-import { basePair, buildSystem, localOf, type Override, solveMotion, solvePosition, type System, tangent } from "./system";
+import { basePair, buildSystem, localOf, type Override, solveMotion, solvePosition, type System, tangent, type Turns } from "./system";
 
 export interface Sample {
   /** tempo dall'inizio del ciclo, s */
@@ -36,6 +36,8 @@ export interface Cycle {
   /** perni arrivati in fondo a un'asola nel punto in cui il moto si ferma */
   slotEnd: string[];
   index: Map<string, number>;
+  /** rotazione degli alberi con una trasmissione, tra le coordinate dei campioni */
+  turns: Turns;
 }
 
 interface Pose { t: number; q: Float64Array; v: Float64Array; a: Float64Array; singular: boolean }
@@ -152,13 +154,26 @@ export function computeCycle(whole: MechDoc, degStep = 1): Cycle | null {
   // un grado del motore più veloce, e almeno 60 passi per ogni corsa a programma
   const fine = Math.min(...rpms.map((r) => degStep / (6 * r)), ...programs.map((p) => p.move / 60), ...sweeps);
   const longest = Math.max(...periods), limit = doc.belts.length ? Math.max(20, Math.floor((MAX_STEPS * COARSE * fine) / longest)) : 20, T = longest * (repeats(periods, limit) ?? 20);
-  const perT = Math.min(MAX_STEPS, Math.max(24, Math.round(T / fine)));
-  const dt = T / perT;
+  let perT = Math.min(MAX_STEPS, Math.max(24, Math.round(T / fine)));
+  let dt = T / perT;
   const main = mainMotor(doc), deg = main ? Math.abs(main.rpm) * 6 : 0;
-  const same = (p: Pose) => maxDiff(p.q, s.q0) < 1e-5 * s.size;
+  const xy = 2 * doc.points.length, same = (p: Pose) => maxDiff(p.q.subarray(0, xy), s.q0) < 1e-5 * s.size;
 
   let turns = 1;
   let fwd = run(s, dt, perT);
+  // alberi che prendono il moto dal meccanismo: quanto girano si sa solo dopo averlo mosso
+  const fed = [...s.turns].filter(([id]) => !motorOn(doc, id) || motionOf(doc, motorOn(doc, id)!.id)).map(([id, t]) => ({ ...t, bare: !linksOn(doc, id).length }));
+  if (fed.length) {
+    const rad = (x: { r: number }, d: number) => (Math.abs(d) * 180) / Math.PI / x.r;
+    const most = Math.max(0, ...fed.flatMap((x) => fwd.poses.slice(1).map((p, i) => rad(x, p.q[x.i]! - fwd.poses[i]!.q[x.i]!))));
+    // un rapporto alto li fa girare più in fretta di quello che li muove
+    if (most > COARSE) { perT = Math.min(MAX_STEPS, perT * Math.ceil(most / 3)); dt = T / perT; fwd = run(s, dt, perT); }
+    const end = fwd.poses[fwd.poses.length - 1]!;
+    if (!fwd.blocked && !same(end)) {
+      const adv = fed.filter((x) => !x.bare).map((x) => rad(x, end.q[x.i]!) / 360);
+      for (let k = 2; k * perT <= MAX_STEPS; k++) if (adv.every((a) => Math.abs(k * a - Math.round(k * a)) < 1e-6)) { turns = k; fwd = run(s, dt, perT * k); break; }
+    }
+  }
   // dopo un giro la configurazione può essere un'altra: si prosegue finché il ciclo si chiude
   while (!fwd.blocked && !same(fwd.poses[fwd.poses.length - 1]!) && turns < 4 && perT * turns < 6000) {
     turns++;
@@ -168,7 +183,7 @@ export function computeCycle(whole: MechDoc, degStep = 1): Cycle | null {
     smooth(fwd.poses);
     return {
       samples: fwd.poses.map((p) => ({ t: p.t, drive: p.t, angle: p.t * deg, q: p.q, v: p.v, a: p.a })),
-      period: T * turns, closed: same(fwd.poses[fwd.poses.length - 1]!), limits: null, stop: null, slotEnd: [], byAngle: !!main, index: s.index,
+      period: T * turns, closed: same(fwd.poses[fwd.poses.length - 1]!), limits: null, stop: null, slotEnd: [], byAngle: !!main, index: s.index, turns: s.turns,
     };
   }
   // un motore continuo ha due fine corsa; un programma parte dalla posizione disegnata e si ferma dove si blocca
@@ -186,7 +201,7 @@ export function computeCycle(whole: MechDoc, degStep = 1): Cycle | null {
   return {
     samples, period: (samples.length - 1) * dt, closed: true, byAngle: false,
     slotEnd: [...new Set([fwd.last, back.last].flatMap((p) => (p ? s.stops.filter((x) => x.margin(p.q) < 1e-3 * s.size).map((x) => x.point) : [])))],
-    limits: programs.length ? null : { min: back.end * deg, max: fwd.end * deg }, stop: programs.length ? fwd.end : null, index: s.index,
+    limits: programs.length ? null : { min: back.end * deg, max: fwd.end * deg }, stop: programs.length ? fwd.end : null, index: s.index, turns: s.turns,
   };
 }
 
@@ -240,7 +255,8 @@ function morph(q0: Float64Array, at: (f: number) => { s: System; t: number }): F
     const { s, t } = at(i / 40);
     const next: Float64Array | null = solvePosition(s, q, t);
     // un balzo vuol dire che la soluzione trovata è di un'altra configurazione
-    q = next && maxDiff(next, q) < 0.35 * s.size ? next : null;
+    const xy = 2 * s.index.size;
+    q = next && maxDiff(next.subarray(0, xy), q) < 0.35 * s.size ? next : null;
   }
   return q;
 }
@@ -270,8 +286,8 @@ export function withMeasure(doc: MechDoc, change: Override): Float64Array | null
 }
 
 const curveOf = (doc: MechDoc, c: MCam) => { const k = derivedCurve(doc, c.id); return typeof k === "string" ? undefined : k; };
-/** senza azionamenti, ma con le camme che conservano il verso dato dal loro motore */
-const undriven = (doc: MechDoc): MechDoc => ({ ...doc, motors: [], cylinders: [], slides: [], motions: [], cams: doc.cams.map((c) => ({ ...c, cw: camDir(doc, c) < 0, ...(motionOf(doc, c.id) ? { curve: curveOf(doc, c) } : {}) })) });
+/** senza azionamenti né trasmissioni, perché in disegno ogni albero si orienta da solo, ma con le camme che conservano il verso dato dal loro motore */
+const undriven = (doc: MechDoc): MechDoc => ({ ...doc, motors: [], belts: [], cylinders: [], slides: [], motions: [], cams: doc.cams.map((c) => ({ ...c, cw: camDir(doc, c) < 0, ...(motionOf(doc, c.id) ? { curve: curveOf(doc, c) } : {}) })) });
 
 /** porta la camma `cam` al raggio base `base` spostando il cedente, con motori e altre camme fermi */
 export function withBase(doc: MechDoc, cam: string, base: number): Float64Array | null {
@@ -349,7 +365,7 @@ export function withGrounds(doc: MechDoc, moves: ReadonlyMap<string, { x: number
     const g: Float64Array = Float64Array.from(q);
     for (const { i, x0, y0, to } of all) { g[i] = x0 + ((to.x - x0) * k) / 40; g[i + 1] = y0 + ((to.y - y0) * k) / 40; }
     const next: Float64Array | null = solvePosition(s, g, 0);
-    q = next && maxDiff(next, g) < 0.35 * s.size ? next : null;
+    q = next && maxDiff(next.subarray(0, 2 * s.index.size), g) < 0.35 * s.size ? next : null;
   }
   return q;
 }

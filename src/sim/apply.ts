@@ -1,7 +1,8 @@
 /** Riporta nel meccanismo la forma definita nell'editor di un elemento. */
 import { addWheel, alignBelts, beltBar, beltOf } from "../model/belts";
 import { tuneGears } from "../model/gears";
-import { alignShafts, motorOn } from "../model/shafts";
+import { leadWheel } from "../model/chain";
+import { alignShafts } from "../model/shafts";
 import { degrees, isEmptySketch, linkOf, type MBelt, type MMotor, type MBeltWheel, type MechDoc, pointOf, slotEnds } from "../model/doc";
 import { slotPath } from "../model/slots";
 import { withGrounds, withMeasure } from "./cycle";
@@ -135,7 +136,7 @@ export function applyGears(doc: MechDoc, id: string, change: (b: MBelt) => void,
   change(b);
   tuneGears(b.module!, b.wheels);
   const all = b.wheels.map((w) => w.point), locked = all.filter((p) => pointOf(next, p)!.locked), live = b.wheels.filter((w) => w.link).map((w) => w.point);
-  const lead = b.wheels.find((w) => { const m = w.shaft && motorOn(next, w.shaft); return m && m.belt !== id; })?.point ?? all[0]!;
+  const lead = leadWheel(next, b)?.point ?? all[0]!;
   const tries = [...(keep ? [keep] : []), ...(live.length > 1 && live.length < all.length ? [live] : []), [lead], [all[0]!], [all[all.length - 1]!], []];
   let why: string | null = null;
   for (const t of tries) {

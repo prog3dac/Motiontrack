@@ -89,7 +89,7 @@ describe("trasmissioni: rapporti", () => {
   it("senza motore si segnala", () => {
     const { d, wheel } = cranks([[0, 0], [100, 0]], 0);
     addBelt(d, [wheel(0, 20), wheel(1, 40)]);
-    expect(analyse(d).issues.some((i) => /non ha un motore/.test(i.text))).toBe(true);
+    expect(analyse(d).issues.some((i) => /non ha niente che la muova/.test(i.text))).toBe(true);
   });
 });
 
@@ -100,8 +100,14 @@ describe("trasmissioni: forze", () => {
     tips.forEach((p, i) => setLoad(d, p, { fx: 10 * (i + 1), fy: -30, mass: i + 1 }));
     const c = computeCycle(d)!, F = computeForces(d, c)!, t = driverTotals(d, F);
     expect(t).toHaveLength(1);
-    const w = (l: string, i: number) => speed(d, c, l, i), of = (l: string) => F.drivers.find((x) => x.id === motorAt(d, l)!.id)!;
-    for (let i = 0; i < c.samples.length; i += 17) expect(t[0]!.effort[i]! * w(links[0]!, i)).toBeCloseTo(of(links[0]!).effort[i]! * w(links[0]!, i) + of(links[1]!).effort[i]! * w(links[1]!, i), 6);
+    expect(F.drivers).toHaveLength(1);
+    // la potenza che ogni albero chiede si ricava dai carichi, senza passare dai vincoli
+    const need = (p: string, i: number) => { const l = d.loads.find((x) => x.point === p)!, k = 2 * c.index.get(p)!, { v, a } = c.samples[i]!, g = d.gravity ? 9.80665 : 0; return -((l.fx - (l.mass * a[k]!) / 1000) * v[k]! + (l.fy - (l.mass * a[k + 1]!) / 1000 - l.mass * g) * v[k + 1]!) / 1000; };
+    for (let i = 0; i < c.samples.length; i += 17) {
+      const P = need(tips[0]!, i) + need(tips[1]!, i);
+      expect(t[0]!.power[i]!).toBeCloseTo(P, 6);
+      expect(t[0]!.effort[i]! * speed(d, c, links[0]!, i)).toBeCloseTo(P, 6);
+    }
   });
 });
 
