@@ -3,9 +3,10 @@ import { addWheel, alignBelts, beltBar, beltOf, mountWheel } from "../model/belt
 import { meshSpan, ringFault, tuneGears } from "../model/gears";
 import { leadWheel } from "../model/chain";
 import { alignShafts, leaveShafts, shaftOf } from "../model/shafts";
-import { degrees, isEmptySketch, linkOf, type MBelt, type MMotor, type MBeltWheel, type MechDoc, pointOf, slotEnds } from "../model/doc";
+import { degrees, isEmptySketch, linkOf, type MCam, type MBelt, type MMotor, type MBeltWheel, type MechDoc, pointOf, slotEnds } from "../model/doc";
 import { slotPath } from "../model/slots";
-import { withGrounds, withMeasure } from "./cycle";
+import { camDir, camMotion } from "./cam";
+import { withBase, withGrounds, withMeasure } from "./cycle";
 import { settle, shapeChange } from "./settle";
 import { beltHolds, beltShape, holds, isDefined, meshShape, type Shape, type XY } from "./sketch";
 
@@ -30,11 +31,6 @@ export function applyShape(doc: MechDoc, link: string, s: Shape): Applied | null
   const k = { ...structuredClone(s.sketch), turn: degrees(turn) };
   if (!isEmptySketch(k)) l.sketch = k; else delete l.sketch;
 
-  const fits = (x: MechDoc) => x.guides.every((g) => {
-    if (g.on.type !== "slot") return true;
-    const w = x.slots.find((y) => y.id === (g.on as { slot: string }).slot)!, p = (id: string) => pointOf(x, id)!, path = slotPath(p(w.a), p(w.b), w.c ? p(w.c) : undefined), t = path.along(p(g.point));
-    return t > -1e-6 && t < path.length + 1e-6;
-  });
   const q = withMeasure(d, { link, shape: new Map(s.points.map((p) => [p.id, p])) });
   if (q) {
     const out = structuredClone(d);
@@ -51,6 +47,49 @@ export function applyShape(doc: MechDoc, link: string, s: Shape): Applied | null
   if (!settle({ ...d, links: d.links.filter((x) => x.id !== link) }, out, new Set(l.points))) return null;
   if (shapeChange(shapes, out, link) > 1e-5 || out.links.some((x) => x.id !== link && (!holds(out, x.id) || (isDefined(d, x.id) && shapeChange(d, out, x.id) > 1e-5)))) return null;
   return { doc: out, adapted: out.links.filter((x) => x.id !== link && shapeChange(doc, out, x.id) > 1e-4).map((x) => x.id) };
+}
+
+/** i perni stanno dentro le loro asole */
+const fits = (x: MechDoc) => x.guides.every((g) => {
+  if (g.on.type !== "slot") return true;
+  const w = x.slots.find((y) => y.id === (g.on as { slot: string }).slot)!, p = (id: string) => pointOf(x, id)!, path = slotPath(p(w.a), p(w.b), w.c ? p(w.c) : undefined), t = path.along(p(g.point));
+  return t > -1e-6 && t < path.length + 1e-6;
+});
+
+/** mette nel disegno la posizione `q`. Una camma girata o spostata parte da un altro punto della sua legge */
+export function putPose(doc: MechDoc, q: Float64Array): void {
+  const round = (a: number) => Math.round(a * 1e6) / 1e6, was = doc.cams.map((c) => { const m = camMotion(doc, c); return m && { m, dir: camDir(doc, c), O: { ...pointOf(doc, c.pivot)! }, M: { ...pointOf(doc, m.mark)! } }; });
+  doc.points.forEach((p, i) => { if (p.kind !== "ground") { p.x = q[2 * i]!; p.y = q[2 * i + 1]!; } });
+  was.forEach((x, i) => {
+    if (!x) return;
+    const c = doc.cams[i]!, O = pointOf(doc, c.pivot)!, M = pointOf(doc, x.m.mark)!, { along } = x.m;
+    if (x.m.linear) { c.phase = round(c.phase + (O.x - x.O.x) * along.x + (O.y - x.O.y) * along.y); return; }
+    const turn = ((Math.atan2(M.y - O.y, M.x - O.x) - Math.atan2(x.M.y - x.O.y, x.M.x - x.O.x)) * 180 * x.dir) / Math.PI;
+    if (Math.abs(turn) > 1e-7) { const r = round((((c.phase + turn) % 360) + 360) % 360); c.phase = r >= 360 ? 0 : r; }
+  });
+}
+
+/**
+ * Riporta al loro valore i raggi base bloccati, spostando i cedenti con le aste uguali. `before` è il disegno prima della modifica: i punti che ci tornano
+ * ne riprendono le coordinate esatte. Una camma che per ora non è definita si salta. Restituisce la camma che non ci arriva: `doc` allora va scartato.
+ */
+export function holdBases(before: MechDoc, doc: MechDoc): MCam | null {
+  // spostando un cedente può cambiare la legge ricavata di un'altra camma: si ripassa finché sono tutte a posto
+  const off = (c: MCam) => { const m = c.base === undefined ? null : camMotion(doc, c); return !!m && Math.abs(m.base - c.base!) > 1e-6; };
+  let some = false;
+  for (let i = 0; i < 6; i++) {
+    const list = doc.cams.filter(off);
+    if (!list.length) break;
+    some = true;
+    for (const c of list) {
+      const q = withBase(doc, c.id, c.base!);
+      if (!q) return c;
+      putPose(doc, q);
+    }
+  }
+  if (!some) return null;
+  for (const p of doc.points) { const o = pointOf(before, p.id); if (o && gap(o, p) < 1e-6) { p.x = o.x; p.y = o.y; } }
+  return doc.cams.find((c) => { const m = c.base === undefined ? null : camMotion(doc, c); return !!m && Math.abs(m.base - c.base!) > 1e-5; }) ?? (fits(doc) ? null : doc.cams.find((c) => c.base !== undefined)!);
 }
 
 export interface Moved { doc: MechDoc; /** motori degli alberi che ora muove la trasmissione */ lost: MMotor[]; /** cerniere spostate, e di quanto */ moved: { name: string; by: number }[] }

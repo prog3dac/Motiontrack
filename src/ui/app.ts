@@ -26,7 +26,7 @@ import { computeForces, driverTotals, type Forces, hasLoads } from "../sim/force
 import { crankAngle, csv, cylinderLength, extremes, movingLinks, movingPoints, peak, slotUse, swingOf, travelOf } from "../sim/results";
 import { type GuideRail, rails, ranges } from "../sim/rails";
 import { keyedHold, nudge, shapeChange, settle, turnKeyed } from "../sim/settle";
-import { applyBelt, applyGears, applyMount, applyShape, type Moved } from "../sim/apply";
+import { applyBelt, applyGears, applyMount, applyShape, holdBases, type Moved, putPose } from "../sim/apply";
 import { type AskField, openAsk } from "./ask";
 import { beltHolds, follow, freedom, turnBelt, holds, isDefined, isSet, missing, resize, type Shape, shapeOf } from "../sim/sketch";
 import { resample, type Solution, solutionCurve, synthesize } from "../sim/synthesis";
@@ -118,7 +118,7 @@ export function start() {
   let marquee: { a: Pt; b: Pt } | null = null;
   /** riscrive le spunte di «Mostra» */
   let syncView = () => {}, bonesKey = "";
-  type Drag = { kind: "pan"; x: number; y: number } | { kind: "move"; ids: string[]; grab: string | null; start: Pt; before: string; orig: Map<string, Pt>; was: MechDoc; moved: boolean; /** perché non si può spostare */ no?: string; /** quote di una trasmissione che hanno fermato lo spostamento */ tied?: string; /** elemento da scegliere da solo se era un semplice clic */ only?: string }
+  type Drag = { kind: "pan"; x: number; y: number } | { kind: "move"; ids: string[]; grab: string | null; start: Pt; before: string; orig: Map<string, Pt>; was: MechDoc; moved: boolean; /** perché non si può spostare */ no?: string; /** quote di una trasmissione, o raggio base bloccato, che hanno fermato lo spostamento */ tied?: string; /** elemento da scegliere da solo se era un semplice clic */ only?: string }
     | { kind: "marquee"; keep: Set<string> } | { kind: "curve"; pts: Pt[] } | { kind: "image"; from: Pt; x: number; y: number; before: string } | { kind: "scrub"; id: string } | null;
   let drag: Drag = null, hoverSnap = false;
   /** collegamento indicato nel pannello, da mettere in evidenza sul foglio */
@@ -258,6 +258,8 @@ export function start() {
     if (fn() === false || (!free && !respectSketches(JSON.parse(before) as MechDoc))) { doc = JSON.parse(before) as MechDoc; refresh(); return; }
     changed(before, swap);
   }
+  const baseName = (c: MCam) => (c.linear ? "altezza base" : "raggio base"), baseLocked = (c: MCam) => `Camma ${c.name}: ${baseName(c)} ${c.linear ? "bloccata" : "bloccato"} a ${show(c.base!)} mm`;
+  const noReach = (c: MCam) => `${baseLocked(c)}. Con questa modifica il cedente non ci arriva: togli prima il blocco dal pannello della camma`;
   const tiedText = (b: MBelt) => b.module ? `Ingranaggi ${b.name}: denti e quote fissano le distanze tra i centri. Si cambiano dal pannello o nell'Editor` : `Trasmissione ${b.name}: le quote tra i centri non permettono questa modifica. Si cambiano nell'Editor`;
   /** dopo una modifica rimette i perni nelle asole e controlla che quote e vincoli degli elementi siano rispettati */
   function respectSketches(before: MechDoc): boolean {
@@ -290,6 +292,9 @@ export function start() {
     if (!swap) syncMotors(JSON.parse(before) as MechDoc, doc);
     alignShafts(doc); nameMotors(doc);
     const idle = alignBelts(doc);
+    // un raggio base bloccato vale più della modifica: il cedente torna alla sua distanza, o la modifica non si fa
+    const stuck = swap ? null : holdBases(JSON.parse(before) as MechDoc, doc);
+    if (stuck) { meant = false; doc = JSON.parse(before) as MechDoc; toast(noReach(stuck)); refresh(); return; }
     if (idle.length) warn(`${idle.length > 1 ? "Tolti i motori" : "Tolto il motore"} ${listing(idle.map((m) => m.name!))}: l'albero è già mosso dalla trasmissione`);
     if (offKinds.size) for (const k of newKinds(JSON.parse(before) as MechDoc, doc)) offKinds.delete(k);
     if (offRows.size) {
@@ -654,24 +659,15 @@ export function start() {
   const tidyTurn = (a: number) => { const r = tidy(((a % 360) + 360) % 360); return r >= 360 ? 0 : r; };
   const place = (q: Float64Array | null, what: string) => {
     if (!q) { toast(`Con ${what} il meccanismo non si chiude: misura non cambiata`); return false; }
-    // una camma girata o spostata parte da un altro punto della sua legge
-    const was = doc.cams.map((c) => { const m = camMotion(doc, c); return m && { m, dir: camDir(doc, c), O: { ...pointOf(doc, c.pivot)! }, M: { ...pointOf(doc, m.mark)! } }; });
-    doc.points.forEach((p, i) => { if (p.kind !== "ground") { p.x = q[2 * i]!; p.y = q[2 * i + 1]!; } });
-    was.forEach((x, i) => {
-      if (!x) return;
-      const c = doc.cams[i]!, O = pointOf(doc, c.pivot)!, M = pointOf(doc, x.m.mark)!, { along } = x.m;
-      if (x.m.linear) { c.phase = tidy(c.phase + (O.x - x.O.x) * along.x + (O.y - x.O.y) * along.y); return; }
-      const turn = ((Math.atan2(M.y - O.y, M.x - O.x) - Math.atan2(x.M.y - x.O.y, x.M.x - x.O.x)) * 180 * x.dir) / Math.PI;
-      if (Math.abs(turn) > 1e-7) c.phase = tidyTurn(c.phase + turn);
-    });
+    putPose(doc, q);
     return true;
   };
   function linkTitle(l: MLink, d = doc) { const c = corePoints(d, l); return `${c.length > 2 ? "Corpo" : "Asta"} ${c.map((p) => pointOf(d, p)!.name).join("–")}`; }
   const lengthOf = (l: MLink) => { const [a, b] = basePair(doc, l.id); return dist(pointOf(doc, a)!, pointOf(doc, b)!); };
 
   /** misura determinata da quote e vincoli: qui si legge soltanto */
-  function fixedField(label: string, value: number, unit = "mm") {
-    return el("div", { className: "field set", title: "Determinata da quote e vincoli: si cambia nell'Editor" }, el("span", { textContent: label }), el("span", { className: "unit" }, el("output", { textContent: show(value) }), el("span", { textContent: unit })));
+  function fixedField(label: string, value: number, unit = "mm", title = "Determinata da quote e vincoli: si cambia nell'Editor") {
+    return el("div", { className: "field set", title }, el("span", { textContent: label }), el("span", { className: "unit" }, el("output", { textContent: show(value) }), el("span", { textContent: unit })));
   }
   /** rimette nel meccanismo la forma nuova di un elemento; dice quali altre aste si sono adattate */
   function putShape(id: string, shape: Shape): string | null {
@@ -1272,6 +1268,15 @@ export function start() {
     }
     return true;
   }
+  /** blocca il raggio base al valore di adesso, o lo libera */
+  function lockBase(id: string, on: boolean) {
+    edit(() => { const c = camOf(doc, id)!, m = camMotion(doc, c); if (!on) delete c.base; else if (m && m.base > 0) c.base = tidy(m.base); else return false; });
+  }
+  /** raggio base: bloccato si legge soltanto, come le coordinate di una cerniera con il vincolo Fisso */
+  function baseField(c: MCam, m: CamView, name?: string) {
+    const label = c.linear ? "Altezza base" : "Raggio base";
+    return c.base !== undefined ? fixedField(label, c.base, "mm", "Bloccato: per cambiarlo togli il blocco dal pannello della camma") : field(label, m.base, "mm", (n) => camEdit(c.id, () => {}, n), (n) => n > 0, name);
+  }
   /** cambia tipo lasciando il cedente dov'è */
   function setCamType(id: string, type: CamType): boolean {
     const c = camOf(doc, id)!, was = camMotion(doc, c);
@@ -1392,7 +1397,7 @@ export function start() {
       const r = camReport(c, m);
       out.push(camTable(c, m, f.type === "rocker" ? [["Lunghezza della leva", `${show(m.unit * 180 / Math.PI, 2)} mm`], ...(wanted ? [] : [["Alzata massima", liftText(c, m)] as [string, string]])] : c.linear ? [] : [["Disassamento", `${show(m.offset, 2)} mm`]],
         `${fmt(r.press, 1)}° a ${fmt(r.pressAt, 0)}${c.linear ? " mm" : "°"}`),
-        field(c.linear ? "Altezza base" : "Raggio base", m.base, "mm", (n) => camEdit(c.id, () => {}, n), (n) => n > 0),
+        baseField(c, m), ...(m.base > 0 || c.base !== undefined ? [check(`Blocca ${c.linear ? "l'altezza" : "il raggio"} base`, c.base !== undefined, (v) => lockBase(c.id, v))] : []),
         ...(c.type === "twin" ? [field("Raggio base 2", c.base2 ?? m.base, "mm", (n) => camEdit(c.id, (k) => { k.base2 = n; }), (n) => n > 0)] : []),
         ...(c.type === "rib" ? [field("Spessore", c.rib!, "mm", (n) => { camOf(doc, c.id)!.rib = n; }, (n) => n > 0, "Spessore della nervatura")] : []),
         field("Raggio rullo", c.roller, "mm", (n) => camEdit(c.id, (k) => { k.roller = n; }), (n) => n >= 0),
@@ -1400,6 +1405,7 @@ export function start() {
           const b = proposeBase(doc, c.id);
           if (b === null) toast("Nessun raggio base rispetta l'angolo di pressione: allunga i tratti o riduci la corsa");
           else if (Math.abs(b - m.base) < 1e-6) toast("È già il più piccolo che rispetta angolo di pressione e sottotaglio");
+          else if (c.base !== undefined) toast(`Il più piccolo senza avvisi è ${show(b)} mm, ma il raggio base è bloccato a ${show(c.base)} mm: per usarlo togli il blocco`);
           else edit(() => { if (!camEdit(c.id, () => {}, b)) return false; toast(`Raggio base ${show(b)} mm: il più piccolo senza avvisi. Il cedente si è spostato`); });
         }, "link")]),
         ...(wanted ? [] : [field("Parte da", c.phase, at, (n) => {
@@ -1644,7 +1650,7 @@ export function start() {
     for (const m of shown(doc.motions)) out.push(h3(`Movimento voluto di ${targetName(doc, m.on)}`), table([["Ricava", isDriving(m) ? motionDrivers(m).map((x) => driverName(doc, x)).join(" e ") : "niente (sospeso)"]]), button("Posizioni e tempi…", () => { sel = new Set([targetId(m.on)]); refresh(); }, "link"));
     for (const c of shown(doc.cylinders)) if (c.axis || motionOf(doc, c.id)) out.push(h3(driverName(doc, c.id)), button("Movimento e misure…", () => { sel = new Set([c.id]); refresh(); }, "link")); else out.push(h3(`Cilindro ${c.name}`), field("Corsa", c.stroke, "mm", (n) => { cylinderOf(doc, c.id)!.stroke = n; }, (n) => n > 0, `Corsa ${c.name}`), button("Ciclo e misure…", () => { sel = new Set([c.id]); refresh(); }, "link"));
     for (const b of shown(doc.belts)) out.push(h3(`${b.module ? "Ingranaggi" : "Trasmissione"} ${b.name}`), button(b.module ? "Denti e rapporti…" : "Diametri e rapporti…", () => { sel = new Set([b.id]); refresh(); }, "link"));
-    for (const c of shown(doc.cams)) { const m = camMotion(doc, c); if (m) out.push(h3(`Camma ${c.name}`), field(c.linear ? "Altezza base" : "Raggio base", m.base, "mm", (n) => camEdit(c.id, () => {}, n), (n) => n > 0, `Raggio base ${c.name}`), button("Legge e misure…", () => { sel = new Set([c.id]); refresh(); }, "link")); }
+    for (const c of shown(doc.cams)) { const m = camMotion(doc, c); if (m) out.push(h3(`Camma ${c.name}`), baseField(c, m, `Raggio base ${c.name}`), button("Legge e misure…", () => { sel = new Set([c.id]); refresh(); }, "link")); }
     if (hasLoads(doc)) out.push(h3("Forze"), check("Il peso agisce verso il basso", doc.gravity, (v) => edit(() => { doc.gravity = v; })));
     return out;
   }
@@ -2833,6 +2839,8 @@ export function start() {
     if (!nudge(doc, [...ids, ...hidden], dx, dy)) { toast("La selezione non si sposta in questa direzione: la tengono quote, vincoli o cerniere con il vincolo Fisso"); return; }
     const tied = doc.belts.find((b) => !beltHolds(doc, b));
     if (tied) { toast(tiedText(tied)); doc = JSON.parse(before) as MechDoc; refresh(); return; }
+    const was0 = JSON.parse(before) as MechDoc, stuck = holdBases(was0, doc), still = doc.points.every((p, i) => dist(p, was0.points[i]!) < 1e-6);
+    if (stuck || still) { const c = stuck ?? doc.cams.find((x) => x.base !== undefined); if (c) toast(stuck ? noReach(c) : baseLocked(c)); doc = was0; refresh(); return; }
     const same = !!run && run.sel === picked && now - run.t < 1000 && undo[undo.length - 1] === run.undo, was = undo.slice();
     changed(before);
     if (same) undo = was;
@@ -2903,7 +2911,11 @@ export function start() {
       const turned = turnKeyed(drag.was, doc, new Set(drag.orig.keys()));
       const free = settle(drag.was, doc, new Set([...drag.orig.keys(), ...turned])) && keyedHold(drag.was, doc, turned), tied = doc.belts.find((b) => !beltHolds(doc, b));
       drag.tied = tied && tiedText(tied);
-      if (!free || tied) { phases(); for (const p of doc.points) { const w0 = pointOf(drag.was, p.id)!; p.x = w0.x; p.y = w0.y; } }
+      // con il raggio base bloccato il cedente resta alla sua distanza dalla camma
+      const target = { ...pointOf(doc, drag.grab!)! }, stuck = free && !tied && doc.cams.some((c) => c.base !== undefined) ? holdBases(drag.was, doc) : null, back = pointOf(doc, drag.grab!)!;
+      if (stuck) drag.tied = noReach(stuck);
+      else if (free && dist(target, back) > 0.01) { const id = drag.grab!, by = doc.cams.find((c) => c.base !== undefined && (c.point === id || linksAt(doc, c.point).some((l) => l.points.includes(id)))) ?? doc.cams.find((c) => c.base !== undefined)!; drag.tied = `${baseLocked(by)}: il cedente resta a quella distanza`; }
+      if (!free || tied || stuck) { phases(); for (const p of doc.points) { const w0 = pointOf(drag.was, p.id)!; p.x = w0.x; p.y = w0.y; } }
       recompute();
       refresh();
     }
@@ -3257,7 +3269,8 @@ export function start() {
     return [
       [cmdItem("element", { label: "Apri nell'Editor" }), l && w && fromHere("link", h, w, e), l && w && fromHere("cylinder", h, w, e),
         l && w && { label: "Aggiungi un punto qui", icon: ADD.point, off: full && "L'elemento è vincolato del tutto: aggiungi il punto nell'Editor", run: () => edit(() => { sel = new Set([addOnLink(linkOf(doc, l.id)!, w, e).id]); }) }],
-      [!!l?.shaft && motorItem(l.shaft), h.type === "cam" && !h.k.linear && motorItem(linkOf(doc, h.k.link)!.shaft!), ...(l ? shaftItems(l.id) : h.type === "cam" && !h.k.linear ? shaftItems(h.k.link) : []),
+      [!!l?.shaft && motorItem(l.shaft), h.type === "cam" && !h.k.linear && motorItem(linkOf(doc, h.k.link)!.shaft!),
+        h.type === "cam" && (h.k.base !== undefined || (camMotion(doc, h.k)?.base ?? 0) > 0) && { label: `Blocca ${h.k.linear ? "l'altezza" : "il raggio"} base`, checked: h.k.base !== undefined, run: () => lockBase(id, h.k.base === undefined) }, ...(l ? shaftItems(l.id) : h.type === "cam" && !h.k.linear ? shaftItems(h.k.link) : []),
         h.type === "cylinder" && { label: "Inverti attacchi", run: () => edit(() => { const g = cylinderOf(doc, id)!; [g.a, g.b] = [g.b, g.a]; }) }],
       under.map((x) => ({ label: `Scegli ${nameOf(x.id)}, che sta sotto`, run: () => { sel = new Set([x.id]); refresh(); } })),
       [h.type === "belt" && { label: h.b.module ? "Aggiungi una ruota" : "Aggiungi un centro", run: () => { const { b } = h; setTool(b.module ? "gear" : "belt"); growing = b.id; refresh(); } }],

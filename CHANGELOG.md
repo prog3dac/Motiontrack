@@ -3,6 +3,13 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.36.0 · 2026-12-28
+
+- **Blocca il raggio base**, nel pannello della camma e nel menu del tasto destro: il valore resta quello qualunque cosa sposti. Nelle camme lineari vale per l'altezza base.
+- Trascinando il cedente lungo la guida il rullo resta alla sua distanza dalla camma; di lato cambia solo il disassamento. Spostando il supporto della camma il cedente la segue.
+- Se il cedente non può arrivare a quel raggio la modifica non si fa, e un messaggio dice quale camma la ferma.
+- Da bloccato il valore si legge soltanto: per cambiarlo si toglie il blocco. **Proponi il raggio base** dice il valore ma non lo applica.
+
 ## 0.35.0 · 2026-12-28
 
 - **Tasto destro nella Gerarchia**: su una riga apre gli stessi comandi che l'elemento ha sul foglio. Con più elementi scelti la selezione resta, e i comandi valgono per tutti.
