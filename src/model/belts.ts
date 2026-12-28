@@ -1,9 +1,10 @@
 /**
- * Trasmissioni flessibili (cinghie, catene): ogni centro è una cerniera a telaio con una puleggia. La puleggia sta sull'albero
+ * Trasmissioni flessibili (cinghie, catene) e, con un modulo, a ingranaggi (`gears.ts`): ogni centro è una cerniera a telaio con una puleggia. La puleggia sta sull'albero
  * dell'elemento `link`; senza, è un rinvio. Il moto parte dall'albero che ha un motore: gli altri ricevono una voce in `motors`
  * con `belt` e `ratio`, che si ricava sempre da quella e non si modifica.
  */
 import { linkOf, type MBelt, type MBeltWheel, type MechDoc, type MMotor, motionOf, newId, pointOf } from "./doc";
+import { gearFault, tuneGears } from "./gears";
 import { followMotor, nextMotorName, turnOf } from "./motors";
 import { motorAt, pivotOf, shaftGroups, shaftLinks } from "./shafts";
 
@@ -14,7 +15,7 @@ export const beltsAt = (d: MechDoc, point: string) => d.belts.filter((b) => b.wh
 /** albero su cui sta una puleggia: l'id del primo elemento calettato, o null per un rinvio */
 export const wheelShaft = (d: MechDoc, w: MBeltWheel): string | null => (w.link && linkOf(d, w.link) ? shaftLinks(d, w.link)[0]!.id : null);
 /** giri di `b` per un giro di `a`, con il segno: opposto se la cinghia passa dall'altro lato */
-export const beltRatio = (a: MBeltWheel, b: MBeltWheel) => ((a.d / b.d) * (!!a.out === !!b.out ? 1 : -1));
+export const beltRatio = (a: MBeltWheel, b: MBeltWheel) => ((a.z && b.z ? a.z / b.z : a.d / b.d) * (!!a.out === !!b.out ? 1 : -1));
 
 /** alberi collegati a quello di partenza, con i giri che fanno per ognuno dei suoi e la trasmissione che li muove */
 function spread(d: MechDoc, from: string): { shaft: string; link: string; ratio: number; belt: string }[] {
@@ -55,6 +56,7 @@ export const rootMotor = (d: MechDoc, m: MMotor): MMotor => (m.belt ? d.motors.f
 export function alignBelts(d: MechDoc): MMotor[] {
   if (!d.belts.length && !d.motors.some((m) => m.belt)) return [];
   const groups = shaftGroups(d);
+  for (const b of d.belts) if (b.module) tuneGears(b.module, b.wheels);
   for (const b of d.belts) for (const w of b.wheels) {
     const l = w.link && linkOf(d, w.link);
     if (l && pivotOf(d, l) !== w.point) delete w.link;
@@ -118,11 +120,12 @@ function yieldTo(d: MechDoc, link: string): MMotor[] {
   d.motors = d.motors.filter((m) => !gone.includes(m));
   return gone;
 }
-/** nuova trasmissione: comanda il primo centro, se ha un motore */
-export function addBelt(d: MechDoc, wheels: MBeltWheel[]): { belt: MBelt; lost: MMotor[] } {
+/** nuova trasmissione, a ingranaggi con un modulo: comanda il primo centro, se ha un motore */
+export function addBelt(d: MechDoc, wheels: MBeltWheel[], module?: number): { belt: MBelt; lost: MMotor[] } {
   let n = 1;
   while (d.belts.some((b) => b.name === `T${n}`)) n++;
-  const b: MBelt = { id: newId(d, "t"), name: `T${n}`, wheels };
+  const b: MBelt = { id: newId(d, "t"), name: `T${n}`, ...(module ? { module } : {}), wheels };
+  if (module) tuneGears(module, wheels);
   // se il primo centro è già trascinato da un'altra trasmissione comanda il motore di quella
   const src = wheels[0]!.link && motorAt(d, wheels[0]!.link), root = src ? rootMotor(d, src).link : wheels[0]!.link;
   d.belts.push(b);
@@ -167,8 +170,9 @@ function around(w: Disc[]): BeltRun | null {
   const length = stops.reduce((s, x, i) => { const y = stops[(i + 1) % n]!; return s + x.r * x.wrap + Math.hypot(y.from.x - x.to.x, y.from.y - x.to.y); }, 0);
   return { stops, length };
 }
-/** percorso della cinghia, o il motivo per cui non può passare. L'ordine dei centri si ricava: prima quelli dentro, poi ognuno di quelli fuori dove allunga meno */
+/** percorso della cinghia, o il motivo per cui non può passare. L'ordine dei centri si ricava: prima quelli dentro, poi ognuno di quelli fuori dove allunga meno. Gli ingranaggi non hanno percorso, ma possono avere un motivo */
 export function beltRun(d: MechDoc, b: MBelt): BeltRun | string {
+  if (b.module) return gearFault(d, b) ?? { stops: [], length: 0 };
   const all: Disc[] = b.wheels.map((w) => { const p = pointOf(d, w.point)!; return { point: w.point, c: { x: p.x, y: p.y }, r: w.d / 2, side: w.out ? -1 : 1 }; }), name = (id: string) => pointOf(d, id)!.name;
   for (const [i, x] of all.entries()) for (const y of all.slice(i + 1)) if (Math.hypot(x.c.x - y.c.x, x.c.y - y.c.y) <= x.r + y.r + 1e-9) return `le pulegge in ${name(x.point)} e ${name(y.point)} si toccano. Allontana i centri o riduci i diametri`;
   if (all.length === 2) return around(all) ?? "la cinghia non può passare tra le due pulegge";

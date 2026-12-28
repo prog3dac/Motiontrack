@@ -3,6 +3,17 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.26.0 · 2026-12-28
+
+- **Ingranaggi** (I) tra due o più alberi, con **modulo** e **numero di denti**. Due ruote esterne girano al contrario; un rinvio in mezzo rimette lo stesso verso.
+- L'**interasse** lo fissano i denti. Se li cambi le ruote si spostano da sole con quello che c'è montato, e il pannello dice prima quali. Il vincolo **Fisso** tiene fermo un centro.
+- **Corona interna**: la ruota vicina ci gira dentro, nello stesso verso. Scegliendola i denti si adattano e i centri restano dove sono.
+- Trascinata sul foglio, una ruota gira attorno a quella vicina restando a contatto.
+- Più stadi in cascata, anche insieme a una cinghia: cambiando il primo gli altri seguono.
+- **Editor** degli ingranaggi: aggiungi ruote, cambia modulo e denti, quota la direzione tra i centri.
+- Si disegnano circonferenze di testa e primitive, non i denti. Gioco, rendimento e spinta sui perni non sono calcolati.
+- Nuovo meccanismo pronto: riduttore a due stadi.
+
 ## 0.25.0 · 2026-12-28
 
 - **Trasmissione flessibile** (B), cinghia o catena, tra due o più alberi: un motore solo muove più camme e cinematismi, ognuno alla sua velocità. Un clic sul centro che muove, uno su quello mosso.

@@ -87,7 +87,7 @@ export function analyse(doc: MechDoc): Analysis {
   }
   if (doc.belts.length) {
     const t = beltTurns(doc), ids = doc.belts.map((b) => b.id);
-    if (!t) warn("Con questi rapporti gli alberi non tornano insieme alla partenza in un numero ragionevole di giri: la simulazione ne mostra una parte, e alla ripetizione c'è un salto. Prova diametri con un rapporto più semplice.", ids);
+    if (!t) warn("Con questi rapporti gli alberi non tornano insieme alla partenza in un numero ragionevole di giri: la simulazione ne mostra una parte, e alla ripetizione c'è un salto. Prova diametri, o denti, con un rapporto più semplice.", ids);
     else if (t.turns > 16) warn(`Con questi rapporti il ciclo completo dura ${t.turns} ${t.law ? "ripetizioni del moto" : "giri"} del motore: il calcolo è meno fitto. Un rapporto più semplice lo accorcia.`, ids);
   }
   for (const c of doc.cylinders) {

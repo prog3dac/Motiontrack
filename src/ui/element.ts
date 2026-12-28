@@ -1,10 +1,11 @@
 /** Editor: quote e vincoli di un solo elemento, oppure lo scheletro di riferimento del foglio. */
 import { type ConstraintType, emptyDoc, letter, type MBelt, type MConstraint, type MechDoc } from "../model/doc";
 import { beltRun } from "../model/belts";
+import { MAX_TEETH, meshSpan, MIN_TEETH, teethAt } from "../model/gears";
 import { curves, nearestOnArc, onArc, type SkelArc } from "../model/skeleton";
 import { nearestInSlot, slotPath } from "../model/slots";
 import { type Anchor, arc as arcFigure, circle, circumcenter, freeId as free, line, type Made, mark, polygon, rectangle } from "../sim/figures";
-import { addConstraint, beltShape, dimAnchor, entity, freedom, isDim, newDimension, removeFromShape, setValue, type Shape, missing, shapeOf, skeletonShape, solveShape, type XY } from "../sim/sketch";
+import { addConstraint, beltShape, dimAnchor, entity, freedom, isDim, newDimension, removeFromShape, setValue, type Shape, meshShape, missing, shapeOf, skeletonShape, solveShape, type XY } from "../sim/sketch";
 import { ICON } from "./commands";
 import { closeMenu, isRight, listing, type MenuItem, openMenu } from "./menu";
 import { bounds, drawMechanism, fmt } from "./render";
@@ -55,9 +56,10 @@ export const openSkeleton = (doc: MechDoc, backdrop: (k: number) => string, done
 export const openBelt = (doc: MechDoc, belt: MBelt, backdrop: (k: number) => string, done: (s: Shape) => string | null) => openEditor(doc, null, done, backdrop, belt);
 
 const CENTER = { name: "Centro", hint: "Centro: fai clic dove serve un'altra puleggia. Su una cerniera a telaio del meccanismo ne prende l'albero." };
+const WHEEL = { name: "Ruota", hint: "Ruota: fai clic dove serve un altro centro, e ingrana con l'ultima. Su una cerniera a telaio del meccanismo ne prende l'albero." };
 
 function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => string | null, backdrop?: (k: number) => string, belt?: MBelt): void {
-  const world = link === null && !belt, here = world ? "skeleton" : "element", tools0 = TOOLS.filter((t) => (!t.only || t.only === here) && !(belt && t.id === "slot")).map((t) => (belt && t.id === "hole" ? { ...t, ...CENTER } : t)), rules0 = RULES.filter((r) => !r.only || r.only === here);
+  const world = link === null && !belt, here = world ? "skeleton" : "element", tools0 = TOOLS.filter((t) => (!t.only || t.only === here) && !(belt && t.id === "slot")).map((t) => (belt && t.id === "hole" ? { ...t, ...(belt.module ? WHEEL : CENTER) } : t)), rules0 = RULES.filter((r) => !r.only || r.only === here);
   let S = belt ? beltShape(doc, belt) : world ? skeletonShape(doc) : shapeOf(doc, link!), second0: Anchor | null = null, sides = 6, tool: Tool = "select", sel = new Set<string>(), picks: string[] = [], first: Anchor | null = null, cursor: Anchor | null = null;
   let hover: string | null = null, undo: string[] = [], redo: string[] = [], editing: string | null = null;
   const view = { x: 0, y: 0, k: 2 };
@@ -76,10 +78,10 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
   const svg = q<SVGSVGElement>(".el-canvas"), layer = q<SVGGElement>(".el-canvas g"), side = q(".el-side"), tools = q(".el-tools"), hint = q(".hint"), box = q<HTMLFormElement>(".el-input");
   root.hidden = false; open = true;
   /** la trasmissione come foglio a parte, con le coordinate di qui */
-  const beltDoc = (s: Shape): MechDoc => ({ ...emptyDoc(), points: s.points.map((p) => ({ id: p.id, name: p.name, x: p.x, y: p.y, kind: "ground", trace: false })), belts: [{ id: belt!.id, name: belt!.name, wheels: s.points.map((p) => ({ point: p.id, d: p.d!, ...(p.out ? { out: true } : {}) })) }] });
+  const beltDoc = (s: Shape): MechDoc => ({ ...emptyDoc(), points: s.points.map((p) => ({ id: p.id, name: p.name, x: p.x, y: p.y, kind: "ground", trace: false })), belts: [{ id: belt!.id, name: belt!.name, ...(s.module ? { module: s.module } : {}), wheels: s.points.map((p) => ({ point: p.id, d: p.d!, ...(p.out ? { out: true } : {}), ...(p.z ? { z: p.z } : {}), ...(p.ring ? { ring: true } : {}) })) }] });
   const runOf = (s: Shape) => { const d = beltDoc(s); return beltRun(d, d.belts[0]!); };
-  const whole = belt ? "della trasmissione" : "dell'elemento";
-  const title = () => belt ? `Editor · Trasmissione ${belt.name}` : world ? "Scheletro di riferimento" : `Editor · ${core().length > 2 ? "Corpo" : "Asta"} ${core().map((p) => p.name).join("–")}`;
+  const whole = belt?.module ? "del treno" : belt ? "della trasmissione" : "dell'elemento";
+  const title = () => belt ? `Editor · ${belt.module ? "Ingranaggi" : "Trasmissione"} ${belt.name}` : world ? "Scheletro di riferimento" : `Editor · ${core().length > 2 ? "Corpo" : "Asta"} ${core().map((p) => p.name).join("–")}`;
   const ends = () => new Set(S.slots.flatMap((k) => [k.a, k.b]));
   const core = () => { const e = ends(); return S.points.filter((p) => !e.has(p.id)); };
 
@@ -108,6 +110,9 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     for (const b of a.ref ? [a.ref] : a.on) { const r = addConstraint(n, { type: "coincident", a: id, b }); if (r.ok) n = r.shape; }
     return { s: n, id };
   }
+  const NO_MESH = "Con questi valori le ruote non possono restare a contatto: controlla quote e vincoli";
+  /** cambia modulo o denti: le ruote si spostano per restare a contatto */
+  const regear = (fn: (s: Shape) => void) => { const n = structuredClone(S); fn(n); return commit(meshShape(n), NO_MESH); };
   /** nuovo centro: su una cerniera a telaio che c'è già ne prende il posto. Diametro e lato sono i primi con cui la cinghia passa */
   function addCenter(a: Anchor) {
     const o = doc.points.find((p) => p.id === S.points[0]!.id)!, there = doc.points.find((p) => p.kind === "ground" && !S.points.some((x) => x.id === p.id) && dist({ x: p.x - o.x, y: p.y - o.y }, a.p) < 1e-9);
@@ -116,6 +121,12 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     if (there) r.s = JSON.parse(JSON.stringify(r.s).replaceAll(`"${r.id}"`, `"${id}"`)) as Shape;
     const wheel = r.s.points[r.s.points.length - 1]!;
     wheel.d = last;
+    if (S.module) {
+      const mate = S.points[S.points.length - 1] as { d: number; z?: number };
+      wheel.z = Math.min(MAX_TEETH, teethAt(S.module, mate, dist(S.points[S.points.length - 1]!, a.p)));
+      if (commit(meshShape(r.s), NO_MESH)) { sel = new Set([id]); refresh(); }
+      return;
+    }
     for (const k of [1, 0.7, 0.5, 0.35]) for (const out of [false, true]) {
       const x = { ...wheel, d: Math.max(0.1, Math.round(last * k * 10) / 10), ...(out ? { out } : {}) };
       if (!wheel.out && typeof runOf({ ...r.s, points: [...r.s.points.slice(0, -1), wheel] }) === "string" && typeof runOf({ ...r.s, points: [...r.s.points.slice(0, -1), x] }) !== "string") Object.assign(wheel, x);
@@ -397,10 +408,13 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
   /** i primi due punti danno il riferimento dell'elemento: qui non si eliminano e non si spostano con altri */
   const frameIn = (ids: Iterable<string>) => { const l = new Set(ids); return S.points.slice(0, 2).filter((p) => l.has(p.id)); };
   const removable = () => { const f = frameIn(sel); return new Set([...sel].filter((id) => !f.some((p) => p.id === id))); };
+  /** delle ruote dentate si tolgono solo le ultime: in mezzo il treno si interromperebbe */
+  const trainEnd = (ids: ReadonlySet<string>) => { const cut = S.points.findIndex((p) => ids.has(p.id)); return !S.module || cut < 0 || S.points.slice(cut).every((p) => ids.has(p.id)); };
   function remove() {
     if (!sel.size) return;
     const ids = removable(), kept = frameIn(sel), [p, r] = S.points;
     if (!ids.size) { toast(`${p!.name} e ${r!.name} danno il riferimento ${whole}: si eliminano dal foglio`); return; }
+    if (!trainEnd(ids)) { toast("Un treno di ingranaggi si accorcia dal fondo: togli prima l'ultima ruota"); return; }
     if (!commit(removeFromShape(S, ids))) return;
     clean(); refresh();
     if (kept.length) toast(`${kept.map((x) => x.name).join(" e ")} ${kept.length > 1 ? "restano" : "resta"}: il riferimento ${whole} si elimina dal foglio`);
@@ -432,8 +446,22 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     c.onchange = () => setAux(c.checked);
     return [el("label", { className: "check" }, c, "Asse o costruzione (tratto e punto)")];
   }
+  const whole1 = (t: string) => { const n = parseNum(t), ok = Number.isInteger(n) && n >= MIN_TEETH && n <= MAX_TEETH; if (!ok) toast("Valore non valido"); return ok ? n : null; };
+  /** denti e dentatura di una ruota */
+  function gearFields(p: Shape["points"][number]): Node[] {
+    const i = S.points.indexOf(p), near = [S.points[i - 1], S.points[i + 1]].filter((x) => x !== undefined), s = el("select", {}, el("option", { value: "", textContent: "Esterna" }), el("option", { value: "1", textContent: "Interna (corona)" }));
+    s.value = p.ring ? "1" : ""; s.setAttribute("aria-label", "Dentatura");
+    s.onchange = () => {
+      if (s.value && near.some((x) => x.ring)) { toast("Due corone interne non possono ingranare tra loro"); refresh(); return; }
+      const mate = near[0]!;
+      regear((n) => { const x = n.points[i]!; if (s.value) x.ring = true; else delete x.ring; x.z = teethAt(n.module!, mate as { d: number }, dist(mate, p), !!s.value); });
+    };
+    return [field("Denti", String(p.z), "", (t) => { const z = whole1(t); return z === null ? false : regear((n) => { n.points[i]!.z = z; }); }),
+      el("label", { className: "field" }, el("span", { textContent: "Dentatura" }), s), note(`Diametro primitivo ${show(p.d!)} mm. Interasse ${near.map((x) => `con ${x.name} ${show(meshSpan(p as { d: number }, x as { d: number }))} mm`).join(", ")}.`)];
+  }
   /** diametro e lato della puleggia di un centro */
   function wheelFields(p: Shape["points"][number]): Node[] {
+    if (S.module) return gearFields(p);
     const set = (fn: (x: Shape["points"][number]) => Shape["points"][number]) => commit({ ...S, points: S.points.map((x) => (x.id === p.id ? fn(x) : x)) });
     const s = el("select", {}, el("option", { value: "", textContent: "Dentro" }), el("option", { value: "1", textContent: "Fuori, al contrario" })), run = runOf(S), at = typeof run === "string" ? null : run.stops.find((x) => x.point === p.id)!;
     s.value = p.out ? "1" : ""; s.setAttribute("aria-label", "Cinghia");
@@ -518,7 +546,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     count.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") count.blur(); };
     tools.replaceChildren(el("div", { className: "palette-title", textContent: "Strumenti" }), g, ...(tool === "polygon" ? [el("label", { className: "field" }, el("span", { textContent: "Lati" }), count)] : []), el("div", { className: "palette-title", textContent: "Vincoli" }), r, el("p", { className: "palette-note", textContent: "Per i vincoli scegli prima gli elementi. Maiusc + clic ne sceglie più di uno, trascinando dal vuoto si scelgono con un riquadro. Per la simmetria: due punti e un asse." }));
     const dims = S.sketch.cons.filter(isDim), rules = S.sketch.cons.filter((c) => !isDim(c)), top = side.scrollTop;
-    side.replaceChildren(...(way ? [note(typeof way === "string" ? `Così ${way}.` : `Lunghezza della cinghia ${fmt(way.length, 1)} mm.`)] : []), ...picked(), h3("Quote"), dims.length ? el("ul", { className: "el-list" }, ...dims.map((c) => row(c, true))) : note("Nessuna quota. Premi Quota e scegli due elementi."),
+    side.replaceChildren(...(S.module ? [...(typeof way === "string" ? [note(`Così ${way}.`)] : []), field("Modulo", show(S.module), "mm", (t) => { const m = parseNum(t); if (!(m > 0 && m <= 1000)) { toast("Valore non valido"); return false; } return regear((n) => { n.module = m; }); })] : way ? [note(typeof way === "string" ? `Così ${way}.` : `Lunghezza della cinghia ${fmt(way.length, 1)} mm.`)] : []), ...picked(), h3("Quote"), dims.length ? el("ul", { className: "el-list" }, ...dims.map((c) => row(c, true))) : note("Nessuna quota. Premi Quota e scegli due elementi."),
       ...(rules.length ? [h3("Vincoli"), el("ul", { className: "el-list" }, ...rules.map((c) => row(c, false)))] : []),
       ...(blank ? [] : [note(state.dof ? "Quello che è in blu si può ancora muovere: trascinalo o quotalo." : "Ogni misura è determinata.")]),
       note(world ? "Quote e vincoli possono partire anche dagli assi X e Y del foglio. Fisso blocca un punto dov'è. Il meccanismo in trasparenza qui non si modifica."

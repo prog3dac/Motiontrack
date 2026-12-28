@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.25.0**.
+Aggiornato alla versione **0.26.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -35,6 +35,7 @@ La sezione **Disegna** contiene gli elementi:
 | Corsoio su guida | G | Il punto scorre nell'asola o lungo l'asta che ha sotto, altrimenti su una guida fissa |
 | Motore | M | Fa girare un'asta attorno a una cerniera a telaio |
 | Trasmissione flessibile | B | Cinghia o catena tra due o più alberi: un clic sul centro che muove, uno su quello mosso. Vedi [Trasmissione flessibile](#trasmissione-flessibile) |
+| Ingranaggi | I | Ruote dentate tra due o più alberi: un clic sul centro che muove, uno su quello mosso. Vedi [Ingranaggi](#ingranaggi) |
 | Punto e traiettoria | P | Aggiunge un punto a un'asta e ne mostra la traiettoria |
 
 - Un **corpo** con più di due punti si ottiene selezionando aste e punti e premendo Unisci (U). Se l'asta è semplice, basta aggiungerle un punto e poi spostarlo.
@@ -63,7 +64,7 @@ Il clic destro sceglie l'elemento sotto il puntatore e apre i suoi comandi. Se f
 | Punto | Asta o cilindro da lì; Mobile, Cerniera a telaio o Corsoio; motore (uno per albero), attuatore lineare, Fisso, traiettoria; separa gli elementi uniti; elimina |
 | Asta | Editor, asta o cilindro da lì, aggiungi un punto lì, motore, caletta o rendi folle, duplica, elimina |
 | Cilindro, asola, camma | Inverti attacchi per il cilindro, Editor per l'asola, motore e albero per la camma; elimina |
-| Trasmissione | Editor, aggiungi un centro, elimina |
+| Trasmissione, ingranaggi | Editor, aggiungi un centro o una ruota, elimina |
 | Più elementi | Unisci, duplica, ruota, specchia, sposta in un livello nuovo, elimina |
 | Foglio vuoto | Asta, cilindro o cerniera a telaio in quel punto; Annulla, Ripeti, seleziona tutto, adatta la vista, Simula |
 | Simula | Avvia o pausa, riparti dall'inizio, adatta la vista, torna a Disegna |
@@ -298,7 +299,7 @@ Il nome compare sul foglio solo dove ci sono elementi calettati.
 | Per dire che | Si usa |
 |---|---|
 | più elementi girano insieme sullo stesso centro | lo stesso **albero** |
-| alberi diversi sono collegati, ognuno con la sua velocità | una [**trasmissione flessibile**](#trasmissione-flessibile) |
+| alberi diversi sono collegati, ognuno con la sua velocità | una [**trasmissione flessibile**](#trasmissione-flessibile) o degli [**ingranaggi**](#ingranaggi) |
 | alberi diversi hanno lo stesso comando, senza un collegamento meccanico | lo stesso [**motore**](#motore-in-comune) |
 
 - **Calettato su**, nel pannello di un'asta o di una camma, elenca gli alberi con lo stesso centro. **Niente: rendi folle** stacca l'elemento e gli dà un albero suo, senza motore.
@@ -322,7 +323,7 @@ moto, velocità, verso e tabella delle posizioni si cambiano da uno qualsiasi e 
 - **Un solo motore**: compare se non c'è niente di selezionato e se selezioni elementi con motori diversi. L'elenco riporta il comando di ogni motore: quello che scegli resta, gli altri lo prendono.
 - **Motore**, nel pannello di una camma o di un'asta, sposta solo quell'elemento su un altro motore. **Un motore suo, separato** lo stacca e gli lascia il comando che aveva.
 - **Nome del motore** cambia il nome per tutti gli alberi. Se scrivi il nome di un motore che c'è già, i due diventano uno e vale il comando di quello che c'era.
-- **Gira al contrario del motore** inverte solo quell'albero, a parità di giri: nella realtà servono due ruote dentate uguali. Per una velocità diversa serve una [trasmissione](#trasmissione-flessibile).
+- **Gira al contrario del motore** inverte solo quell'albero, a parità di giri: nella realtà servono due ruote dentate uguali. Per una velocità diversa serve una [trasmissione](#trasmissione-flessibile) o servono [ingranaggi](#ingranaggi).
 
 Collegando un motore, posizione disegnata, fase e legge di ogni camma restano uguali. Se una camma cambia verso il suo profilo si specchia, come quando inverti il motore, e un messaggio lo dice.
 Gli alberi collegati contano come un solo grado di libertà e un solo azionamento. Se uno dei meccanismi si blocca si fermano tutti.
@@ -361,6 +362,27 @@ con 17 e 43 mm servono 43 giri del motore perché tutto torni alla partenza, e i
 - Il moto parte sempre da un motore: da un bilanciere senza motore non si può prendere. Un motore ricavato da un movimento voluto non può trascinare altri alberi.
 - Non sono calcolati lo slittamento, il tiro della cinghia sui perni, la sua inerzia e quella delle pulegge, né la resistenza.
 - **Duplica** copia la trasmissione se copi tutti i suoi centri. Altrimenti gli alberi copiati tengono un motore con la velocità che avevano.
+
+### Ingranaggi
+
+Collegano due o più alberi con ruote dentate. Motrice, rinvii, stadi in cascata e moto a posizioni funzionano come nella [trasmissione flessibile](#trasmissione-flessibile), e le due si possono combinare. Cambia l'**interasse**: lo fissano modulo e denti.
+
+1. Con lo strumento **Ingranaggi** (I) fai clic sul centro della ruota che muove, poi su quello della ruota mossa. Nascono due ruote uguali con il **modulo unificato** che cambia meno l'interasse: se il secondo centro si sposta un po', un messaggio dice di quanto. Se non si può spostare si adatta il modulo, che allora può essere fuori serie.
+2. Scrivi i **denti** nel pannello: con 20 e 40 il secondo albero gira a metà velocità.
+3. **Aggiungi una ruota** ne mette un'altra in fondo al treno: ogni ruota ingrana con la successiva. Per muovere due alberi dalla stessa ruota crea altri ingranaggi che partono dal suo centro.
+
+**Chi si sposta.** Cambiando modulo o denti le ruote si allontanano o si avvicinano, e il pannello dice prima quali. Resta ferma la motrice; un rinvio si sposta per primo, così gli alberi restano al loro posto se è possibile.
+Le altre ruote si muovono nella direzione che avevano, con quello che c'è montato e con gli stadi successivi, senza cambiare misure. Un centro con il vincolo **Fisso** non si muove mai: se sono ferme tutte e due le ruote, un messaggio dice quanti denti servono in tutto.
+Se il meccanismo non si chiude, o una quota non lo permette, non cambia niente.
+
+- **Verso**: due ruote esterne girano al contrario. Una ruota di rinvio in mezzo rimette lo stesso verso e non cambia il rapporto.
+- **Dentatura interna (corona)**: la ruota vicina ci gira dentro, nello stesso verso. Scegliendola i denti si adattano perché i centri restino dove sono. La corona deve avere più denti dell'altra, e due corone non ingranano tra loro.
+- **Sul foglio** una ruota trascinata gira attorno a quella vicina, restando a contatto. Se ne ha due vicine sta ferma: trascina una di quelle in fondo, o tutte insieme.
+- **Editor**: come per la cinghia. Lo strumento **Ruota** (F) aggiunge una ruota in fondo; dell'interasse resta da quotare solo la direzione. Si tolgono solo le ruote in fondo.
+- Se elimini il centro di una ruota in mezzo il treno si interrompe: resta il tratto più lungo, se ha almeno due ruote.
+- La circonferenza piena è quella di testa, quella a tratto e punto è la primitiva. I denti non si disegnano.
+- Un errore segnala due ruote dello stesso treno che si toccano senza ingranare. Tra ingranaggi diversi non si controlla, perché possono stare su piani diversi.
+- Non sono calcolati gioco, rendimento, inerzia delle ruote, spinta dei denti sui perni e resistenza, né le interferenze tra i denti. Sotto 17 denti il pannello ricorda il sottotaglio. Epicicloidali e ruote su bracci mobili non si possono fare.
 
 ### Attuatore lineare
 

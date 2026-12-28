@@ -281,6 +281,19 @@ function beltDrive(): MechDoc {
   return m.doc;
 }
 
+/** riduttore a due stadi 1:4 che muove una pressa: il pignone è sul motore, la manovella sull'albero lento */
+function gearDrive(): MechDoc {
+  const m = new Mech("Riduttore a ingranaggi");
+  const a = m.ground([-126, 0]), i = m.point([-126, 14]), o = m.ground([-60, 0]), j = m.point([-60, 16]), c = m.ground([0, 0]), b = m.point(polar([0, 0], 30, 60)), s = m.point([b.x + Math.sqrt(110 ** 2 - b.y ** 2), 0], true);
+  const fast = m.link(a, i), mid = m.link(o, j), slow = m.link(c, b);
+  m.link(b, s); m.slide(s);
+  m.motor(a, fast, 120);
+  addBelt(m.doc, [{ point: a.id, link: fast.id, d: 0, z: 22 }, { point: o.id, link: mid.id, d: 0, z: 44 }], 2);
+  addBelt(m.doc, [{ point: o.id, link: mid.id, d: 0, z: 20 }, { point: c.id, link: slow.id, d: 0, z: 40 }], 2);
+  setLoad(m.doc, s.id, { resist: 200 });
+  return m.doc;
+}
+
 export interface Example { id: string; name: string; note: string; build: () => MechDoc }
 export const EXAMPLES: Example[] = [
   { id: "biella", name: "Biella-manovella", note: "Rotazione in moto alternativo", build: () => sliderCrank() },
@@ -302,6 +315,7 @@ export const EXAMPLES: Example[] = [
   { id: "camma-lineare-cava", name: "Camma lineare con cava", note: "Il rullino corre in una cava della piastra", build: () => camPlate("Camma lineare con cava", { type: "groove" }, 40) },
   { id: "camma-lineare-doppia", name: "Camma lineare a doppio rullino", note: "Due rullini stringono una nervatura", build: () => camPlate("Camma lineare a doppio rullino", { type: "rib", rib: 8 }, 40) },
   { id: "trasmissione", name: "Trasmissione flessibile", note: "Un motore solo per biella e camma, 2 giri a 1, con tenditore", build: beltDrive },
+  { id: "ingranaggi", name: "Riduttore a ingranaggi", note: "Due stadi 1:2 con modulo 2: la manovella fa un giro ogni 4 del motore", build: gearDrive },
   { id: "sollevatore", name: "Sollevatore", note: "Leva mossa da un cilindro, con carico", build: lift },
   { id: "ginocchiera", name: "Pressa a ginocchiera", note: "La spinta cresce a fine corsa", build: togglePress },
   { id: "sequenza", name: "Cilindri in sequenza", note: "Ciclo A+ B+ B− A−", build: sequence },

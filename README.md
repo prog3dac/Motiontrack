@@ -15,7 +15,8 @@ Online: <https://prog3dac.github.io/Motiontrack/> (la versione su `main`, aggior
 - Scheletro di riferimento quotato, a cui si agganciano gli elementi.
 - Asole nelle leve; Editor con quote, vincoli e geometrie di costruzione per ogni elemento.
 - Trasmissioni flessibili tra due o più alberi, con rapporti, percorso e lunghezza della cinghia.
-- Ventotto meccanismi pronti, quote modificabili, immagine di sfondo, esportazione SVG, DXF e CSV.
+- Ingranaggi con modulo e denti, anche a più stadi e con corona interna: gli interassi si adattano da soli.
+- Ventinove meccanismi pronti, quote modificabili, immagine di sfondo, esportazione SVG, DXF e CSV.
 - App installabile, anche senza rete.
 
 Manuale: [uso](docs/manuale/README.md) e [calcoli](docs/manuale/calcoli.md).
