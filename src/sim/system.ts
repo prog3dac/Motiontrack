@@ -6,7 +6,8 @@
  * Le stesse formule sono spiegate in docs/manuale/calcoli.md.
  */
 import { corePoints, guideOf, type MechDoc, linkOf, type MMotion, motionDrivers, motionOf, slotOf, usedPoints } from "../model/doc";
-import { shaftGroups } from "../model/shafts";
+import { beltRatio, wheelShaft } from "../model/belts";
+import { linksOn, shaftGroups } from "../model/shafts";
 import { slotPath } from "../model/slots";
 import { type CamContact, camMotion } from "./cam";
 import { looseMotions } from "./camlaw";
@@ -18,6 +19,8 @@ type Vec = Float64Array;
 export interface Row {
   /** corpo o cilindro che esercita la forza del vincolo; null per le guide a telaio */
   owner: string | null;
+  /** equazione di un albero in una trasmissione: agisce sul suo angolo, e non è una guida */
+  shaft?: true;
   /** riga del contatto di una camma */
   cam?: string;
   /** contatto opposto, per le camme che ne hanno due: prende il posto di `jac` quando la spinta cambia lato */
@@ -38,7 +41,7 @@ export interface Row {
 export type DriverType = "motor" | "cylinder" | "slide";
 
 export interface System {
-  /** coordinate di tutti i punti nella posizione disegnata: x0, y0, x1, y1… */
+  /** coordinate di tutti i punti nella posizione disegnata: x0, y0, x1, y1… Dopo i punti, la rotazione degli alberi con una trasmissione (`turns`) */
   q0: Vec;
   /** per ogni coordinata, la sua colonna tra le incognite; −1 se il punto è fermo */
   col: Int32Array;
@@ -53,6 +56,7 @@ export interface System {
   /** dimensione caratteristica in mm, per le tolleranze */
   size: number;
   index: Map<string, number>;
+  turns: Turns;
   /** elemento di ogni riga di azionamento e braccio che trasforma la forza del vincolo in coppia (mm) o in spinta (1) */
   drivers: { id: string; type: DriverType; arm(q: Vec): number;
     /** derivate della sua equazione, anche se il moto lo dà un movimento voluto: servono per le forze */
@@ -63,6 +67,20 @@ export interface System {
   stops: { point: string; slot: string; margin(q: Vec): number }[];
   /** una camma ha tratti a velocità costante: agli estremi la velocità del cedente cambia di colpo */
   kinks: boolean;
+}
+
+/** per ogni albero con una trasmissione, la sua coordinata: rotazione in radianti dalla posizione disegnata per `r`, così è in mm come le altre e conta anche i giri */
+export type Turns = Map<string, { i: number; r: number }>;
+
+/** gruppi di alberi collegati da trasmissioni che muovono almeno un elemento. Un albero da solo gira libero, e non serve al calcolo */
+function shaftNets(doc: MechDoc): string[][] {
+  const nets: string[][] = [];
+  for (const b of doc.belts) {
+    const on = b.wheels.flatMap((w) => wheelShaft(doc, w) ?? []), near = nets.filter((n) => n.some((s) => on.includes(s)));
+    for (const n of near) nets.splice(nets.indexOf(n), 1);
+    nets.push([...new Set([...near.flat(), ...on])]);
+  }
+  return nets.filter((n) => n.length > 1 && n.some((s) => linksOn(doc, s).length));
 }
 
 /** base del riferimento di un corpo: i suoi primi due punti, oppure i due più lontani se i primi sono troppo vicini */
@@ -94,17 +112,19 @@ export interface Override { link: string; length?: number; local?: { point: stri
 export function buildSystem(doc: MechDoc, change?: Override): System {
   const N = doc.points.length;
   const index = new Map(doc.points.map((p, i) => [p.id, i]));
-  const q0 = new Float64Array(2 * N);
+  const netted = shaftNets(doc).flat(), M = 2 * N + netted.length, q0 = new Float64Array(M);
   doc.points.forEach((p, i) => { q0[2 * i] = p.x; q0[2 * i + 1] = p.y; });
 
   // un punto mobile senza aste né guide resta dov'è: non è un grado di libertà del meccanismo
   const used = usedPoints(doc);
-  const col = new Int32Array(2 * N).fill(-1);
+  const col = new Int32Array(M).fill(-1);
   let n = 0;
   doc.points.forEach((p, i) => {
     if (p.kind === "ground" || !used.has(p.id)) return;
     col[2 * i] = n++; col[2 * i + 1] = n++;
   });
+
+  for (let i = 2 * N; i < M; i++) col[i] = n++;
 
   const rows: Row[] = [];
   const at = (id: string) => index.get(id)! * 2;
@@ -158,6 +178,42 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
     const first: Row["jac"] = (q, _t, add) => { const X = (q[d]! - q[c]!) / S, Y = (q[d + 1]! - q[c + 1]!) / S, gx = Y * cs - X * sn, gy = -X * cs - Y * sn; add(b, gx); add(b + 1, gy); add(a, -gx); add(a + 1, -gy); };
     const second: Row["jac"] = (q, _t, add) => { const x = (q[b]! - q[a]!) / S, y = (q[b + 1]! - q[a + 1]!) / S, hx = -y * cs - x * sn, hy = x * cs - y * sn; add(d, hx); add(d + 1, hy); add(c, -hx); add(c + 1, -hy); };
     rows.push({ owner: l.id, phi: (q) => f(q, q), jac: (q, t, add) => { first(q, t, add); second(q, t, add); }, gamma: (_q, v) => -2 * f(v, v), parts: [{ owner: g[0]!.id, jac: first }, { owner: l.id, jac: second }] });
+  }
+
+  // --- trasmissioni: ogni albero ha il suo angolo, e tra due alberi gli angoli stanno in un rapporto costante ---
+  const R = size, turns: Turns = new Map(netted.map((s, i) => [s, { i: 2 * N + i, r: R }]));
+  for (const [id, { i }] of turns) {
+    const l = linksOn(doc, id)[0], p = l && at(doc.shafts.find((s) => s.id === id)!.at), k = l && farthest(l.id, p!);
+    if (l && k !== null) rows.push(turned(l.id, p!, k!, i));
+  }
+  for (const b of doc.belts) {
+    const [a, ...rest] = b.wheels.flatMap((w) => { const t = turns.get(wheelShaft(doc, w) ?? ""); return t ? [{ w, i: t.i }] : []; });
+    for (const o of rest) {
+      const k = beltRatio(a!.w, o.w), c = 1 / Math.max(1, Math.abs(k));
+      rows.push({ owner: null, shaft: true, phi: (q) => c * (q[o.i]! - k * q[a!.i]!), jac: (_q, _t, add) => { add(o.i, c); add(a!.i, -c * k); } });
+    }
+  }
+  /** punto del corpo più lontano dal centro `p`, che ne segue la rotazione */
+  function farthest(link: string, p: number): number | null {
+    let far: number | null = null, d = 0;
+    for (const id of corePoints(doc, linkOf(doc, link)!)) {
+      const e = Math.hypot(q0[at(id)]! - q0[p]!, q0[at(id) + 1]! - q0[p + 1]!);
+      if (e > d) { d = e; far = at(id); }
+    }
+    return far;
+  }
+  /** la direzione da `p` a `k` ha girato quanto dice la coordinata `i` del suo albero */
+  function turned(link: string, p: number, k: number, i: number): Row {
+    const th0 = Math.atan2(q0[k + 1]! - q0[p + 1]!, q0[k]! - q0[p]!), cs = (q: Vec) => { const th = th0 + q[i]! / R; return [Math.cos(th), Math.sin(th)] as const; };
+    return {
+      owner: link, shaft: true,
+      phi: (q) => { const [c, s] = cs(q); return c * (q[k + 1]! - q[p + 1]!) - s * (q[k]! - q[p]!); },
+      jac: (q, _t, add) => { const [c, s] = cs(q); add(k + 1, c); add(p + 1, -c); add(k, -s); add(p, s); add(i, -(s * (q[k + 1]! - q[p + 1]!) + c * (q[k]! - q[p]!)) / R); },
+      gamma: (q, v) => {
+        const [c, s] = cs(q), w = v[i]! / R;
+        return w * w * (c * (q[k + 1]! - q[p + 1]!) - s * (q[k]! - q[p]!)) + 2 * w * (s * (v[k + 1]! - v[p + 1]!) + c * (v[k]! - v[p]!));
+      },
+    };
   }
 
   const stops: System["stops"] = [];
@@ -276,14 +332,9 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
   };
   /** rotazione di un corpo attorno alla sua cerniera a telaio */
   const turning = (link: string, pivot: string, law: (t: number) => Motion): { row: Row; far: number; p: number } | null => {
-    const p = at(pivot);
     // il punto del corpo più lontano dalla cerniera segue la direzione u(t)
-    let far = -1, d = 0;
-    for (const id of corePoints(doc, linkOf(doc, link)!)) {
-      const e = Math.hypot(q0[at(id)]! - q0[p]!, q0[at(id) + 1]! - q0[p + 1]!);
-      if (e > d) { d = e; far = at(id); }
-    }
-    if (far < 0) return null;
+    const p = at(pivot), far = farthest(link, p);
+    if (far === null) return null;
     const k = far, th0 = Math.atan2(q0[k + 1]! - q0[p + 1]!, q0[k]! - q0[p]!);
     const cs = (t: number): [number, number] => { const th = th0 + law(t).s; return [Math.cos(th), Math.sin(th)]; };
     return { far, p, row: {
@@ -307,8 +358,16 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
     return turning(w.on.link, w.on.pivot, (t) => { const m = law(t); return { s: m.s * RAD, v: m.v * RAD, a: m.a * RAD }; })?.row ?? null;
   }
   for (const m of doc.motors) {
+    // un albero trascinato lo muove il vincolo della trasmissione
+    if (m.belt) continue;
+    const net = m.shaft && turns.get(m.shaft), run = motorDrive(m);
+    if (net) {
+      const { i } = net, jac: Row["jac"] = (_q, _t, add) => add(i, 1);
+      drive(m.id, "motor", () => R, { owner: null, shaft: true, phi: (q, t) => q[i]! - R * run(t).s, jac, nu: (_q, t) => R * run(t).v, gamma: (_q, _v, t) => R * run(t).a });
+      continue;
+    }
     if (!linkOf(doc, m.link)) continue;
-    const r = turning(m.link, m.pivot, motorDrive(m));
+    const r = turning(m.link, m.pivot, run);
     if (!r) continue;
     const { far: k, p } = r, arm = (q: Vec) => Math.hypot(q[k]! - q[p]!, q[k + 1]! - q[p + 1]!);
     // se il moto viene da valle la direzione si legge dalla posizione, non dalla legge del motore
@@ -340,7 +399,7 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
     const row = motionRow(w, part);
     if (row) { drivers.push({ id: motionDrivers(w)[part]!, type: w.on.type === "turn" ? "motor" : "slide", arm: () => 1, jac: row.jac, motion: w.id }); rows.push(row); }
   }
-  return { q0, col, n, rows, motorRows: drivers.length, size, index, drivers, stops, kinks };
+  return { q0, col, n, rows, motorRows: drivers.length, size, index, turns, drivers, stops, kinks };
 }
 
 /** jacobiano denso, una riga per vincolo */

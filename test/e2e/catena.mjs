@@ -79,6 +79,36 @@ assert.deepEqual((await draft()).motors.map((m) => m.link), ["l2"]);
 assert.deepEqual([await page.locator(".m-shaft").count(), await page.locator(".m-key").count(), await page.locator(".m-ring").count()], [1, 1, 1]);
 await shot("catena-folle");
 
+// una cinghia dal bilanciere prende il moto dal meccanismo: niente motore in più, e quello dell'albero mosso va via
+const W = { a: [0, 0], b: [40, 0], c: [100, 80], d: [120, 0], e: [240, 0], f: [260, 0] };
+const rock = { format: "motiontrack", version: 1, name: "Dal bilanciere", points: [P("p1", "A", ...W.a, "ground"), P("p2", "B", 0, 30), P("p3", "C", 100, 80), P("p4", "D", ...W.d, "ground"), P("p5", "E", ...W.e, "ground"), P("p6", "F", ...W.f)],
+  links: [{ id: "l1", name: "1", points: ["p1", "p2"] }, { id: "l2", name: "2", points: ["p2", "p3"] }, { id: "l3", name: "3", points: ["p3", "p4"] }, { id: "l4", name: "4", points: ["p5", "p6"] }], guides: [], slots: [], cylinders: [], slides: [], motions: [], cams: [], variants: [], loads: [{ point: "p6", fx: 0, fy: -50, resist: 0, mass: 0 }], gravity: false,
+  motors: [{ id: "m1", name: "M1", pivot: "p1", link: "l1", rpm: 60 }, { id: "m2", name: "M2", pivot: "p5", link: "l4", rpm: 30 }] };
+await page.setInputFiles("#file-input", { name: "r.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(rock)) });
+await page.waitForFunction(() => /Dal bilanciere/.test(localStorage.getItem("motiontrack.draft") ?? ""));
+await page.keyboard.press("b"); await click(...W.d); await click(...W.e);
+assert.match(await toast(), /Trasmissione T1.*Tolto il motore M2/);
+assert.deepEqual((await draft()).motors.map((m) => m.name), ["M1"]);
+assert.match(await props(), /Il moto arriva dal meccanismo, attraverso AL2 in D\. Non serve un motore/);
+assert.equal(await page.locator("#issues li.error, .issue.error").count(), 0);
+await shot("catena-bilanciere");
+await page.keyboard.press("Escape");
+assert.match((await rows()).join("|"), /AL2 in D: asta C–D\. Lo muove il meccanismo\|AL3 in E: asta E–F\. Meccanismo → AL2 → T1 \(×1\) → AL3/);
+
+await page.locator("#btn-sim").click(); await page.waitForTimeout(400);
+assert.match(await props(), /Motore M1 in A.*Coppia massima.*Alberi in trasmissione.*Coppia su asta C–D.*Coppia su asta E–F1,000 N·m/s);
+await shot("catena-simula");
+await page.locator("#btn-draw").click();
+
+// il movimento voluto sull'albero condotto ricava il motore a monte
+await load("Riduttore a ingranaggi");
+await page.getByLabel("Apri: albero AL3").click(); await page.getByLabel("Apri: Porta asta E–F").click();
+await page.getByRole("button", { name: "Imponi movimento" }).click();
+assert.equal((await draft()).motions[0].driver, (await draft()).motors.find((m) => !m.belt).id);
+await page.keyboard.press("Escape"); await page.waitForTimeout(400);
+await shot("catena-voluto");
+assert.equal((await draft()).motors.length, 1, "restano solo i motori veri");
+
 assert.deepEqual(errors, []);
 await browser.close();
 console.log("catena: ok");

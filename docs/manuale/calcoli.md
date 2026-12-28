@@ -139,7 +139,7 @@ rispetta tutti e tre i valori ai due estremi. Da qui il profilo segue le formule
 
 Noti il moto e i carichi, le forze dei vincoli λ risolvono Jᵀ·λ = M·a − F (dinamica inversa). Da λ si ricavano:
 
-- coppia del motore: forza del vincolo per il braccio; potenza: coppia per velocità angolare. Per un motore che muove più alberi con le trasmissioni si sommano a ogni passo, ognuna per i giri che quell'albero fa a ogni giro del motore, con il segno;
+- coppia del motore: forza del vincolo per il braccio; potenza: coppia per velocità angolare. Con una trasmissione comprende quella che gli alberi condotti chiedono al suo;
 - su un albero con più elementi calettati la coppia del motore comprende il carico di tutti, e ognuno riceve la sua parte attraverso il vincolo di calettamento;
 - spinta di cilindri e attuatori tra due punti, positiva quando lo stelo spinge; per l'attuatore su guida è positiva nel verso della guida;
 - reazione in una cerniera a telaio: risultante sul telaio. Nelle altre cerniere: la più grande tra le forze che le aste collegate esercitano sul perno.
@@ -166,17 +166,21 @@ Sono il numero di incognite meno il rango di J, senza azionamenti né movimenti 
 vincoli ridondanti, come tre manovelle parallele. Vale per la posizione disegnata: se è una posizione singolare, con le aste tutte allineate,
 può risultare un grado in più.
 
-Un motore che ne segue un altro ha la propria equazione, con la stessa legge nel tempo, cambiata di segno se gira al contrario. Conta come un azionamento a parte, e coppia e potenza sono solo le sue. Gli alberi trascinati da una trasmissione, invece, nei gradi di libertà e negli azionamenti riportati contano insieme al loro motore.
+Un motore che ne segue un altro ha la propria equazione, con la stessa legge nel tempo, cambiata di segno se gira al contrario. Conta come un azionamento a parte, e coppia e potenza sono solo le sue. Gli alberi collegati da una trasmissione invece hanno un grado di libertà solo, e un azionamento solo.
 
-Supporti, corsoi e alberi vuoti non aggiungono incognite né equazioni: un motore o un attuatore che non muove niente si lascia fuori dal calcolo, con un avviso. Un albero vuoto in mezzo a due trasmissioni ne moltiplica comunque i rapporti.
+Supporti, corsoi e alberi vuoti non aggiungono incognite né equazioni: un motore o un attuatore che non muove niente si lascia fuori dal calcolo, con un avviso. Fa eccezione un albero in una trasmissione, che ha il suo angolo anche se è vuoto.
 
 ## Trasmissioni flessibili
 
-Una trasmissione non aggiunge vincoli: ogni albero trascinato ha la propria equazione di motore, con la legge di quello che lo muove moltiplicata per il rapporto. Tra due pulegge di diametro d₁ e d₂
+Una trasmissione è un vincolo tra gli angoli degli alberi. Ogni albero che ne ha una aggiunge un'incognita, la sua rotazione ψ dalla posizione disegnata, che conta anche i giri interi, e due tipi di equazione:
+
+- un elemento dell'albero ne segue l'angolo: cos(θ₀ + ψ)·Δy − sin(θ₀ + ψ)·Δx = 0, dove Δ va dal centro al suo punto più lontano e θ₀ è la direzione disegnata;
+- tra due alberi ψ₂ − i·ψ₁ = 0. Tra due pulegge di diametro d₁ e d₂
 
 i = ω₂ / ω₁ = ± d₁ / d₂
 
-con il segno meno se la cinghia passa da lati opposti. Con più stadi i rapporti si moltiplicano. La coppia riportata al motore è Σ iₖ·Mₖ: la potenza del motore è la somma di quelle degli alberi, senza perdite.
+con il segno meno se la cinghia passa da lati opposti. Con più stadi i rapporti si moltiplicano. Un motore su uno di questi alberi impone ψ. Se non c'è, ψ lo dà il resto del meccanismo: un bilanciere, un cilindro, un movimento voluto.
+Nel calcolo ψ è moltiplicato per la dimensione del meccanismo, così è in mm come le altre incognite. Velocità, accelerazioni e forze si ricavano dalle stesse equazioni. Il vincolo trasmette solo coppia: la potenza che esce da un albero entra nell'altro, senza perdite.
 
 **Percorso.** Ogni puleggia ha raggio r e lato s, +1 dentro e −1 fuori. Il tratto dritto dalla i alla j, con i centri a distanza D nella direzione φ, ha direzione θ = φ − arcsin[(sⱼ·rⱼ − sᵢ·rᵢ) / D].
 L'angolo avvolto è la variazione di θ su ogni puleggia, contata nel suo verso; la lunghezza è la somma di archi e tratti dritti. Il percorso è valido se fa un giro solo (Σ s·avvolgimento = 360°), i rami non si incrociano e nessuno attraversa un'altra puleggia;
@@ -197,6 +201,7 @@ Il modulo proposto è quello della serie principale ISO 54 che cambia meno l'int
 
 Il ciclo dura un giro del motore, un ciclo del cilindro o la somma dei tempi di una tabella di posizioni. Con più azionamenti dura il tempo dopo cui tornano tutti insieme alla partenza (fino a 20 volte il ciclo più lungo).
 Con una trasmissione il limite è più alto: si arriva a 6000 passi, purché l'albero più veloce non superi 6° per passo. Un moto a posizioni si ripete finché ogni albero trascinato ha fatto un numero intero di giri. Oltre il limite un avviso dice che alla ripetizione c'è un salto.
+Se una trasmissione prende il moto dal meccanismo, quanto girano i suoi alberi si sa solo dopo averlo mosso: il calcolo si ripete più fitto se uno supera 6° per passo, e il ciclo si allunga finché tutti hanno fatto un numero intero di giri, sempre entro 6000 passi.
 Se dopo quel tempo il meccanismo è in un'altra configurazione, il calcolo prosegue fino a 4 volte tanto.
 
 ## Misure modificate
@@ -215,5 +220,6 @@ Per le quote controllano fori, angoli e tangenze con i valori esatti, il rifiuto
 Per ogni tipo di camma, nei due versi, controllano che il profilo tocchi il rullo in tutto il ciclo e che la potenza dell'azionamento sia quella di carichi e inerzia.
 Per le camme a rullo confrontano moto, velocità e accelerazione del cedente con la legge, nei due versi di rotazione; la distanza tra rullo e profilo con il raggio del
 rullo; l'angolo di pressione con la formula; la spinta con l'equilibrio della punteria e la potenza con il lavoro virtuale.
-Per le trasmissioni confrontano lunghezza e avvolgimento con le formule della cinghia aperta e incrociata, la velocità di ogni albero con il rapporto, la durata del ciclo (anche 21:40 e 17:43) e la potenza del motore con la somma di quelle degli alberi.
+Per le trasmissioni confrontano lunghezza e avvolgimento con le formule della cinghia aperta e incrociata, la velocità di ogni albero con il rapporto, la durata del ciclo (anche 21:40 e 17:43) e la potenza del motore con quella chiesta da carichi, masse e pesi, calcolata a parte.
+Per le trasmissioni mosse da un bilanciere, da un cilindro o da un movimento voluto controllano il rapporto a ogni passo per angolo, velocità e accelerazione, le derivate con le differenze finite e la potenza dell'azionamento.
 Per gli ingranaggi controllano rapporto e verso con ruote esterne, rinvii e corone, gli interassi dopo un cambio di denti anche con centri fissi, quote e più stadi, e la coppia al motore.

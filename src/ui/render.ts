@@ -35,6 +35,8 @@ export interface RenderOptions {
   /** posizioni dei movimenti voluti */
   motions?: boolean;
   colors?: ReadonlyMap<string, string>;
+  /** rotazione di un albero con una trasmissione, rad: serve per le ruote di un albero vuoto */
+  turn?(shaft: string): number | undefined;
   /** disegno da mettere sopra gli elementi e sotto le traiettorie */
   over?: string;
   /** colori dei livelli di aste, cilindri, camme e punti isolati: con più di uno si alternano */
@@ -121,7 +123,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const place = camPlace(doc, c, m, pos);
     for (const cut of camShape(c, m, 1).cuts) out.push(`<path class="m-under" stroke-width="${f(1.2 * k)}" stroke-dasharray="${f(5 * k)} ${f(4 * k)}" d="${pathOf(cut.points.map(place), cut.closed)}"/>`);
   });
-  for (const b of shown(doc.belts)) out.push(drawBelt(doc, b, pos, k, sel.has(b.id), !!o.bad?.has(b.id)));
+  for (const b of shown(doc.belts)) out.push(drawBelt(doc, b, pos, k, sel.has(b.id), !!o.bad?.has(b.id), o.turn));
   for (const g of shown(doc.guides)) if (g.on.type === "ground" && rollers.has(g.point)) {
     // la guida del rullo cade sulla camma: se ne segna solo l'asse
     const p = pointOf(doc, g.point)!, [lo, hi] = o.travel?.get(g.point) ?? [0, 0], th = (g.on.angle * Math.PI) / 180, on = (t: number): Pt => ({ x: p.x + t * Math.cos(th), y: p.y + t * Math.sin(th) });
@@ -356,11 +358,11 @@ export function followerShape(doc: MechDoc, c: MCam, m: CamMotion, pos: (id: str
   return { rollers: [{ ...Q, r: c.roller }, { ...B, r: c.roller }], arms: [[c.type === "twin" && m.type === "rocker" && m.body ? pos(m.body.point) : Q, B]] };
 }
 /** pulegge e cinghia in scala. Una razza segue l'albero; un rinvio non ne ha */
-export function drawBelt(doc: MechDoc, b: MBelt, pos: (id: string) => Pt, k: number, on: boolean, hurt: boolean): string {
+export function drawBelt(doc: MechDoc, b: MBelt, pos: (id: string) => Pt, k: number, on: boolean, hurt: boolean, spin?: RenderOptions["turn"]): string {
   const run = beltRun(doc, b), m = b.module;
   const turnAt = (w: MBelt["wheels"][number]): number | null => {
     const far = w.link && linkOf(doc, w.link)?.points.find((p) => p !== w.point);
-    if (!far) return null;
+    if (!far) return w.shaft ? spin?.(w.shaft) ?? null : null;
     const p0 = pointOf(doc, far)!, c0 = pointOf(doc, w.point)!, q = pos(w.point), now = pos(far);
     return Math.atan2(now.y - q.y, now.x - q.x) - Math.atan2(p0.y - c0.y, p0.x - c0.x);
   };

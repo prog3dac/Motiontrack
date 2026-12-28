@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addBelt, addWheel, alignBelts, beltRun } from "../src/model/belts";
-import { addLink, addPoint, emptyDoc, type MBeltWheel, type MechDoc, mergeDoc, parseDoc, pointOf, removeItems, setLoad } from "../src/model/doc";
+import { addLink, addPoint, emptyDoc, linkOf, type MBeltWheel, type MechDoc, mergeDoc, parseDoc, pointOf, removeItems, setLoad } from "../src/model/doc";
 import { gearsFor, orbit, teethAt } from "../src/model/gears";
 import { nameMotors } from "../src/model/motors";
 import { motorAt } from "../src/model/shafts";
@@ -50,12 +50,14 @@ describe("ingranaggi: rapporti", () => {
     expect(rpm(d, links[2]!)).toBeCloseTo(-10, 12);
     expect(errors(d)).toEqual([]);
   });
-  it("la potenza del motore è quella dell'albero condotto più la sua", () => {
+  it("la coppia del motore è la sua più quella del condotto, per il rapporto", () => {
     const { d, links, wheel } = shafts([[0, 0], [60, 0]]);
     addBelt(d, [wheel(0, 20), wheel(1, 40)], 2);
     d.points.filter((p) => p.kind === "free").forEach((p) => setLoad(d, p.id, { fy: -50 }));
-    const c = computeCycle(d)!, F = computeForces(d, c)!, t = driverTotals(d, F)[0]!, of = (l: string) => F.drivers.find((x) => x.id === motorAt(d, l)!.id)!.effort;
-    for (let i = 0; i < c.samples.length; i += 31) expect(t.effort[i]!).toBeCloseTo(of(links[0]!)[i]! - of(links[1]!)[i]! / 2, 6);
+    const c = computeCycle(d)!, F = computeForces(d, c)!, t = driverTotals(d, F)[0]!;
+    // coppia che serve a reggere il carico di un albero: 50 N per lo scostamento orizzontale della punta
+    const of = (l: string, i: number) => { const [o, p] = linkOf(d, l)!.points.map((id) => 2 * c.index.get(id)!) as [number, number], q = c.samples[i]!.q; return (50 * (q[p]! - q[o]!)) / 1000; };
+    for (let i = 0; i < c.samples.length; i += 31) expect(t.effort[i]!).toBeCloseTo(of(links[0]!, i) - of(links[1]!, i) / 2, 6);
   });
 });
 

@@ -3,6 +3,7 @@
  * che cosa deve fare l'azionamento, si controlla che da solo basti a muovere il meccanismo e si ricava una sua legge semplice.
  */
 import { activeMotions, driverIds, driverName, type MechDoc, type MMotion, type MotionStep, motionDrivers, motionOf, pointOf, type Program, targetId, targetName } from "../model/doc";
+import { netSource } from "../model/chain";
 import type { Issue } from "./analysis";
 import { type CamMotion, camMotion, camReport, pressLimit } from "./cam";
 import { camSteps } from "./camlaw";
@@ -18,6 +19,9 @@ const DEG = 180 / Math.PI;
 
 export function driveSeries(doc: MechDoc, c: Cycle, id: string): DriveSeries {
   const m = doc.motors.find((x) => x.id === id), y = doc.cylinders.find((x) => x.id === id), all = c.samples;
+  // un albero con una trasmissione ha già il suo angolo tra le coordinate, anche se è vuoto
+  const net = m?.shaft && c.turns.get(m.shaft);
+  if (net) { const k = DEG / net.r, of = (f: "q" | "v" | "a") => all.map((s) => s[f][net.i]! * k), q = of("q"); return { id, type: "motor", pos: q.map((x) => x - q[0]!), vel: of("v"), acc: of("a") }; }
   if (m) {
     const a = unwrap(all.map((s) => linkValue(doc, c, s, m.link, "angle")));
     return { id, type: "motor", pos: a.map((x) => x - a[0]!), vel: all.map((s) => linkValue(doc, c, s, m.link, "omega") * DEG), acc: all.map((s) => linkValue(doc, c, s, m.link, "alpha") * DEG) };
@@ -99,6 +103,9 @@ export function checkDrives(doc: MechDoc, c: Cycle, forces: Forces | null = null
     const g = gapOf(doc, c, w, camSteps(doc, k, w.law)), u = unitOf(w), span = Math.max(...w.law.map((s) => Math.hypot(s.to, s.y ?? 0)));
     if (c.stop !== null || c.limits || g.value > 1e-3 * span) warn(`${motionDrivers(w).map((x) => driverName(doc, x)).join(" e ")}: con il profilo ricavato ${targetName(doc, w.on)} ${c.stop !== null || c.limits ? "si blocca" : `si scosta fino a ${num(g.value, 2)}${u}`}. Il movimento passa da un punto morto, dove il cedente non decide da che parte prosegue: riduci la corsa.`, [...motionDrivers(w), idOf(w)]);
   }
+  // con una trasmissione mossa dal meccanismo la durata si conosce solo dopo il calcolo
+  if (!c.closed && c.stop === null && [...c.turns.keys()].some((s) => { const x = netSource(doc, s); return !x?.motor || !!motionOf(doc, x.motor.id); }))
+    warn("Con questi rapporti gli alberi mossi dal meccanismo non tornano insieme alla partenza in un numero ragionevole di giri: alla ripetizione c'è un salto. Prova diametri, o denti, con un rapporto più semplice.", doc.belts.map((b) => b.id));
   for (const id of driverIds(doc)) {
     const y = doc.cylinders.find((x) => x.id === id), s = doc.slides.find((x) => x.id === id), axis = y?.axis ?? s?.axis;
     if (!axis) continue;

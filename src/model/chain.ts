@@ -1,6 +1,6 @@
 /** Catena del moto: chi muove ogni albero, e da dove gli arriva. Serve a mostrare i collegamenti, non al calcolo. */
-import { type MBelt, type MCam, type MechDoc, type MLink, type MMotor, pointOf } from "./doc";
-import { beltRatio, rootMotor, wheelShaft } from "./belts";
+import { linkOf, type MBelt, type MBeltWheel, type MCam, type MechDoc, type MLink, type MMotor, pointOf } from "./doc";
+import { beltNet, beltRatio, wheelShaft } from "./belts";
 import { linksOn, motorOn, shaftGroups, shaftOf } from "./shafts";
 
 export interface ShaftInfo {
@@ -18,15 +18,22 @@ export const shaftInfos = (d: MechDoc): ShaftInfo[] => d.shafts.map(({ id, name,
   return { id, name, at, links, ...(motor ? { motor } : {}), cams: d.cams.filter((c) => !c.linear && ids.has(c.link)), belts: d.belts.filter((b) => b.wheels.some((w) => wheelShaft(d, w) === id)) };
 });
 
-/** passo della catena: un motore, un albero, o una trasmissione con i giri che dà per ogni giro ricevuto */
-export type ChainStep = { type: "motor" | "shaft"; name: string } | { type: "belt"; name: string; ratio: number };
-/** da dove arriva il moto dell'albero `me`: motore, alberi e trasmissioni in ordine, fino a lui. Senza un motore c'è solo l'albero */
+/** passo della catena: un motore o il meccanismo, un albero, o una trasmissione con i giri che dà per ogni giro ricevuto */
+export type ChainStep = { type: "motor" | "mech" | "shaft"; name: string } | { type: "belt"; name: string; ratio: number };
+/** albero da cui arriva il moto di quelli collegati a `shaft` da trasmissioni: quello con il motore, altrimenti uno mosso dal meccanismo */
+export function netSource(d: MechDoc, shaft: string): { shaft: string; motor?: MMotor } | null {
+  const net = beltNet(d, shaft), motor = d.motors.find((m) => !m.belt && net.has(m.shaft!));
+  if (motor) return { shaft: motor.shaft!, motor };
+  const s = [...net].find((x) => isMoved(d, x));
+  return s === undefined ? null : { shaft: s };
+}
+/** da dove arriva il moto dell'albero `me`: motore o meccanismo, alberi e trasmissioni in ordine, fino a lui. Se non lo muove niente c'è solo l'albero */
 export function chainTo(d: MechDoc, me: string): ChainStep[] {
   const shaftStep = (id: string): ChainStep => ({ type: "shaft", name: shaftOf(d, id)?.name ?? "" });
-  const m = motorOn(d, me);
-  if (!m) return [shaftStep(me)];
-  const root = rootMotor(d, m), from = root.shaft!, seen = new Set([from]);
-  const queue: { shaft: string; steps: ChainStep[] }[] = [{ shaft: from, steps: [{ type: "motor", name: root.name ?? "" }, shaftStep(from)] }];
+  const source = netSource(d, me);
+  if (!source) return [shaftStep(me)];
+  const from = source.shaft, seen = new Set([from]);
+  const queue: { shaft: string; steps: ChainStep[] }[] = [{ shaft: from, steps: [source.motor ? { type: "motor", name: source.motor.name ?? "" } : { type: "mech", name: "Meccanismo" }, shaftStep(from)] }];
   for (let at = queue.shift(); at; at = queue.shift()) {
     if (at.shaft === me) return at.steps;
     for (const b of d.belts) {
@@ -42,7 +49,18 @@ export function chainTo(d: MechDoc, me: string): ChainStep[] {
   return [shaftStep(me)];
 }
 
-/** l'elemento o l'albero `id` è già mosso dal resto del meccanismo, cioè da un azionamento collegato attraverso aste, cilindri, guide o camme e non da una trasmissione */
+/** ruota da cui il moto entra in una trasmissione: la più vicina a chi lo dà. Senza niente che la muova non c'è */
+export function leadWheel(d: MechDoc, b: MBelt): MBeltWheel | undefined {
+  const far = b.wheels.flatMap((w) => { const s = wheelShaft(d, w), steps = s ? chainTo(d, s).length : 0; return steps > 1 ? [{ w, steps }] : []; });
+  return far.length ? far.reduce((a, x) => (x.steps < a.steps ? x : a)).w : undefined;
+}
+/** motore che muove l'albero attraverso le trasmissioni, con i giri che l'albero fa per ognuno dei suoi */
+export function drivenBy(d: MechDoc, shaft: string): { motor: MMotor; ratio: number } | null {
+  const motor = netSource(d, shaft)?.motor;
+  return motor ? { motor, ratio: chainTo(d, shaft).reduce((k, s) => (s.type === "belt" ? k * s.ratio : k), 1) } : null;
+}
+
+/** l'elemento o l'albero `id` è già mosso dal resto del meccanismo, cioè da un azionamento collegato attraverso aste, cilindri, guide o camme e non dalle sue trasmissioni. Quelle di altri alberi contano */
 export function isMoved(d: MechDoc, id: string): boolean {
   const up = new Map<string, string>(), root = (x: string): string => { const p = up.get(x); return p === undefined ? x : root(p); };
   const tie = (ids: string[]) => { for (const x of ids.slice(1)) { const a = root(ids[0]!), b = root(x); if (a !== b) up.set(b, a); } };
@@ -53,6 +71,8 @@ export function isMoved(d: MechDoc, id: string): boolean {
   for (const c of d.cylinders) tie([c.id, ...free([c.a, c.b])]);
   for (const g of d.guides) if (g.on.type === "link") tie([g.point, g.on.link]); else if (g.on.type === "slot") { const s = d.slots.find((x) => g.on.type === "slot" && x.id === g.on.slot); if (s) tie([g.point, s.link]); }
   for (const c of d.cams) tie([c.link, c.point]);
-  const me = root(id), driven = [...d.motors.filter((m) => !m.belt).map((m) => m.link), ...d.cylinders.map((c) => c.id), ...d.slides.map((s) => s.point)];
+  const shaft = linkOf(d, id)?.shaft ?? id, own = beltNet(d, shaft);
+  for (const b of d.belts) { const on = b.wheels.flatMap((w) => wheelShaft(d, w) ?? []); if (on.length && !on.some((s) => own.has(s))) tie(on); }
+  const me = root(id), driven = [...d.motors.filter((m) => !m.belt).flatMap((m) => [m.link, m.shaft ?? ""]).filter(Boolean), ...d.cylinders.map((c) => c.id), ...d.slides.map((s) => s.point)];
   return driven.some((x) => root(x) === me);
 }

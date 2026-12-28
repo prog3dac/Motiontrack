@@ -1,10 +1,12 @@
 /**
  * Trasmissioni flessibili (cinghie, catene) e, con un modulo, a ingranaggi (`gears.ts`): ogni centro è una cerniera a telaio con una puleggia. La puleggia sta sull'albero
- * `shaft`; senza, è un rinvio. Il moto parte dall'albero che ha un motore: gli altri ricevono una voce in `motors`
- * con `belt` e `ratio`, che si ricava sempre da quella e non si modifica. Un albero trasmette anche se non porta elementi.
+ * `shaft`; senza, è un rinvio. Nel calcolo è un vincolo tra gli angoli degli alberi (`system.ts`), quindi il moto può arrivare da un motore o dal
+ * resto del meccanismo. Se c'è un motore con una legge sua, gli altri alberi hanno una voce in `motors` con `belt` e `ratio`: dice con che moto
+ * girano, si ricava sempre da quel motore e non è un azionamento. Un albero trasmette anche se non porta elementi.
  */
 import { linkOf, type MBelt, type MBeltWheel, type MechDoc, type MMotor, motionOf, newId, pointOf } from "./doc";
 import { gearFault, tuneGears } from "./gears";
+import { isMoved, netSource } from "./chain";
 import { followMotor, nameMotors } from "./motors";
 import { alignShafts, motorOn, shaftOf, shaftsAt } from "./shafts";
 
@@ -57,8 +59,7 @@ export function alignBelts(d: MechDoc): MMotor[] {
   if (!d.belts.length && !d.motors.some((m) => m.belt)) return [];
   alignShafts(d);
   for (const b of d.belts) if (b.module) tuneGears(b.module, b.wheels);
-  // un albero messo su un centro ancora vuoto ne prende la puleggia
-  for (const b of d.belts) for (const w of b.wheels) if (!w.shaft && !w.idle) { const here = shaftsAt(d, w.point), s = here.find((x) => motorOn(d, x.id)) ?? here[0]; if (s) w.shaft = s.id; }
+  for (const b of d.belts) seatWheels(d, b.wheels);
   // un albero vuoto rimasto senza trasmissione non ha niente da continuare a muovere
   const idle = new Set<MMotor>();
   for (const m of d.motors) if (m.belt) {
@@ -91,6 +92,11 @@ export function alignBelts(d: MechDoc): MMotor[] {
   return lost;
 }
 
+/** un albero messo su un centro ancora vuoto ne prende la puleggia */
+function seatWheels(d: MechDoc, wheels: MBeltWheel[]): void {
+  for (const w of wheels) if (!wheelShaft(d, w) && !w.idle) { const here = shaftsAt(d, w.point), s = here.find((x) => motorOn(d, x.id)) ?? here[0]; if (s) w.shaft = s.id; }
+}
+
 /** perché questi centri non si possono collegare con una trasmissione, o null. `into` è quella a cui si aggiungono */
 export function beltBar(d: MechDoc, wheels: { point: string; link?: string; shaft?: string }[], into?: MBelt): string | null {
   const all = [...(into?.wheels ?? []), ...wheels], names = (id: string) => pointOf(d, id)!.name;
@@ -100,8 +106,18 @@ export function beltBar(d: MechDoc, wheels: { point: string; link?: string; shaf
     if (into && i < into.wheels.length && into.wheels.some((w) => w.point === b.point)) continue;
     if (beltNet(d, a.shaft).has(b.shaft)) return `${names(a.point)} e ${names(b.point)} sono già collegati da un'altra trasmissione: insieme farebbero un anello chiuso`;
   }
-  const led = shafts.flatMap((s) => { const m = motorOn(d, s.shaft); return m && motionOf(d, rootMotor(d, m).id) ? [m] : []; })[0];
-  return led ? `Il motore ${led.name ?? ""} segue un movimento voluto e non può muovere altro: prima fissalo come legge propria` : null;
+  return null;
+}
+/** se l'albero lo muove già il meccanismo, toglie i motori degli alberi collegati, tranne quello da cui il suo moto dipende. Restituisce quelli tolti */
+function yieldToMoved(d: MechDoc, shaft: string): MMotor[] {
+  const net = beltNet(d, shaft), gone: MMotor[] = [];
+  if (!isMoved(d, shaft)) return gone;
+  for (const m of d.motors.filter((x) => !x.belt && net.has(x.shaft!))) {
+    const all = d.motors;
+    d.motors = all.filter((x) => x !== m);
+    if (isMoved(d, shaft)) gone.push(m); else d.motors = all;
+  }
+  return gone;
 }
 /** se l'albero ha un motore, toglie quelli degli altri alberi collegati: li muoverà la trasmissione. Restituisce quelli tolti */
 function yieldTo(d: MechDoc, shaft: string): MMotor[] {
@@ -118,17 +134,19 @@ export function addBelt(d: MechDoc, wheels: MBeltWheel[], module?: number): { be
   while (d.belts.some((b) => b.name === `T${n}`)) n++;
   const b: MBelt = { id: newId(d, "t"), name: `T${n}`, ...(module ? { module } : {}), wheels };
   if (module) tuneGears(module, wheels);
+  seatWheels(d, wheels);
   // se il primo centro è già trascinato da un'altra trasmissione comanda il motore di quella
   const first = wheelShaft(d, wheels[0]!), src = first && motorOn(d, first), root = src ? rootMotor(d, src).shaft : first;
   d.belts.push(b);
-  const lost = root ? yieldTo(d, root) : [];
+  const lost = root ? (motorOn(d, root) ? yieldTo(d, root) : yieldToMoved(d, root)) : [];
   return { belt: b, lost: [...lost, ...alignBelts(d)] };
 }
 export function addWheel(d: MechDoc, id: string, w: MBeltWheel): MMotor[] {
   alignShafts(d);
-  const b = beltOf(d, id)!, lead = b.wheels.flatMap((x) => { const s = wheelShaft(d, x); return (s && motorOn(d, s)) || []; })[0], root = lead && rootMotor(d, lead).shaft;
+  const b = beltOf(d, id)!, first = b.wheels.flatMap((x) => wheelShaft(d, x) ?? [])[0], source = first ? netSource(d, first) : null;
+  seatWheels(d, [w]);
   b.wheels.push(w);
-  return [...(root ? yieldTo(d, root) : []), ...alignBelts(d)];
+  return [...(source ? (source.motor ? yieldTo(d, source.shaft) : yieldToMoved(d, source.shaft)) : []), ...alignBelts(d)];
 }
 /** il motore passa all'albero dato, che tiene la velocità che ha: così non cambia quella di nessuno */
 export function leadFrom(d: MechDoc, shaft: string): void {

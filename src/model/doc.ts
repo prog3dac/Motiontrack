@@ -5,7 +5,7 @@
  */
 
 import { nextColor, settleLayers } from "./layers";
-import { alignBelts } from "./belts";
+import { alignBelts, beltNet } from "./belts";
 import { longestTrain, MIN_TEETH } from "./gears";
 import { motorsFromNames, nameMotors } from "./motors";
 import { alignShafts, nextShaftName, removeShaft, shaftNamed, shaftsFromNames } from "./shafts";
@@ -467,14 +467,14 @@ export function addSlide(d: MechDoc, point: string): MSlide {
   return s;
 }
 /** il motore è su un albero senza elementi, o l'attuatore su un corsoio vuoto: per ora non muove niente */
-export const isIdle = (d: MechDoc, x: MMotor | MSlide) => ("pivot" in x ? !linkOf(d, x.link) : !usedPoints(d).has(x.point));
+export const isIdle = (d: MechDoc, x: MMotor | MSlide) => ("pivot" in x ? !linkOf(d, x.link) && (!!x.belt || !d.links.some((l) => l.shaft && beltNet(d, x.shaft!).has(l.shaft))) : !usedPoints(d).has(x.point));
 /** il meccanismo che si calcola: senza gli azionamenti che non muovono niente */
 export function working(d: MechDoc): MechDoc {
   const idle = [...d.motors, ...d.slides].filter((x) => isIdle(d, x));
   return idle.length ? { ...d, motors: d.motors.filter((x) => !idle.includes(x)), slides: d.slides.filter((x) => !idle.includes(x)) } : d;
 }
-/** id di tutto quello che può comandare il meccanismo */
-export function driverIds(d: MechDoc): string[] { const w = working(d); return [...w.motors, ...w.cylinders, ...w.slides].map((x) => x.id); }
+/** id di tutto quello che può comandare il meccanismo. Un albero trascinato da una trasmissione è un vincolo, non un azionamento */
+export function driverIds(d: MechDoc): string[] { const w = working(d); return [...w.motors.filter((m) => !m.belt), ...w.cylinders, ...w.slides].map((x) => x.id); }
 export function driverName(d: MechDoc, id: string): string {
   const m = d.motors.find((x) => x.id === id), c = cylinderOf(d, id), s = d.slides.find((x) => x.id === id);
   const k = d.cams.find((x) => x.id === id);
@@ -491,8 +491,8 @@ export function motorMates(d: MechDoc, id: string): MMotor[] {
   const m = d.motors.find((x) => x.id === id), root = m?.belt ? m.follow : id;
   return m ? d.motors.filter((x) => x !== m && (x.id === root || (!!x.belt && x.follow === root))) : [];
 }
-/** il motore si muove insieme ad altri, trascinati o che lo seguono: non si ricava da un movimento voluto, ne servirebbe uno per tutti */
-export const isTied = (d: MechDoc, id: string) => d.motors.some((m) => (m.id === id ? !!m.follow : m.follow === id));
+/** il motore ne segue un altro o è seguito: non si ricava da un movimento voluto, ne servirebbe uno per tutti */
+export const isTied = (d: MechDoc, id: string) => d.motors.some((m) => !m.belt && (m.id === id ? !!m.follow : m.follow === id));
 /** movimenti che comandano: una camma ricavata ha già il movimento nel suo profilo */
 export const activeMotions = (d: MechDoc) => d.motions.filter((m) => isDriving(m) && !d.cams.some((c) => motionDrivers(m).includes(c.id)));
 /** azionamenti di un movimento: due per una traiettoria. Una voce vuota è ancora da scegliere */

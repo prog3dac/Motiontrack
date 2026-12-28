@@ -3,6 +3,16 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.30.0 · 2026-12-28
+
+- **Trasmissioni e ingranaggi prendono il moto anche dal meccanismo**: da un bilanciere, da una leva spinta da un cilindro, da un elemento con un movimento voluto. Prima serviva sempre un motore su uno degli alberi.
+- **Movimento voluto su un albero condotto**: si ricava il motore a monte, anche attraverso più stadi.
+- La trasmissione è un vincolo vero del calcolo: due manovelle ingranate possono chiudere un cinque aste con un motore solo, e se una trasmissione blocca il meccanismo l'errore lo dice.
+- La coppia e la potenza di un motore comprendono quelle che le trasmissioni chiedono al suo albero. Nel CSV c'è una colonna sola per la coppia di ogni motore.
+- Collegando un albero mosso dal meccanismo a uno che aveva un motore, quel motore va via e un messaggio lo dice.
+- La catena del moto comincia con «Meccanismo» quando non parte da un motore. In Simula girano anche le ruote di un albero vuoto.
+- I movimenti e le forze dei progetti di prima non cambiano.
+
 ## 0.29.0 · 2026-12-28
 
 - **Supporti e guide sono elementi**: si mettono anche nel vuoto, hanno un pannello e un filtro, e restano sul foglio se elimini quello che portano. Nei Risultati la reazione sul telaio è accanto al supporto.
