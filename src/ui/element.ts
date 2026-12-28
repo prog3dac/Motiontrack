@@ -255,7 +255,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     }
     return seg([a, b]) + label(r1(d));
   }
-  let state = freedom(S);
+  let state = freedom(S), marquee: { a: XY; b: XY } | null = null;
   function draw() {
     const k = 1 / view.k, lit = (id: string) => (sel.has(id) || picks.includes(id) ? " sel" : id === hover ? " over" : ""), W = svg.clientWidth, H = svg.clientHeight;
     const x0 = -view.x * k, x1 = (W - view.x) * k, y0 = -view.y * k, y1 = (H - view.y) * k;
@@ -276,6 +276,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     if (cursor && (cursor.ref || cursor.on.length)) h += `<circle class="e-snap" stroke-width="${n2(1.5 * k)}" cx="${n2(cursor.p.x)}" cy="${n2(-cursor.p.y)}" r="${n2(10 * k)}"/>`;
     layer.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.k})`);
     layer.innerHTML = h;
+    if (marquee) { const { a, b } = marquee; layer.insertAdjacentHTML("beforeend", `<rect class="marquee" style="vector-effect:non-scaling-stroke" x="${Math.min(a.x, b.x)}" y="${Math.min(-a.y, -b.y)}" width="${Math.abs(a.x - b.x)}" height="${Math.abs(a.y - b.y)}"/>`); }
     if (editing) seatInput();
   }
   function fit() {
@@ -367,11 +368,16 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
       default: return null;
     }
   }
-  function remove(ids = sel) {
-    if (!ids.size) return;
-    const frame = S.points.slice(0, 2);
-    if (frame.some((p) => ids.has(p.id))) { toast(`${frame[0]!.name} e ${frame[1]!.name} danno il riferimento dell'elemento: si eliminano dal foglio`); return; }
-    if (commit(removeFromShape(S, ids))) { clean(); refresh(); }
+  /** i primi due punti danno il riferimento dell'elemento: qui non si eliminano e non si spostano con altri */
+  const frameIn = (ids: Iterable<string>) => { const l = new Set(ids); return S.points.slice(0, 2).filter((p) => l.has(p.id)); };
+  const removable = () => { const f = frameIn(sel); return new Set([...sel].filter((id) => !f.some((p) => p.id === id))); };
+  function remove() {
+    if (!sel.size) return;
+    const ids = removable(), kept = frameIn(sel), [p, r] = S.points;
+    if (!ids.size) { toast(`${p!.name} e ${r!.name} danno il riferimento dell'elemento: si eliminano dal foglio`); return; }
+    if (!commit(removeFromShape(S, ids))) return;
+    clean(); refresh();
+    if (kept.length) toast(`${kept.map((x) => x.name).join(" e ")} ${kept.length > 1 ? "restano" : "resta"}: il riferimento dell'elemento si elimina dal foglio`);
   }
 
   // --- pannelli ------------------------------------------------------------------------------
@@ -467,7 +473,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     count.setAttribute("aria-label", "Lati del poligono");
     count.onchange = () => { sides = Math.min(24, Math.max(3, Math.round(Number(count.value)) || 6)); count.value = String(sides); };
     count.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") count.blur(); };
-    tools.replaceChildren(el("div", { className: "palette-title", textContent: "Strumenti" }), g, ...(tool === "polygon" ? [el("label", { className: "field" }, el("span", { textContent: "Lati" }), count)] : []), el("div", { className: "palette-title", textContent: "Vincoli" }), r, el("p", { className: "palette-note", textContent: "Per i vincoli scegli prima gli elementi. Maiusc + clic ne sceglie più di uno. Per la simmetria: due punti e un asse." }));
+    tools.replaceChildren(el("div", { className: "palette-title", textContent: "Strumenti" }), g, ...(tool === "polygon" ? [el("label", { className: "field" }, el("span", { textContent: "Lati" }), count)] : []), el("div", { className: "palette-title", textContent: "Vincoli" }), r, el("p", { className: "palette-note", textContent: "Per i vincoli scegli prima gli elementi. Maiusc + clic ne sceglie più di uno, trascinando dal vuoto si scelgono con un riquadro. Per la simmetria: due punti e un asse." }));
     const dims = S.sketch.cons.filter(isDim), rules = S.sketch.cons.filter((c) => !isDim(c)), top = side.scrollTop;
     side.replaceChildren(...picked(), h3("Quote"), dims.length ? el("ul", { className: "el-list" }, ...dims.map((c) => row(c, true))) : note("Nessuna quota. Premi Quota e scegli due elementi."),
       ...(rules.length ? [h3("Vincoli"), el("ul", { className: "el-list" }, ...rules.map((c) => row(c, false)))] : []),
@@ -486,33 +492,81 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     if (err) { toast(err); return; }
     close();
   }
-  function close() { closeMenu(); open = false; root.hidden = true; root.replaceChildren(); document.removeEventListener("keydown", keys); seen.disconnect(); }
+  function close() { closeMenu(); open = false; root.hidden = true; root.replaceChildren(); document.removeEventListener("keydown", keys); document.removeEventListener("keyup", released); seen.disconnect(); }
 
   // --- puntatore -----------------------------------------------------------------------------
-  let drag: { kind: "pan"; x: number; y: number; moved: boolean } | { kind: "move"; id: string; before: string; start: XY; moved: boolean } | { kind: "label"; id: string; before: string; start: XY; off: [number, number]; moved: boolean } | null = null, downAt: XY = { x: 0, y: 0 }, last: { id: string | null; t: number } = { id: null, t: 0 };
+  /** gli stessi gesti del foglio (app.ts). `only`: con un clic senza trascinare resta scelto solo questo; `no`: perché la selezione non si sposta */
+  let drag: { kind: "pan"; x: number; y: number; moved: boolean } | { kind: "marquee"; from: XY; keep: Set<string>; moved: boolean } | { kind: "move"; id: string; group: boolean; only?: string; no?: string; before: string; start: XY; moved: boolean } | { kind: "label"; id: string; before: string; start: XY; off: [number, number]; moved: boolean } | null = null, downAt: XY = { x: 0, y: 0 }, last: { id: string | null; t: number } = { id: null, t: 0 };
   // il clic che crea una quota apre la sua casella: non deve toglierle subito il fuoco
   svg.addEventListener("mousedown", (e) => e.preventDefault());
-  let right = false, held = false;
+  let right = false, held = false, space = false;
+  const touches = new Map<number, XY>();
+  let pinch: { d: number; c: XY } | null = null;
+  function pinchState() { const [a, b] = [...touches.values()] as [XY, XY]; return { d: dist(a, b) || 1, c: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }; }
+  /** punti su cui poggiano le geometrie scelte */
+  const pointsOf = (ids: Iterable<string>) => new Set([...ids].flatMap((id) => {
+    const l = S.sketch.lines.find((x) => x.id === id) ?? S.slots.find((x) => x.id === id), a = S.sketch.arcs.find((x) => x.id === id), c = S.sketch.circles.find((x) => x.id === id);
+    return l ? [l.a, l.b] : a ? [a.a, a.b, a.c] : c ? [c.c] : pointAt(id) ? [id] : [];
+  }));
+  /** la geometria fa parte di una selezione più ampia: per esempio l'estremo di una linea scelta con altre */
+  const partOfSel = (id: string) => { if (sel.size < 2 || sel.has(id)) return false; const all = pointsOf(sel), own = pointsOf([id]); return own.size > 0 && [...own].every((p) => all.has(p)); };
+  /** geometrie del tutto dentro il riquadro. Gli estremi seguono la loro figura e non contano a parte, così i vincoli tra le figure restano disponibili */
+  function inside(a: XY, b: XY): string[] {
+    const is = (p: XY) => p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x) && p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y), at = (id: string) => is(pointAt(id)!);
+    const arcs = curves(shapeCurves()).arcs.slice(S.sketch.circles.length).filter((c) => Array.from({ length: 25 }, (_, i) => onArc(c, c.from + (c.sweep * i) / 24)).every(is));
+    const figures = [...S.sketch.lines.filter((l) => at(l.a) && at(l.b)), ...S.slots.filter((k) => at(k.a) && at(k.b)), ...arcs, ...S.sketch.circles.filter((c) => { const o = pointAt(c.c)!; return is({ x: o.x - c.r, y: o.y - c.r }) && is({ x: o.x + c.r, y: o.y + c.r }); })].map((x) => x.id);
+    const own = pointsOf(figures), slotted = ends();
+    return [...S.points.filter((p) => is(p) && !(own.has(p.id) && slotted.has(p.id))), ...S.sketch.nodes.filter((p) => is(p) && !own.has(p.id))].map((p) => p.id).concat(figures);
+  }
+  /** perché più geometrie insieme non si possono spostare: con un punto fermo si deformerebbero */
+  function stuck(): string | undefined {
+    const pts = pointsOf(sel), frame = frameIn(pts), still = [...pts].filter((id) => state.fixed.has(id));
+    if (!world && frame.length) return `${frame.map((p) => p.name).join(" e ")} ${frame.length > 1 ? "danno" : "dà"} il riferimento dell'elemento: per spostare il resto ${frame.length > 1 ? "toglili" : "toglilo"} dalla selezione, con le geometrie che vi si appoggiano`;
+    return still.length ? `La selezione non si sposta: ${listing(still.map(nameOf))} ${still.length > 1 ? "sono fermi" : "è fermo"} per quote e vincoli` : undefined;
+  }
   svg.addEventListener("pointerdown", (e) => {
     right = isRight(e); held = !right && e.button === 0;
-    if (editing) { (document.activeElement as HTMLElement | null)?.blur(); }
+    (document.activeElement as HTMLElement | null)?.blur?.();
     svg.setPointerCapture(e.pointerId);
     downAt = { x: e.clientX, y: e.clientY };
+    if (e.pointerType === "touch") {
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size === 2) {
+        if (drag && "before" in drag && drag.moved) S = JSON.parse(drag.before) as Shape;
+        drag = null; marquee = null; first = null; second0 = null; cursor = null;
+        pinch = pinchState();
+        refresh();
+        return;
+      }
+    }
     const w = toWorld(e);
-    if (e.button === 1) { e.preventDefault(); drag = { kind: "pan", x: e.clientX, y: e.clientY, moved: false }; return; }
+    if (e.button === 1 || space) { e.preventDefault(); drag = { kind: "pan", x: e.clientX, y: e.clientY, moved: true }; svg.classList.add("panning"); return; }
     if (right || e.button !== 0) return;
     if (tool === "select") {
       const point = nearPoint(w), label = point ? null : labelAt(e), id = label ?? pick(w), twice = !!label && last.id === label && e.timeStamp - last.t < 400;
       last = { id: label, t: e.timeStamp };
       if (twice) { sel = new Set([label]); refresh(); openInput(label); return; }
       if (e.shiftKey && id) { if (sel.has(id)) sel.delete(id); else sel.add(id); refresh(); return; }
-      if (!id) { drag = { kind: "pan", x: e.clientX, y: e.clientY, moved: false }; return; }
-      sel = new Set([id]);
+      if (!id || id === "X" || id === "Y") {
+        // gli assi attraversano tutto il foglio: un clic li sceglie, ma da lì parte anche il riquadro
+        const keep = e.shiftKey ? new Set(sel) : new Set<string>();
+        sel = new Set(id ? [id] : keep);
+        drag = { kind: "marquee", from: w, keep, moved: false };
+        refresh();
+        return;
+      }
       if (label) {
+        sel = new Set([label]);
         const c = S.sketch.cons.find((x) => x.id === label)!, t = layer.querySelector<SVGGraphicsElement>(`[data-dim="${label}"] text`)!.getBoundingClientRect(), p = toWorld({ clientX: t.x + t.width / 2, clientY: t.y + t.height / 2 }), an = dimAnchor(S, c)!;
         const o = "vertex" in an ? an.vertex : "center" in an ? an.center : { x: (an.a.x + an.b.x) / 2, y: (an.a.y + an.b.y) / 2 };
         drag = { kind: "label", id: label, before: JSON.stringify(S), start: w, off: [p.x - o.x, p.y - o.y], moved: false };
-      } else drag = { kind: "move", id, before: JSON.stringify(S), start: w, moved: false };
+      } else {
+        // si può afferrare la selezione anche da un suo estremo: si sposta comunque tutta
+        const part = partOfSel(id);
+        if (!sel.has(id) && !part) sel = new Set([id]);
+        const group = [...sel].filter((x) => pointsOf([x]).size).length > 1, no = group ? stuck() : undefined;
+        drag = { kind: "move", id, group, ...(sel.size > 1 ? { only: id } : {}), ...(no ? { no } : {}), before: JSON.stringify(S), start: w, moved: false };
+      }
       refresh();
       return;
     }
@@ -552,6 +606,14 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     }
   }
   svg.addEventListener("pointermove", (e) => {
+    if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && touches.size === 2) {
+      const n = pinchState(), r = svg.getBoundingClientRect();
+      view.x += n.c.x - pinch.c.x; view.y += n.c.y - pinch.c.y;
+      zoom(n.d / pinch.d, n.c.x - r.left, n.c.y - r.top);
+      pinch = n;
+      return;
+    }
     const w = toWorld(e);
     if (!drag) {
       const over = tool === "select" || tool === "dim" || tool === "angle" ? pick(w) : null;
@@ -563,10 +625,22 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     if (!drag.moved && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 4) return;
     drag.moved = true;
     if (drag.kind === "pan") { view.x += e.clientX - drag.x; view.y += e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; draw(); return; }
+    if (drag.kind === "marquee") { marquee = { a: drag.from, b: w }; sel = new Set([...drag.keep, ...inside(drag.from, w)]); draw(); return; }
     const d = drag;
+    if (d.kind === "move" && d.no) { toast(d.no); drag = null; return; }
     if (d.kind === "label") { S = { ...S, sketch: { ...S.sketch, cons: S.sketch.cons.map((c) => (c.id === d.id ? { ...c, off: [d.off[0] + w.x - d.start.x, d.off[1] + w.y - d.start.y] } : c)) } }; draw(); return; }
     const g = grid(), t = e.altKey ? w : { x: Math.round(w.x / g) * g, y: Math.round(w.y / g) * g }, pins = new Map<string, XY>(), was = JSON.parse(d.before) as Shape;
     const at = (id: string) => [...was.points, ...was.sketch.nodes].find((p) => p.id === id)!, shift = (id: string) => { const p = at(id); pins.set(id, { x: p.x + w.x - d.start.x, y: p.y + w.y - d.start.y }); };
+    if (d.group) {
+      // tutta la selezione, della stessa quantità; si aggancia alla griglia il punto afferrato
+      const pts = [...pointsOf(sel)], o = at(pts.includes(d.id) ? d.id : pts[0]!), r = (v: number) => (e.altKey ? v : Math.round(v / g) * g), dx = r(o.x + w.x - d.start.x) - o.x, dy = r(o.y + w.y - d.start.y) - o.y;
+      for (const id of pts) { const p = at(id); pins.set(id, { x: p.x + dx, y: p.y + dy }); }
+      for (const c of was.sketch.circles) if (sel.has(c.id)) pins.set(c.id, { x: c.r, y: 0 });
+      S = solveShape(S, pins) ?? S;
+      state = freedom(S);
+      draw();
+      return;
+    }
     const line = S.sketch.lines.find((l) => l.id === d.id) ?? S.slots.find((k) => k.id === d.id), circle = S.sketch.circles.find((c) => c.id === d.id), arc = S.sketch.arcs.find((c) => c.id === d.id);
     if (line) { shift(line.a); shift(line.b); } else if (arc) { shift(arc.a); shift(arc.b); shift(arc.c); } else if (circle) pins.set(circle.id, { x: dist(pointAt(circle.c)!, t), y: 0 }); else if (pointAt(d.id)) pins.set(d.id, t); else return;
     S = solveShape(S, pins) ?? S;
@@ -574,37 +648,45 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     draw();
   });
   const up = (e: PointerEvent) => {
+    touches.delete(e.pointerId);
     held = false;
     if (right) return;
+    if (pinch) { if (touches.size < 2) pinch = null; return; }
+    svg.classList.remove("panning");
     const d = drag;
     drag = null;
+    // spostare la vista non conclude la figura che si sta disegnando
+    if (d?.kind === "pan") return;
     if (first && e.type === "pointerup" && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 6) { second(anchor(toWorld(e), e), e.altKey); return; }
-    if (d?.kind === "pan" && !d.moved && tool === "select") { sel.clear(); refresh(); }
-    if (d && d.kind !== "pan" && d.moved && JSON.stringify(S) !== d.before) { undo.push(d.before); redo = []; refresh(); }
+    if (!d) return;
+    if (d.kind === "marquee") { marquee = null; refresh(); return; }
+    if (d.kind === "move" && !d.moved && d.only) { sel = new Set([d.only]); refresh(); }
+    if (d.moved && e.type === "pointercancel") { S = JSON.parse(d.before) as Shape; refresh(); return; }
+    if (d.moved && JSON.stringify(S) !== d.before) { undo.push(d.before); redo = []; refresh(); }
   };
   svg.addEventListener("pointerup", up);
   svg.addEventListener("pointercancel", up);
   /** voce Elimina: dice prima quali altre geometrie, quote e vincoli vanno via */
   function removeItem(): MenuItem {
-    const next = removeFromShape(S, sel), frame = S.points.slice(0, 2), one = sel.size === 1 ? [...sel][0]! : "", con = S.sketch.cons.find((c) => c.id === one);
+    const ids = removable(), next = removeFromShape(S, ids), frame = S.points.slice(0, 2), kept = ids.size ? frameIn(sel).map((p) => p.name) : [], one = sel.size === 1 ? [...sel][0]! : "", con = S.sketch.cons.find((c) => c.id === one);
     const all = (s: Shape) => [...s.points, ...s.slots, ...s.sketch.nodes, ...s.sketch.lines, ...s.sketch.circles, ...s.sketch.arcs], left = new Set([...all(next), ...next.sketch.cons].map((x) => x.id));
     // gli estremi di linee e asole vanno via con loro: non serve nominarli
     const ends = new Set([...S.sketch.nodes.filter((x) => !x.mark).map((x) => x.id), ...S.slots.flatMap((k) => [k.a, k.b])]), shapes = all(S).filter((x) => !left.has(x.id) && !sel.has(x.id) && !ends.has(x.id)).map((x) => nameOf(x.id));
     const n = S.sketch.cons.filter((c) => !left.has(c.id) && !sel.has(c.id) && c.type !== "coincident").length, extra = [...shapes, ...(n ? [n === 1 ? "1 quota o vincolo" : `${n} quote o vincoli`] : [])];
     const what = !one ? "la selezione" : con ? (isDim(con) ? "la quota" : "il vincolo") : S.points.some((p) => p.id === one) ? `punto ${nameOf(one)}` : nameOf(one);
-    return { label: `Elimina ${what}${extra.length ? ` (toglie ${listing(extra)})` : ""}`, icon: ICON.delete, key: "Canc", danger: true, run: () => remove(),
-      off: frame.some((p) => sel.has(p.id)) ? `${frame[0]!.name} e ${frame[1]!.name} danno il riferimento dell'elemento: si eliminano dal foglio` : (one === "X" || one === "Y") && "Gli assi del foglio non si eliminano" };
+    return { label: `Elimina ${what}${extra.length || kept.length ? ` (${[extra.length && `toglie ${listing(extra)}`, kept.length && `${kept.join(" e ")} ${kept.length > 1 ? "restano" : "resta"}`].filter(Boolean).join("; ")})` : ""}`, icon: ICON.delete, key: "Canc", danger: true, run: () => remove(),
+      off: !ids.size ? `${frame[0]!.name} e ${frame[1]!.name} danno il riferimento dell'elemento: si eliminano dal foglio` : (one === "X" || one === "Y") && "Gli assi del foglio non si eliminano" };
   }
   svg.addEventListener("contextmenu", (e) => {
     e.preventDefault();
     const touch = (e as PointerEvent).pointerType === "touch";
-    if (touch ? tool !== "select" || !!drag?.moved : held || drag) return;
-    drag = null;
+    if (touch ? touches.size > 1 || tool !== "select" || !!drag?.moved : held || drag) return;
+    drag = null; marquee = null;
     // come Esc: interrompe la figura o la quota che si stava disegnando
     if (picks.length || first) { picks = []; first = null; second0 = null; cursor = null; refresh(); return; }
     if (tool !== "select") setTool("select");
     const w = toWorld(e), point = nearPoint(w), id = (point ? null : labelAt(e)) ?? pick(w);
-    if (!id) sel.clear(); else if (!sel.has(id)) sel = new Set([id]);
+    if (!id) sel.clear(); else if (!sel.has(id) && !partOfSel(id)) sel = new Set([id]);
     refresh();
     const undos: MenuItem[] = [{ label: "Annulla l'ultima modifica", icon: ICON.undo, key: "Ctrl+Z", off: !undo.length && "Niente da annullare", run: () => step(undo, redo) }, { label: "Ripeti", icon: ICON.redo, key: "Ctrl+Y", off: !redo.length && "Niente da ripetere", run: () => step(redo, undo) }];
     if (!id) { openMenu(e.clientX, e.clientY, world ? "Scheletro" : "Editor", [undos, [{ label: "Adatta la vista", icon: ICON.fit, run: fit }], [{ label: "Fine, torna al foglio", run: finish }]]); return; }
@@ -623,6 +705,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
   function keys(e: KeyboardEvent) {
     if ((e.target as HTMLElement).matches("input, select")) return;
     const k = e.key.toLowerCase();
+    if (e.key === " ") { if (!(e.target as HTMLElement).matches("button, summary")) { e.preventDefault(); space = true; } return; }
     if (e.key === "Escape") { if (picks.length || first) { picks = []; first = null; second0 = null; cursor = null; refresh(); } else setTool("select"); return; }
     if (e.ctrlKey || e.metaKey) { if (k === "z" || k === "y") { e.preventDefault(); if (k === "y" || e.shiftKey) step(redo, undo); else step(undo, redo); } else if (k === "s") e.preventDefault(); return; }
     if (k === "delete" || k === "backspace") { e.preventDefault(); remove(); return; }
@@ -630,7 +713,9 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     const t = tools0.find((x) => x.key === k);
     if (t && !e.altKey) setTool(t.id);
   }
+  function released(e: KeyboardEvent) { if (e.key === " ") space = false; }
   document.addEventListener("keydown", keys);
+  document.addEventListener("keyup", released);
   let width = 0;
   const seen = new ResizeObserver(() => { if (Math.abs(svg.clientWidth - width) > 1) { width = svg.clientWidth; fit(); } else draw(); });
   seen.observe(svg);
