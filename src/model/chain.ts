@@ -53,7 +53,7 @@ export function chainTo(d: MechDoc, me: string): ChainStep[] {
 }
 
 /** folle: non lo muovono né un motore, né una trasmissione. Può muoverlo il resto del meccanismo */
-export const isLoose = (d: MechDoc, shaft: string): boolean => !netSource(d, shaft)?.motor && !d.belts.some((b) => b.wheels.some((w) => wheelShaft(d, w) === shaft));
+export const isLoose = (d: MechDoc, shaft: string): boolean => !d.motors.some((m) => !m.belt && m.shaft === shaft) && !d.belts.some((b) => b.wheels.some((w) => wheelShaft(d, w) === shaft));
 
 /** ruota da cui il moto entra in una trasmissione: la più vicina a chi lo dà. Senza niente che la muova non c'è */
 export function leadWheel(d: MechDoc, b: MBelt): MBeltWheel | undefined {

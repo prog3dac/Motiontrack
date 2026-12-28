@@ -31,7 +31,7 @@ await page.waitForFunction(() => /Tre alberi/.test(localStorage.getItem("motiont
 // due clic sulle cerniere: il secondo albero perde il suo motore, e lo dice
 await page.keyboard.press("b");
 await click(20, 0); // il punto mobile non va bene
-assert.match(await toast(), /Una puleggia sta su una cerniera a telaio/);
+assert.match(await toast(), /^\S+ è un punto mobile\. Una puleggia sta su un albero: scegli un supporto/);
 await click(0, 0); await click(120, 0);
 assert.match(await toast(), /Trasmissione T1.*Tolto il motore M2: ora il moto arriva dalla trasmissione/);
 assert.deepEqual(await speeds(), { l1: 60, l2: 60 });

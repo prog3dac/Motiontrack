@@ -3,6 +3,17 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.32.0 · 2026-12-28
+
+- **Scelta dell'albero mentre disegni**: se il supporto porta già altri alberi, accanto all'asta nuova compare **Albero nuovo** o **Calettata su AL1**. Si può ignorare: l'asta resta su un albero folle suo.
+- Anche **pulegge e ruote dentate** chiedono su quale albero andare, se il supporto ne porta più di uno. Prima andavano da sole su quello con il motore.
+- Indicando un albero nella domanda, sul foglio si **evidenzia** con tutto quello che porta.
+- **Simboli**: perno pieno per gli alberi con moto, bianco per quelli folli. Se un supporto porta più alberi si vedono tutti i nomi, e quelli folli hanno il bordo a trattini.
+- Lo strumento **Motore** non toglie più il motore che trova: dice che l'albero ne ha già uno. Su una cerniera mobile tra due aste non mette più il motore a una delle due.
+- **Rifiuti più chiari**: un collegamento non ammesso dice che cosa hai scelto e dove va l'elemento. Nel manuale c'è la tabella «Chi si collega con chi».
+- Prima di togliere un supporto o una guida il programma **elenca tutto quello che va via** e aspetta conferma, anche con un secondo Canc.
+- Corretto: Esc subito dopo aver aperto un menu dal foglio lasciava il menu aperto.
+
 ## 0.31.1 · 2026-12-28
 
 - Trascinando un'asta calettata gira anche la **camma** sullo stesso albero: la fase avanza dello stesso angolo e il cedente si porta alla nuova alzata, con lo stesso raggio base. Prima la camma restava ferma e il suo angolo con l'asta cambiava.

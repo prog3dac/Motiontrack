@@ -38,6 +38,7 @@ import { imageData, loadImage, pack, unpack } from "./images";
 import { MANUAL_PARTS, renderManual } from "./manual";
 import { branch, buildTree, carried, hiddenBy, type TreeKind, type TreeNode } from "../model/tree";
 import { type ChainStep, chainTo, isLoose, isMoved, leadWheel, netSource, shaftInfos } from "../model/chain";
+import { refuse, type Rule, whatIs } from "../model/rules";
 import { closeMenu, isRight, listing, type MenuGroups, type MenuItem, openMenu } from "./menu";
 import { initNews, openNews } from "./news";
 import { beltExtent, bounds, camExtent, drawMechanism, followerShape, drawSkeleton, fmt, hull, type Pt, thumbnail } from "./render";
@@ -121,6 +122,12 @@ export function start() {
   let drag: Drag = null, hoverSnap = false;
   /** collegamento indicato nel pannello, da mettere in evidenza sul foglio */
   let spot: Joint | null = null;
+  /** albero indicato in un menu, evidenziato sul foglio con i suoi elementi */
+  let lit: string | null = null;
+  /** asta appena disegnata da un supporto con altri alberi: accanto compare la scelta, finché non si fa altro */
+  let offer: { link: string; fresh: boolean } | null = null;
+  /** selezione per cui Canc ha già elencato quello che va via */
+  let asked = "";
   /** tratto di un movimento voluto di cui si sta scegliendo la posizione sul foglio */
   let pick: { motion: string; step: number } | null = null;
   /** la modifica toglie proprio un attuatore o un movimento: non serve avvisare */
@@ -492,7 +499,7 @@ export function start() {
       show: new Set([...doc.points, ...doc.links, ...doc.cylinders, ...doc.cams, ...doc.belts, ...doc.guides, ...doc.motors, ...doc.slides, ...doc.motions, ...doc.shafts].map((e) => e.id).filter((id) => !sees(id))) })}</g>` : "";
     return faint + drawMechanism(doc, posAt(s), {
       turn,
-      k: 1 / view.k, show: seen, frames: !offKinds.has("support"), sel: forFile ? undefined : spot ? new Set([...sel, ...(spot.type === "hinge" ? [spot.element, ...spot.others] : spot.type === "motor" ? [spot.link] : [])]) : sel, bad: forFile ? undefined : bad, names: opts.names, tags: opts.tags, lengths: opts.lengths && !s,
+      k: 1 / view.k, show: seen, frames: !offKinds.has("support"), sel: forFile ? undefined : lit ? new Set([lit, ...linksOn(doc, lit).map((l) => l.id)]) : spot ? new Set([...sel, ...(spot.type === "hinge" ? [spot.element, ...spot.others] : spot.type === "motor" ? [spot.link] : [])]) : sel, bad: forFile ? undefined : bad, names: opts.names, tags: opts.tags, lengths: opts.lengths && !s,
       traces: traces(), vectors: vectors(s), travel: travels(), loads: opts.loads, locks: !s && !forFile, motions: !forFile, over: doc.skeletonFront ? `<g class="m-skel-front">${skeletonTag()}</g>` : "", tints: opts.tints ? tints : undefined,
       colors: new Map(doc.points.filter((p) => p.trace).map((p) => [p.id, colorOf(p.id)])),
     });
@@ -517,6 +524,7 @@ export function start() {
     viewport.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.k})`);
     viewport.innerHTML = (doc.skeletonFront ? "" : skeletonTag()) + mechanism(s) + extra;
     drawGrid();
+    placeOffer();
     $("#zoom-level").textContent = `${Math.round(view.k * 50)}%`;
     if (s) {
       const frac = s.t / cycle!.period;
@@ -554,6 +562,7 @@ export function start() {
   }
   function refresh() {
     spot = null; // il pannello si rifà: la riga indicata non c'è più
+    lit = null; offer = null; asked = "";
     app.classList.toggle("simulating", sim);
     stage.classList.toggle("hide-grid", !opts.grid);
     if (pick && (sim || !doc.motions.some((m) => m.id === pick!.motion && m.law[pick!.step]))) pick = null;
@@ -868,7 +877,12 @@ export function start() {
     slots.unshift(...doc.slots.filter((k) => !linkOf(doc, k.link)!.points.includes(p.id)).map((k): [string, string] => [`slot:${k.id}`, `Perno nell'asola ${k.name}`]));
     const now = p.kind === "ground" ? "ground" : !g ? "free" : g.on.type === "ground" ? "guide" : g.on.type === "slot" ? `slot:${g.on.slot}` : `${g.on.link}/${g.on.a}/${g.on.b}`;
     if (g?.on.type === "link" && !slots.some(([v]) => v === now)) slots.push([now, `Corsoio lungo ${pointOf(doc, g.on.a)!.name}–${pointOf(doc, g.on.b)!.name}`]);
-    out.push(choice("Vincolo", now, [...kinds, ...slots], (v) => setKind(p.id, v)));
+    out.push(choice("Vincolo", now, [...kinds, ...slots], (v) => {
+      // la voce ne nomina solo alcuni: se sono di più si elencano tutti prima
+      const lost = p.kind === "ground" && v !== now ? losses(() => setKind(p.id, v), [p.id]) : [];
+      if (lost.length > 3) { askLoss(`Togliendo il supporto ${p.name}`, lost, () => { meant = true; edit(() => setKind(p.id, v)); }); return false; }
+      setKind(p.id, v);
+    }));
     if (g?.on.type === "ground") {
       const on = g.on;
       if (!linksAt(doc, p.id).length && !doc.cylinders.some((c) => c.a === p.id || c.b === p.id)) out.push(note("La guida c'è, ma il corsoio è vuoto: disegna un'asta o un cilindro fino a qui."));
@@ -894,7 +908,10 @@ export function start() {
     // tolto il punto, un'asta con due soli punti e un cilindro non esistono più: il pulsante lo dice
     const lost = [...doc.links.filter((x) => x.points.includes(p.id) && x.points.length < 3 && !isCamBody(doc, x)).map((x) => linkTitle(x).replace(/^./, (c) => c.toLowerCase())), ...doc.cylinders.filter((c) => c.a === p.id || c.b === p.id).map((c) => `cilindro ${c.name}`), ...doc.cams.filter((c) => c.point === p.id || c.pivot === p.id).map((c) => `camma ${c.name}`), ...doc.motors.filter((m) => m.pivot === p.id && !m.belt).map((m) => `motore ${m.name}`)];
     out.push(el("div", { className: "actions" },
-      button(`Elimina ${pointTitle(p).split(" ")[0]!.toLowerCase()}${lost.length === 1 ? ` e ${lost[0]}` : lost.length ? ` e ${lost.length} elementi collegati` : ""}`, () => edit(() => removeItems(doc, new Set([p.id]))), "danger")));
+      button(`Elimina ${pointTitle(p).split(" ")[0]!.toLowerCase()}${lost.length === 1 ? ` e ${lost[0]}` : lost.length ? ` e ${lost.length} elementi collegati` : ""}`, () => {
+        const drop = () => removeItems(doc, new Set([p.id])), all = losses(drop, [p.id, ...doc.guides.filter((x) => x.point === p.id).map((x) => x.id)]), go = () => { meant = true; edit(drop); };
+        if (lost.length > 1) askLoss(`Eliminando ${pointTitle(p).replace(/^./, (c) => c.toLowerCase())}`, all, go); else edit(drop);
+      }, "danger")));
     return out;
   }
   const nameOf = (id: string, d = doc): string => { const l = linkOf(d, id); return l && isCamBody(d, l) ? nameOf(d.cams.find((c) => c.link === id)!.id, d) : l ? linkTitle(l, d).replace(/^./, (c) => c.toLowerCase()) : cylinderOf(d, id) ? `cilindro ${cylinderOf(d, id)!.name}` : beltOf(d, id) ? `trasmissione ${beltOf(d, id)!.name}` : `camma ${camOf(d, id)!.name}`; };
@@ -1006,12 +1023,25 @@ export function start() {
     const still = held.find((p) => p.locked);
     if (still) { toast(`La cerniera ${still.name} ha il vincolo Fisso: toglilo prima dal suo pannello`); return; }
     const [p] = held;
+    // quello che va via si elenca prima: un secondo Canc conferma
+    const free = () => freePoints(doc, new Set(held.map((x) => x.id))), lost = losses(free, [...sel, ...doc.guides.filter((g) => sel.has(g.point)).map((g) => g.id)]), key = [...sel].join();
+    if (lost.length && asked !== key) {
+      askLoss(held.length > 1 ? "Togliendo i vincoli dai punti scelti" : p!.kind === "ground" ? `Togliendo il supporto ${p!.name}` : `Togliendo la guida di ${p!.name}`, lost, removeSelection, "Canc");
+      asked = key;
+      return;
+    }
     const what = held.length > 1 ? "Tolti i vincoli dai punti scelti" : p!.kind === "ground" ? `Tolta la cerniera a telaio da ${p!.name}` : `${p!.name} non scorre più sulla guida`;
     const cams = doc.cams.map((c) => c.name);
-    edit(() => freePoints(doc, new Set(held.map((x) => x.id))));
-    const also = lostCams(cams);
+    meant = lost.length > 0;
+    edit(free);
+    const also = lost.length ? "" : lostCams(cams);
     if (!held.some((x) => pointOf(doc, x.id))) { toast(what + also); return; }
     toast(`${what}${also}. Premi ancora Canc per eliminare ${held.length > 1 ? "i punti" : "il punto"}`);
+  }
+  /** elenca tutto quello che va via, accanto al punto scelto; `go` lo toglie */
+  function askLoss(title: string, lost: string[], go: () => void, key?: string) {
+    const p = doc.points.find((x) => sel.has(x.id)), box = canvas.getBoundingClientRect(), at = p ? { x: box.left + view.x + p.x * view.k, y: box.top + view.y - p.y * view.k } : { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    openMenu(at.x + 16, at.y + 16, `${title} ${lost.length > 1 ? "vanno" : "va"} via anche: ${lost.join(", ")}`, [[{ label: "Togli tutto", icon: ICON.delete, ...(key ? { key } : {}), danger: true, run: () => { asked = [...sel].join(); go(); } }, { label: "Lascia com'è", run: () => { asked = ""; } }]]);
   }
   function setKind(id: string, v: string) {
     const p = pointOf(doc, id)!;
@@ -2247,19 +2277,36 @@ export function start() {
   // --- trasmissioni ------------------------------------------------------------------------
   /** trasmissione a cui lo strumento sta aggiungendo un centro */
   let growing: string | null = null;
-  type Center = { point?: string; link?: string; at: Pt };
+  /** `shaft` è l'albero scelto quando il supporto ne porta più di uno, "" per uno nuovo */
+  type Center = { point?: string; link?: string; shaft?: string; at: Pt };
   /** centro sotto il puntatore: una cerniera a telaio, quella di un elemento che gira, o un posto vuoto. Testo se non va bene */
   function centerAt(w: Pt, e: { altKey: boolean }): Center | string {
-    const h = asLink(hit(w));
-    if (h?.type === "point") return h.p.kind === "ground" ? { point: h.p.id, at: { x: h.p.x, y: h.p.y } } : "Una puleggia sta su una cerniera a telaio: scegline una, o un posto vuoto";
+    const h = asLink(hit(w)), rule: Rule = tool === "gear" ? "gear" : "pulley";
+    if (h?.type === "point") return h.p.kind === "ground" ? { point: h.p.id, at: { x: h.p.x, y: h.p.y } } : refuse(doc, rule, h.p.id);
     if (h?.type === "link") {
       const p = shaftOf(doc, h.l.shaft)?.at;
-      return p ? { point: p, link: h.l.id, at: { x: pointOf(doc, p)!.x, y: pointOf(doc, p)!.y } } : "Questo elemento non gira attorno a una cerniera a telaio";
+      return p ? { point: p, link: h.l.id, at: { x: pointOf(doc, p)!.x, y: pointOf(doc, p)!.y } } : refuse(doc, rule, h.l.id);
     }
     const at = snapPt(w, e);
     return { at };
   }
-  const wheelOf = (c: Center, d: number, out = false, z?: number): MBeltWheel => ({ point: c.point ?? addPoint(doc, c.at.x, c.at.y, "ground").id, ...(c.link ? { link: c.link } : {}), d, ...(out ? { out: true } : {}), ...(z ? { z } : {}) });
+  /** su quale albero va la ruota, se il supporto ne porta più di uno: true se lo sta chiedendo, e poi riparte da `go` */
+  function askWheel(c: Center, go: (c: Center) => void): boolean {
+    const here = c.point && !c.link && c.shaft === undefined ? shaftsAt(doc, c.point).filter((s) => !isRoller(doc, s.id)) : [];
+    if (here.length < 2) return false;
+    const box = canvas.getBoundingClientRect();
+    openMenu(box.left + view.x + c.at.x * view.k + 16, box.top + view.y - c.at.y * view.k + 16, `Su quale albero va la ruota in ${pointOf(doc, c.point!)!.name}?`,
+      [here.map((s) => shaftItem(s, () => go({ ...c, shaft: s.id }))), [{ label: "Un albero nuovo", run: () => go({ ...c, shaft: "" }) }]]);
+    render();
+    return true;
+  }
+  /** centro da controllare con `beltBar` */
+  const barOf = (c: Center) => (c.point ? [{ point: c.point, ...(c.link ? { link: c.link } : {}), ...(c.shaft !== undefined ? { shaft: c.shaft } : {}) }] : []);
+  /** un albero nuovo nasce prima della sua ruota: `keep` lo tiene finché la ruota non c'è */
+  const settled = () => { for (const b of doc.belts) for (const w of b.wheels) { const s = shaftOf(doc, w.shaft); if (s && newShafts.has(s.id)) delete s.keep; } newShafts.clear(); };
+  const newShafts = new Set<string>();
+  const shaftFor = (c: Center) => { if (c.shaft !== "") return c.shaft; const s = addShaft(doc, c.point!, true); newShafts.add(s.id); return s.id; };
+  const wheelOf = (c: Center, d: number, out = false, z?: number): MBeltWheel => ({ point: c.point ?? addPoint(doc, c.at.x, c.at.y, "ground").id, ...(c.link ? { link: c.link } : {}), ...(c.shaft !== undefined ? { shaft: shaftFor(c)! } : {}), d, ...(out ? { out: true } : {}), ...(z ? { z } : {}) });
   /** il motore che il condotto aveva non serve più: va detto */
   const yielded = (lost: MMotor[]) => (lost.length ? `. ${lost.length > 1 ? "Tolti i motori" : "Tolto il motore"} ${listing(lost.map((m) => m.name!))}: ora il moto arriva dalla trasmissione` : "");
   const tidyD = (n: number) => { const s = n >= 20 ? 5 : n >= 4 ? 1 : 0.1; return Math.max(0.1, Math.round((Math.floor(n / s + 1e-9) * s) * 10) / 10); };
@@ -2288,18 +2335,21 @@ export function start() {
       let m = "";
       // se il secondo centro non si può spostare è il modulo ad adattarsi, anche fuori serie
       if (typeof r === "string") { belt.module = L / z; alignBelts(doc); } else { doc = r.doc; m = movedText(r.moved); }
+      settled();
       made = belt.id;
       toast(`Ingranaggi ${belt.name}: i denti nel pannello danno il rapporto${m ? `. Si sposta ${m} per avere un modulo unificato` : ""}${yielded(lost)}`);
     }, true);
     if (made) { setTool("select"); sel = new Set([made]); refresh(); }
   }
   function finishBelt(from: Center, to: Center) {
-    const no = beltBar(doc, [from, to].flatMap((c) => (c.point ? [{ point: c.point, ...(c.link ? { link: c.link } : {}) }] : [])));
+    if (askWheel(from, (c) => finishBelt(c, to)) || askWheel(to, (c) => finishBelt(from, c))) return;
+    const no = beltBar(doc, [from, to].flatMap(barOf));
     if (no) { toast(no); render(); return; }
     if (tool === "gear") { finishGears(from, to); return; }
     let made = "";
     edit(() => {
       const d = tidyD(dist(from.at, to.at) * 0.36), { belt, lost } = addBelt(doc, [wheelOf(from, d), wheelOf(to, d)]);
+      settled();
       made = belt.id; sel = new Set([made]);
       toast(`Trasmissione ${belt.name}: i diametri nel pannello danno il rapporto${yielded(lost)}`);
     });
@@ -2307,13 +2357,16 @@ export function start() {
   }
   /** aggiunge un centro alla trasmissione, con il primo diametro e il primo lato con cui la cinghia passa */
   function growBelt(id: string, c: Center) {
-    const b = beltOf(doc, id)!, no = c.point ? beltBar(doc, [{ point: c.point, ...(c.link ? { link: c.link } : {}) }], b) : null;
+    const b = beltOf(doc, id)!;
+    if (!b.wheels.some((w) => w.point === c.point) && askWheel(c, (x) => growBelt(id, x))) return;
+    const no = c.point ? beltBar(doc, barOf(c), b) : null;
     if (no) { toast(no); return; }
     if (b.module) { growGears(b, c); return; }
     edit(() => {
       const w = wheelOf(c, b.wheels[b.wheels.length - 1]!.d), fits = [1, 0.7, 0.5, 0.35].flatMap((k) => [false, true].map((out) => ({ d: tidyD(w.d * k), out }))).find((x) => typeof beltRun(doc, { ...b, wheels: [...b.wheels, { point: w.point, d: x.d, ...(x.out ? { out: true } : {}) }] }) !== "string");
       if (fits) { w.d = fits.d; if (fits.out) w.out = true; }
       const lost = addWheel(doc, id, w);
+      settled();
       toast(`${pointOf(doc, w.point)!.name} è nella trasmissione ${b.name}${w.out ? ", con la cinghia che passa all'esterno: gira al contrario" : ""}${yielded(lost)}`);
     });
     setTool("select"); sel = new Set([id]); refresh();
@@ -2325,7 +2378,7 @@ export function start() {
     edit(() => {
       const w = wheelOf(c, b.module! * z, false, z), lost = addWheel(doc, b.id, w), r = applyGears(doc, b.id, () => {}, b.wheels.filter((x) => x !== w).map((x) => x.point));
       if (typeof r === "string") { toast(r); return false; }
-      doc = r.doc;
+      doc = r.doc; settled();
       const m = movedText(r.moved);
       toast(`${pointOf(doc, w.point)!.name} ingrana con ${pointOf(doc, last.point)!.name}, con ${z} denti${m ? `. Si sposta ${m}` : ""}${yielded(lost)}`);
     }, true);
@@ -2374,16 +2427,19 @@ export function start() {
         sel = new Set([p.id]);
       });
     } else if (tool === "motor") {
-      const at = h?.type === "point" && h.p.kind === "ground" ? h.p : null, l = h?.type === "link" ? h.l : h?.type === "point" && !at ? linksAt(doc, h.p.id).find((x) => x.shaft) : undefined;
+      const at = h?.type === "point" && h.p.kind === "ground" ? h.p : null, l = h?.type === "link" ? h.l : h?.type === "point" && !at ? (linksAt(doc, h.p.id).length > 1 ? undefined : linksAt(doc, h.p.id).find((x) => x.shaft)) : undefined;
       const here = at ? shaftsAt(doc, at.id) : l?.shaft ? [shaftOf(doc, l.shaft)!] : [];
-      if (!at && !here.length) { toast("Il motore va su un supporto, cioè una cerniera a telaio, o su un'asta che gira attorno a uno"); return; }
+      if (!at && !here.length) { toast(refuse(doc, "motor", h?.type === "point" ? h.p.id : h?.type === "link" ? h.l.id : undefined)); return; }
       if (here.length > 1) {
         // più alberi sullo stesso centro: quale muovere lo sceglie chi disegna
-        openMenu(e.clientX, e.clientY, `Quale albero muove il motore in ${at!.name}?`, [here.map((s) => motorItem(s.id, `${s.name}, ${linksOn(doc, s.id).length ? `con ${onShaft(s.id)}` : "vuoto"}`))]);
+        openMenu(e.clientX + 30, e.clientY, `Quale albero muove il motore in ${at!.name}?`, [here.map((s) => { const m = motorOn(doc, s.id); return shaftItem(s, () => edit(() => { putMotor(s.id); sel = new Set([linksOn(doc, s.id)[0]?.id ?? s.id]); }), m && (m.belt ? drivenWhy(m) : `Ha già il motore ${m.name}`)); })]);
         return;
       }
+      // come per il supporto: lo strumento non toglie quello che c'è già
+      const has = here[0] && motorOn(doc, here[0].id);
+      if (has) { sel = new Set([l?.id ?? linksOn(doc, here[0]!.id)[0]?.id ?? here[0]!.id]); refresh(); toast(has.belt ? drivenWhy(has) : `L'albero ${here[0]!.name} ha già il motore ${has.name}: un albero ne porta uno solo. Per toglierlo usa il suo pannello`); return; }
       // su un supporto ancora vuoto nascono l'albero e il suo motore
-      edit(() => { const s = here[0] ?? addShaft(doc, at!.id); toggleMotor(s.id); sel = new Set([l?.id ?? linksOn(doc, s.id)[0]?.id ?? s.id]); });
+      edit(() => { const s = here[0] ?? addShaft(doc, at!.id); putMotor(s.id); sel = new Set([l?.id ?? linksOn(doc, s.id)[0]?.id ?? s.id]); });
     } else if (tool === "trace") {
       if (!h || h.type === "cylinder" || h.type === "slot") { toast("Fai clic su un'asta o su un punto"); return; }
       edit(() => {
@@ -2395,7 +2451,7 @@ export function start() {
   /** mette o toglie l'attuatore su guida da un corsoio */
   function toggleSlide(id: string) {
     const s = slideAt(doc, id);
-    if (guideOf(doc, id)?.on.type !== "ground") { toast("L'attuatore su guida muove un corsoio a guida fissa. Per il resto trascina tra due punti"); return; }
+    if (guideOf(doc, id)?.on.type !== "ground") { toast(refuse(doc, "slide", id)); return; }
     meant = !!s;
     edit(() => { if (s) { doc.slides = doc.slides.filter((x) => x !== s); prune(doc); } else addSlide(doc, id); sel = new Set([id]); });
   }
@@ -2426,6 +2482,8 @@ export function start() {
     if (tool === "cam") { finishCam(s.id, s.from, w, e); return; }
     const end = asLink(hit(w)), to = end?.type === "point" ? end.p : end?.type === "slot" ? nearestInSlot(pathOfSlot(end.s), w) : snapPt(w, e);
     if (dist(s.from, to) < 1e-6 || (end?.type === "point" && end.p.id === s.id)) { render(); return; }
+    let made = "";
+    const shafts = new Set(doc.shafts.map((x) => x.id));
     edit(() => {
       const endLink = end?.type === "link" && end.l.id !== s.link && !(s.id && end.l.points.includes(s.id)) ? end.l : null;
       const inSlot = (id: string, at: Pt) => { const k = slotOf(doc, id)!, q = nearestInSlot(pathOfSlot(k), at), p = addPoint(doc, q.x, q.y); putInSlot(doc, p.id, k.id); return p; };
@@ -2438,7 +2496,38 @@ export function start() {
       if (tool === "actuator") retagCylinder(doc, cylinderOf(doc, l.id)!);
       if (had.has(l.id) && !sees(l.id)) { toast(`Tra questi due punti c'è già ${nameOf(l.id)}, ma ora è nascosto`); return false; }
       sel = new Set([l.id]);
+      if (!piston && !had.has(l.id)) made = l.id;
     });
+    // l'albero nuovo o quello vuoto trovato sul supporto è già una risposta: la scelta si può ignorare
+    const own = made && shaftOf(doc, linkOf(doc, made)?.shaft);
+    if (own && (shafts.has(own.id) || otherShafts(own).length)) { offer = { link: made, fresh: !shafts.has(own.id) }; render(); }
+  }
+  const otherShafts = (s: MShaft) => coaxialShafts(doc, s.at).filter((x) => x !== s && !isRoller(doc, x.id));
+  /** scelta dell'albero accanto all'asta appena disegnata. Segue la vista e sparisce appena si fa altro */
+  function placeOffer() {
+    const l = offer && !sim ? linkOf(doc, offer.link) : undefined, own = shaftOf(doc, l?.shaft);
+    let box = document.querySelector<HTMLElement>("#shaft-offer");
+    if (!offer || !l || !own || pending) { box?.remove(); return; }
+    if (box?.dataset.link !== l.id) {
+      box?.remove();
+      const { fresh } = offer, item = (label: string, on: boolean, run: () => void, shaft?: string) => {
+        const b = button(label, () => { if (on) { offer = null; render(); } else edit(run); });
+        b.setAttribute("aria-pressed", String(on));
+        const light = (x: boolean) => () => { lit = x && shaft ? shaft : null; if (offer) render(); };
+        b.onpointerenter = light(true); b.onpointerleave = light(false); b.onfocus = light(true); b.onblur = light(false);
+        return b;
+      };
+      const keyed = (s: MShaft) => `Calettata su ${s.name}`;
+      box = el("div", { id: "shaft-offer" }, item("Albero nuovo", fresh, () => loosen(l.id)), ...(fresh ? [] : [item(keyed(own), true, () => {}, own.id)]), ...otherShafts(own).slice(0, 4).map((s) => item(keyed(s), false, () => keyTo([l.id], s.id), s.id)));
+      box.dataset.link = l.id;
+      box.setAttribute("role", "group"); box.setAttribute("aria-label", `Albero di ${nameOf(l.id)}`);
+      stage.append(box);
+    }
+    // accanto alla metà dell'asta, dal lato che resta libero sotto
+    const [a, b] = corePoints(doc, l).map((id) => pointOf(doc, id)!) as [MPoint, MPoint], L = dist(a, b) || 1, side = a.x <= b.x ? 1 : -1;
+    const x = view.x + ((a.x + b.x) / 2 + (side * (b.y - a.y) * 22) / L / view.k) * view.k, y = view.y - ((a.y + b.y) / 2 - (side * (b.x - a.x) * 22) / L / view.k) * view.k;
+    box.style.left = `${Math.max(8, Math.min(b.y - a.y > 0 === a.x <= b.x ? x : x - box.offsetWidth, canvas.clientWidth - box.offsetWidth - 8))}px`;
+    box.style.top = `${Math.max(8, Math.min(y, canvas.clientHeight - box.offsetHeight - 8))}px`;
   }
   /** tipo che lo strumento Camma dà alle camme nuove */
   let camKind: CamType = "roller";
@@ -2461,14 +2550,14 @@ export function start() {
     if (p && p.id === start) { render(); return; }
     const g = p && guideOf(doc, p.id);
     if (p && (p.kind === "ground" || doc.cams.some((c) => c.point === p.id) || (g && g.on.type !== "ground") || (start && linksAt(doc, start).some((l) => l.points.includes(p.id))))) {
-      toast(p.kind === "ground" ? "Il cedente deve potersi muovere: scegli un punto non fissato a telaio" : "Questo punto non può essere mosso da una camma"); return;
+      const by = doc.cams.find((c) => c.point === p.id);
+      toast(by ? `${p.name} è già mosso dalla camma ${by.name}. Un punto segue una camma sola: scegline un altro` : `${p.kind === "ground" || (g && g.on.type !== "ground") ? whatIs(doc, p.id) : `${p.name} sta su un elemento che gira sullo stesso supporto della camma`}. Il cedente deve potersi muovere rispetto alla camma: scegli un altro punto`); return;
     }
     if (start && !linear && shaft === undefined && dist(pointOf(doc, start)!, to) * view.k >= 12) {
       const follower = (l: MLink) => (p ? l.points.includes(p.id) : h?.type === "link" && h.l.id === l.id);
       const here = shaftsAt(doc, start).filter((s) => !linksOn(doc, s.id).some(follower));
       if (here.length > 1) {
-        const pick = (id: string, label: string): MenuItem => ({ label, run: () => finishCam(start, from, w, e, id) });
-        openMenu(e.clientX, e.clientY, `Su quale albero va la camma in ${pointOf(doc, start)!.name}?`, [here.map((s) => pick(s.id, `${s.name}, ${linksOn(doc, s.id).length ? `con ${onShaft(s.id)}` : "vuoto"}`)), [pick("", "Un albero nuovo")]]);
+        openMenu(e.clientX, e.clientY, `Su quale albero va la camma in ${pointOf(doc, start)!.name}?`, [here.map((s) => shaftItem(s, () => finishCam(start, from, w, e, s.id))), [{ label: "Un albero nuovo", run: () => finishCam(start, from, w, e, "") }]]);
         render();
         return;
       }
@@ -2496,7 +2585,7 @@ export function start() {
     setTool("select"); sel = new Set([made]); refresh(); fit();
     // a che cosa si è legata, e il motore nato con lei: sul foglio non si nota
     const cam = camOf(doc, made)!, axle = shaftOf(doc, linkOf(doc, cam.link)!.shaft), mates = axle ? linksOn(doc, axle.id).filter((l) => l.id !== cam.link) : [];
-    if (axle && start && (mates.length || motor)) toast(`Camma ${cam.name} sull'albero ${axle.name}${mates.length ? `, con ${listing(mates.map((l) => nameOf(l.id)))}` : ""}${motor ? `. Aggiunto il motore ${motor.name}` : ""}`);
+    if (axle && ((start && mates.length) || motor)) toast(`Camma ${cam.name} sull'albero ${axle.name}${mates.length ? `, con ${listing(mates.map((l) => nameOf(l.id)))}` : ""}${motor ? `. Aggiunto il motore ${motor.name}` : ""}`);
   }
   /** camma a disco attorno a O, sull'albero scelto o su uno nuovo. Ha un corpo suo, così l'asta calettata con lei resta sul foglio; due camme sullo stesso albero lo condividono */
   function discCam(O: MPoint, Q: MPoint, shaft: string | undefined, round: (v: number) => number): MCam {
@@ -2566,6 +2655,7 @@ export function start() {
     right = isRight(e); held = !right && e.button === 0;
     (document.activeElement as HTMLElement | null)?.blur?.();
     $("#issues-panel").hidden = true;
+    if (offer) { offer = null; lit = null; render(); }
     for (const d of document.querySelectorAll<HTMLDetailsElement>("details.menu[open]")) d.open = false;
     canvas.setPointerCapture(e.pointerId);
     if (e.pointerType === "touch") {
@@ -2599,8 +2689,8 @@ export function start() {
     }
     if (tool === "cam" && !pending) {
       const h = hit(w), slides = h?.type === "point" && guideOf(doc, h.p.id)?.on.type === "ground";
-      if (camLinear && h?.type === "point" && !slides) { toast("Una camma lineare trasla: parti da un corsoio su guida fissa o da un punto vuoto"); return; }
-      if (h?.type === "point" && h.p.kind !== "ground" && !slides) { toast("La camma gira attorno a una cerniera a telaio: parti da lì o da un punto vuoto"); return; }
+      if (camLinear && h?.type === "point" && !slides) { toast(refuse(doc, "plate", h.p.id)); return; }
+      if (h?.type === "point" && h.p.kind !== "ground" && !slides) { toast(refuse(doc, "cam", h.p.id)); return; }
     }
     if (tool === "belt" || tool === "gear") {
       if (pending) return;
@@ -3034,6 +3124,8 @@ export function start() {
     setTool(t); if (rail !== "draw") { rail = "draw"; renderPalette(); }
     begin(h, w, e); refresh();
   } });
+  /** un albero da scegliere in un menu: indicandolo si evidenzia sul foglio */
+  const shaftItem = (s: MShaft, run: () => void, off?: string | false): MenuItem => ({ label: `${s.name}, ${linksOn(doc, s.id).length ? `con ${onShaft(s.id)}` : "vuoto"}`, off, run, show: (on) => { lit = on ? s.id : null; render(); } });
   const motorItem = (shaft: string, label = "Motore"): MenuItem => { const m = motorOn(doc, shaft); return m?.belt ? { label, checked: false, off: drivenWhy(m), run: () => {} } : { checked: !!m, run: () => edit(() => toggleMotor(shaft)), label: taking(label, () => toggleMotor(shaft), m ? [m.id] : []) }; };
   /** calettare su un altro albero con lo stesso centro, o rendere folle */
   const shaftItems = (link: string): MenuItem[] => {
@@ -3050,8 +3142,10 @@ export function start() {
     const railName = slotName ? `Perno nell'asola ${slotOf(doc, slotName)!.name}` : a && b ? `Corsoio lungo ${pointOf(doc, a)!.name}–${pointOf(doc, b)!.name}` : "Corsoio su guida fissa";
     const kind = (k: "free" | "ground" | "rail", label: string): MenuItem => {
       const set = () => setKind(id, k === "rail" ? rail0 : k), now = k === kindNow;
-      return { label: now ? label : taking(label, set, [id, ...doc.guides.filter((g) => g.point === id).map((g) => g.id)]), radio: true, checked: now, off: !now && still, run: () => { if (!now) edit(set); } };
+      return { label: now ? label : taking(label, set, [id, ...doc.guides.filter((g) => g.point === id).map((g) => g.id)]), radio: true, checked: now, off: !now && still, run: () => { if (!now) listed(`Togliendo il vincolo da ${p.name}`, set); } };
     };
+    // la voce ne nomina solo alcuni: se sono di più si elencano tutti prima
+    const listed = (title: string, fn: () => void) => { const lost = losses(fn, [id, ...doc.guides.filter((g) => g.point === id).map((g) => g.id)]); if (lost.length > 3) askLoss(title, lost, () => { meant = true; edit(fn); }); else edit(fn); };
     const shafts = p.kind === "ground" ? shaftsAt(doc, id) : [], shared = sharedPoints(doc, new Set([id])).length > 0, slide = slideAt(doc, id);
     const seenAll = !seen || ownersOf(doc, id).every((o) => sees(o.id)), drop = () => removeItems(doc, new Set([id]));
     return [
@@ -3064,7 +3158,7 @@ export function start() {
         p.kind === "ground" && { label: "Fisso: non si sposta sul foglio", checked: !!p.locked, run: () => edit(() => { const q = pointOf(doc, id)!; if (q.locked) delete q.locked; else q.locked = true; }, true) },
         p.kind !== "ground" && { label: "Mostra traiettoria e grafico", checked: p.trace, run: () => edit(() => { const q = pointOf(doc, id)!; q.trace = !q.trace; }) }],
       [shared && { label: taking("Separa gli elementi uniti qui", () => splitAll(doc, id), [id]), icon: ICON.split, run: () => { edit(() => splitAll(doc, id), true); toast(`Separati gli elementi uniti in ${p.name}. Restano dove sono finché non li trascini`); } },
-        { label: taking(`Elimina ${pointTitle(p).replace(/^./, (c) => c.toLowerCase())}`, drop, [id, ...doc.guides.filter((g) => g.point === id).map((g) => g.id)]), icon: ICON.delete, danger: true, off: still || (!seenAll && "Serve anche a un elemento nascosto"), run: () => edit(drop) }],
+        { label: taking(`Elimina ${pointTitle(p).replace(/^./, (c) => c.toLowerCase())}`, drop, [id, ...doc.guides.filter((g) => g.point === id).map((g) => g.id)]), icon: ICON.delete, danger: true, off: still || (!seenAll && "Serve anche a un elemento nascosto"), run: () => listed(`Eliminando ${pointTitle(p).replace(/^./, (c) => c.toLowerCase())}`, drop) }],
     ];
   }
   /** aste, cilindri, asole e camme: `under` sono le aste coperte da quello su cui si è fatto clic */
