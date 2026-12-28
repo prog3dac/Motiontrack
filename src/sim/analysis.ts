@@ -1,4 +1,5 @@
 /** Gradi di libertà e controllo del meccanismo. */
+import { isMoved } from "../model/chain";
 import { activeMotions, corePoints, type MechDoc, dist, driverIds, driverName, guideOf, isDriving, linkOf, type MMotor, type MotionStep, motionOf, pointOf, slotOf, targetId, targetName, usedPoints } from "../model/doc";
 import { beltLoops, beltNet, beltRun, beltsAt } from "../model/belts";
 import { motorAt, shaftGroups, shaftLinks } from "../model/shafts";
@@ -82,7 +83,11 @@ export function analyse(doc: MechDoc): Analysis {
     else if (shafts.length < 2) warn(`La trasmissione ${b.name} muove meno di due alberi: attacca un'asta o una camma ai suoi centri.`, ids);
     else if (!shafts.every((w) => motorAt(doc, w.link!))) {
       const led = doc.motors.find((m) => shafts.some((w) => beltNet(doc, w.link!).has(shaftLinks(doc, m.link)[0]!.id)));
-      err(led ? `La trasmissione ${b.name} non gira: il motore ${led.name ?? ""} segue un movimento voluto. Fissalo come legge propria.` : `La trasmissione ${b.name} non ha un motore: mettilo su uno dei suoi alberi.`, ids);
+      // un motore in più su un albero che si muove già bloccherebbe il meccanismo
+      const moved = shafts.find((w) => isMoved(doc, w.link!));
+      err(led ? `La trasmissione ${b.name} non gira: il motore ${led.name ?? ""} segue un movimento voluto. Fissalo come legge propria.`
+        : moved ? `La trasmissione ${b.name} non gira: l'albero ${linkOf(doc, moved.link!)!.shaft ?? ""} in ${pointOf(doc, moved.point)!.name} lo muove già il meccanismo, ma una trasmissione prende il moto solo da un albero con il motore. Falla partire da quello.`
+        : `La trasmissione ${b.name} non ha un motore: mettilo su uno dei suoi alberi.`, ids);
     }
   }
   if (doc.belts.length) {

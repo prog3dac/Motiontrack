@@ -17,7 +17,7 @@ const props = () => page.textContent("#properties");
 const draft = () => page.evaluate(() => JSON.parse(localStorage.getItem("motiontrack.draft")).doc);
 const at = async (x, y) => { const b = await page.locator("#canvas").boundingBox(); return [b.x + x, b.y + y]; };
 const drag = async (...p) => { await page.mouse.move(...p[0]); await page.mouse.down(); for (const q of p.slice(1)) await page.mouse.move(...q, { steps: 3 }); await page.mouse.up(); };
-const pins = () => page.$$eval(".m-pin", (l) => l.map((c) => { const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }));
+const pins = () => page.$$eval(".m-pin, .m-shaft", (l) => l.map((c) => { const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }));
 const menu = async (act) => { await page.click("#file-menu summary"); await page.click(`#file-menu [data-act="${act}"]`); };
 const saved = async (act) => { const [d] = await Promise.all([page.waitForEvent("download"), act()]); return readFileSync(await d.path(), "utf8"); };
 const set = async (label, v) => { const i = page.getByLabel(label, { exact: true }); await i.fill(String(v)); await i.press("Enter"); };

@@ -88,7 +88,7 @@ assert.match(await props(), /Lunghezza della leva/);
 assert.match(await props(), /Alzata °/);
 await shot("camma-bilanciere-disegno");
 // un punto a telaio non può fare da rullo
-await page.keyboard.press("e"); const o = await page.locator(".m-pin >> nth=2").boundingBox(); await drag([o.x + 150, o.y + 60], [o.x + o.width / 2, o.y + o.height / 2]);
+await page.keyboard.press("e"); const o = await page.locator(".m-pin, .m-shaft").nth(2).boundingBox(); await drag([o.x + 150, o.y + 60], [o.x + o.width / 2, o.y + o.height / 2]);
 assert.equal((await draft()).cams.length, 1);
 await page.keyboard.press("Escape");
 
@@ -176,7 +176,7 @@ await page.getByLabel("Cedente", { exact: true }).selectOption({ label: "Punteri
 assert.match(await page.textContent("#toast"), /muove altri elementi/); assert.match(await props(), /Alzata °/);
 // il punto centrale elenca la camma tra i collegamenti
 await page.selectOption("#examples", "camma-gola");
-const pin = await page.locator(".m-pin").first().boundingBox(); await page.mouse.click(pin.x + pin.width / 2, pin.y + pin.height / 2);
+const pin = await page.locator(".m-pin, .m-shaft").first().boundingBox(); await page.mouse.click(pin.x + pin.width / 2, pin.y + pin.height / 2);
 assert.match(await props(), /Camma K1/);
 await page.getByLabel("Apri: camma K1").click(); assert.match(await props(), /La gola guida il rullo/);
 for (const id of ["camma-gola", "camme-coniugate", "camma-nervatura", "camma-lineare", "camma-lineare-cava", "camma-lineare-doppia"]) {

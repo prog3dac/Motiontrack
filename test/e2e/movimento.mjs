@@ -86,7 +86,7 @@ await page.keyboard.press("Control+z");
 await page.selectOption("#examples", "voluto-leva");
 await page.getByRole("button", { name: /Simula/ }).click();
 await page.waitForTimeout(300);
-assert.match(await page.locator("body").innerText(), /ATTUATORE C1[\s\S]*Accelerazione massima/i);
+assert.match(await page.locator("body").innerText(), /ATTUATORE A1[\s\S]*Accelerazione massima/i);
 await shot("voluto-leva-simula");
 
 // camma ricavata: tratti in gradi, raggio base proposto, legge fissata

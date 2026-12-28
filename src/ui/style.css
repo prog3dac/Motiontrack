@@ -1,10 +1,10 @@
 /* Regole di Motiontrack: disegno del meccanismo, suggerimenti e grafico.
    Le serie (--s1…--s8) valgono per traiettorie e curve: a ogni elemento sempre lo stesso colore. */
-:root { --body: #e8edf6; --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647; }
+:root { --body: #e8edf6; --given: #b0179a; --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { --body: #2b3442; --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263; }
+  :root:not([data-theme="light"]) { --body: #2b3442; --given: #f08ade; --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263; }
 }
-:root[data-theme="dark"] { --body: #2b3442; --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263; }
+:root[data-theme="dark"] { --body: #2b3442; --given: #f08ade; --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263; }
 
 #app { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 #app.palette-hidden #rail button.on { background: none; }
@@ -33,33 +33,42 @@
 /* meccanismo */
 .m-edge { fill: none; stroke: var(--ink); stroke-linejoin: round; stroke-linecap: round; }
 .m-body { fill: var(--body); stroke: var(--body); stroke-linejoin: round; stroke-linecap: round; }
-.m-link.driver .m-body { fill: var(--accent-soft); stroke: var(--accent-soft); }
-.m-link.sel .m-edge { stroke: var(--accent); }
-.m-link.sel .m-body { fill: var(--accent-soft); stroke: var(--accent-soft); }
+.m-link.sel .m-edge { stroke: var(--sel); }
+/* l'alone vale per tutto quello che è scelto; fuori dallo schermo, nell'SVG, non c'è selezione */
+.m-link.sel, .m-cyl.sel, .m-cam.sel, .m-belt.sel, .m-axis.sel { filter: drop-shadow(0 0 3px var(--sel)); }
 .m-slot { fill: none; stroke: var(--sheet); stroke-linecap: round; }
 .m-thin { fill: none; stroke: var(--ink); }
 .m-hatch { fill: none; stroke: var(--muted); }
 .m-block { fill: var(--sheet); stroke: var(--ink); }
-.m-pin { fill: var(--sheet); stroke: var(--ink); }
-.m-pin.sel { fill: var(--accent); stroke: var(--accent); }
+.m-pin, .m-ring { fill: var(--sheet); stroke: var(--ink); }
+.m-shaft { fill: var(--ink); stroke: var(--ink); }
+.m-key { fill: none; stroke: var(--ink); }
+.m-pin.sel, .m-shaft.sel { fill: var(--sel); stroke: var(--sel); }
 .m-bad { stroke: var(--error); }
 .m-motor { fill: none; stroke: var(--accent); }
 .m-motor-tip { fill: var(--accent); }
-/* trasmissioni: la freccia di un albero trascinato è più leggera di quella di un motore */
-.m-driven { opacity: 0.55; }
-.m-driven .m-motor { stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
-.m-pulley { fill: var(--accent-soft); fill-opacity: 0.6; stroke: var(--ink); }
+/* un albero trascinato gira, ma non ha un motore suo: arco nero e sottile */
+.m-driven .m-motor { stroke: var(--ink); }
+.m-driven .m-motor-tip { fill: var(--ink); }
+.m-pulley { fill: var(--body); fill-opacity: 0.7; stroke: var(--ink); }
 .m-spoke { fill: none; stroke: var(--muted); }
 .m-pitch { fill: none; stroke: var(--muted); }
-.m-gears.sel .m-pitch { stroke: var(--accent); }
+.m-gears.sel .m-pitch { stroke: var(--sel); }
 .m-strap { fill: none; stroke: var(--ink); stroke-linejoin: round; }
-.m-belt.sel .m-strap, .m-belt.sel .m-pulley { stroke: var(--accent); }
+.m-belt.sel .m-strap, .m-belt.sel .m-pulley { stroke: var(--sel); }
+.m-belt.sel .m-pulley { fill-opacity: 1; }
 .m-belt.bad .m-strap, .m-belt.bad .m-pulley { stroke: var(--error); }
 .m-trace { fill: none; stroke-linejoin: round; stroke-linecap: round; }
 .m-vec { fill: none; }
 .m-name, .m-len { font-family: system-ui, sans-serif; paint-order: stroke; stroke: var(--sheet); stroke-linejoin: round; }
 .m-name { fill: var(--text); font-weight: 600; }
 .m-len { fill: var(--muted); text-anchor: middle; }
+/* sigle: pillola per motori e alberi, riquadro per gli altri elementi */
+.m-tag { pointer-events: none; }
+.m-tag rect { fill: var(--sheet); stroke: var(--ink); stroke-width: 1.2; }
+.m-tag text { fill: var(--ink); font-family: system-ui, sans-serif; font-weight: 700; }
+.m-tag.motor rect { fill: var(--accent); stroke: var(--accent); }
+.m-tag.motor text { fill: var(--sheet); }
 .m-ghost { fill: none; stroke: var(--accent); stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
 
 /* pannello */
@@ -99,21 +108,21 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
 /* cilindri e carichi */
 .m-barrel { fill: var(--body); stroke: var(--ink); }
 .m-rod { fill: none; stroke: var(--sheet); }
-.m-cyl.sel .m-barrel { fill: var(--accent-soft); stroke: var(--accent); }
-.m-cyl.sel .m-edge { stroke: var(--accent); }
+.m-cyl.sel .m-barrel { stroke: var(--sel); }
+.m-cyl.sel .m-edge { stroke: var(--sel); }
 .m-cyl.bad .m-barrel { stroke: var(--error); }
 /* attuatori lineari e movimenti voluti */
 .m-axis { fill: none; stroke: var(--ink); }
 .m-drive { fill: var(--accent-soft); stroke: var(--accent); }
-.m-axis.sel, .m-axis.sel .m-drive { stroke: var(--accent); }
-.m-want { fill: none; stroke: var(--sel); stroke-linecap: round; }
+.m-axis.sel, .m-axis.sel .m-drive { stroke: var(--sel); }
+.m-want { fill: none; stroke: var(--given); stroke-linecap: round; }
 .m-want .stop { fill: var(--sheet); }
 .m-want.off { opacity: .4; }
-.m-force { fill: none; stroke: var(--sel); }
-.m-force-tip { fill: var(--sel); }
-.m-load { fill: var(--sel); font-family: system-ui, sans-serif; font-weight: 600; paint-order: stroke; stroke: var(--sheet); stroke-linejoin: round; }
-.m-target { fill: none; stroke: var(--sel); stroke-width: 2.4; stroke-dasharray: 7 5; vector-effect: non-scaling-stroke; }
-.m-vertex { fill: var(--sel); }
+.m-force { fill: none; stroke: var(--given); }
+.m-force-tip { fill: var(--given); }
+.m-load { fill: var(--given); font-family: system-ui, sans-serif; font-weight: 600; paint-order: stroke; stroke: var(--sheet); stroke-linejoin: round; }
+.m-target { fill: none; stroke: var(--given); stroke-width: 2.4; stroke-dasharray: 7 5; vector-effect: non-scaling-stroke; }
+.m-vertex { fill: var(--given); }
 
 /* sezioni Ricerca, Varianti e Sfondo */
 #palette .stack { display: grid; gap: 8px; }
@@ -133,9 +142,9 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
 .g-ref { stroke-dasharray: 5 4; opacity: .65; }
 
 /* asole ed elementi vincolati */
-.m-edge.m-cut.sel { stroke: var(--accent); }
+.m-edge.m-cut.sel { stroke: var(--sel); }
 .m-mark { fill: none; stroke: var(--muted); }
-.m-mark.sel { stroke: var(--accent); }
+.m-mark.sel { stroke: var(--sel); }
 .m-lock rect { fill: var(--muted); }
 .m-lock path { fill: none; stroke: var(--muted); stroke-width: 1.6; }
 
@@ -222,14 +231,14 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
 
 /* camme */
 #palette .cam-kind { margin: 10px 0 12px; }
-.m-disc { fill: var(--accent-soft); stroke: var(--ink); stroke-linejoin: round; }
+.m-disc { fill: var(--body); stroke: var(--ink); stroke-linejoin: round; }
 .m-disc.back { fill: var(--body); }
-.m-cam.sel .m-disc { stroke: var(--accent); }
+.m-cam.sel .m-disc { stroke: var(--sel); }
 .m-under { fill: none; stroke: var(--muted); }
 .m-cam.bad .m-disc { stroke: var(--error); }
-.m-base { fill: none; stroke: var(--accent); }
+.m-base { fill: none; stroke: var(--sel); }
 .m-roller { fill: var(--sheet); stroke: var(--ink); }
-.m-roller.sel { stroke: var(--accent); }
+.m-roller.sel { stroke: var(--sel); }
 .cam-chart { width: 100%; height: 84px; display: block; margin: 4px 0 8px; }
 .cam-chart .curve { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .cam-chart .second { stroke: var(--sel); }

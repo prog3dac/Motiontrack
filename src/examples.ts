@@ -1,5 +1,5 @@
 /** Meccanismi pronti: gli stessi della sezione «Meccanismi» e del menu Esempi. */
-import { addCam, addCamBody, addCylinder, addMotion, addSlide, defaultLaw, defaultSteps, addSlot, addGroundGuide, addLink, addPoint, emptyDoc, type MCam, type MCylinder, newId, putInSlot, setLoad, type MechDoc, type MPoint } from "./model/doc";
+import { addCam, addCamBody, addCylinder, addMotion, addSlide, defaultLaw, defaultSteps, retagCylinder, addSlot, addGroundGuide, addLink, addPoint, emptyDoc, type MCam, type MCylinder, newId, putInSlot, setLoad, type MechDoc, type MPoint } from "./model/doc";
 import { addBelt } from "./model/belts";
 import { nextMotorName } from "./model/motors";
 
@@ -130,6 +130,7 @@ function wantedLift(): MechDoc {
   const d = lift(), arm = d.links[0]!;
   d.name = "Sollevatore dal movimento voluto";
   d.cylinders[0]!.axis = { law: defaultSteps(60) };
+  retagCylinder(d, d.cylinders[0]!);
   addMotion(d, { type: "turn", link: arm.id, pivot: d.points[0]!.id }).law = [
     { time: 1, to: 20, profile: "poly5" }, { time: 0.5, to: 20, profile: "poly5" },
     { time: 1, to: 40, profile: "poly5" }, { time: 0.5, to: 40, profile: "poly5" }, { time: 2, to: 0, profile: "poly5" }];
