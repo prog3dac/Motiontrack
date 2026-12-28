@@ -1607,11 +1607,18 @@ export function start() {
           choice(`Cinghia in ${p.name}`, w.out ? "out" : "", [["", "Dentro"], ["out", "Fuori, al contrario"]], (v) => { if (v) at().out = true; else delete at().out; })]),
         mountField(b, w),
         table([...gearRows(b, w), ...(m && !m.law && !m.swing ? [["Velocità", turnText(m.rpm)] as [string, string]] : []), ...(r ? [["Giri per ogni giro della motrice", `${show(Math.abs(r))}${r < 0 ? ", al contrario" : ""}`] as [string, string]] : []), ...(stop ? [["Avvolgimento", `${fmt((stop.wrap * 180) / Math.PI, 0)}°`] as [string, string]] : [])]),
-        ...(b.wheels.length > 2 && (!b.module || w === b.wheels[0] || w === b.wheels[b.wheels.length - 1]) ? [button(`Togli il centro ${p.name}`, () => { edit(() => { const g = get(); leaveShafts(doc, g.wheels.filter((x) => x.point === w.point)); g.wheels = g.wheels.filter((x) => x.point !== w.point); }); toast(`${p.name} non è più nella trasmissione. Supporto e albero restano sul foglio`); }, "link")] : []));
+        ...(canDropWheel(b, w) ? [button(`Togli il centro ${p.name}`, () => dropWheel(b.id, w.point), "link")] : []));
     }
     out.push(note(b.module ? "I denti disegnati sono schematici, la primitiva è a tratto e punto. Gioco, rendimento e spinta dei denti sui perni non sono calcolati." : "Per una catena il diametro è quello primitivo. La cinghia non slitta e il suo tiro sui perni non è calcolato."),
       el("div", { className: "actions" }, button(b.module ? "Aggiungi una ruota" : "Aggiungi un centro", () => { setTool(b.module ? "gear" : "belt"); growing = b.id; if (rail !== "draw") { rail = "draw"; } renderPalette(); refresh(); }), button("Apri Editor", () => editBelt(b.id), "primary"), button("Elimina", () => runCommand("delete"), "danger")));
     return out;
+  }
+  /** di un treno di ingranaggi si toglie solo una ruota in fondo; due centri servono sempre */
+  const canDropWheel = (b: MBelt, w: MBeltWheel) => b.wheels.length > 2 && (!b.module || w === b.wheels[0] || w === b.wheels[b.wheels.length - 1]);
+  function dropWheel(belt: string, point: string) {
+    const { name } = pointOf(doc, point)!;
+    edit(() => { const g = beltOf(doc, belt)!; leaveShafts(doc, g.wheels.filter((x) => x.point === point)); g.wheels = g.wheels.filter((x) => x.point !== point); });
+    toast(`${name} non è più nella trasmissione. Supporto e albero restano sul foglio`);
   }
   function docPanel(): Node[] {
     const out: Node[] = [h2("Meccanismo"), textField("Nome", doc.name, (s) => { doc.name = s; })];
@@ -2085,30 +2092,61 @@ export function start() {
         if (e.shiftKey && next.has(id)) next.delete(id); else next.add(id);
         setTool("select"); sel = next; refresh();
       };
-      const tools: Node[] = [];
+      const tools: Node[] = [], view: MenuItem[] = [];
+      let menuAt: Pt = { x: 0, y: 0 };
       if (!n.ref) {
         const single = n.kind === "motor" || n.kind === "wheel" || n.kind === "slide", held = iso?.key === n.key;
-        if (!single) { const b = icon(`iso-${n.key}`, ISO_ICON, held ? `Mostra di nuovo il resto` : `Isola ${full}`, () => isolate(n, roots), `tree-late${held ? " held" : ""}`); b.setAttribute("aria-pressed", String(held)); tools.push(b); }
+        if (!single) {
+          const b = icon(`iso-${n.key}`, ISO_ICON, held ? `Mostra di nuovo il resto` : `Isola ${full}`, () => isolate(n, roots), `tree-late${held ? " held" : ""}`); b.setAttribute("aria-pressed", String(held)); tools.push(b);
+          view.push({ label: held ? "Mostra di nuovo il resto" : `Isola ${n.kids.length ? "il ramo" : "sul foglio"}`, run: () => isolate(n, roots) });
+        }
         const items = carried(n, parent), dots = [...new Set(items.flatMap((id) => ownersOf(doc, id)).flatMap((o) => layerIds(doc, o)))].map((id) => layersOf(doc).find((y) => y.id === id)!);
         if (items.length) {
           const what = n.kind === "wheel" ? nameOf(n.id) : full, apart = n.kind === "wheel" ? [] : [...new Set(branch(n).filter((x) => x.kind === "wheel").map((x) => x.id))];
-          const b = icon(`layer-${n.key}`, "", `Livello di ${what}: ${dots.map((y) => y.name).join(", ")}`, (e) => layerMenu(e, items, what, dots.map((y) => y.id), apart));
+          const layers = (at: Pt) => layerMenu(at, items, what, dots.map((y) => y.id), apart);
+          const b = icon(`layer-${n.key}`, "", `Livello di ${what}: ${dots.map((y) => y.name).join(", ")}`, (e) => { const at = (e.currentTarget as HTMLElement).getBoundingClientRect(); layers({ x: at.left, y: at.bottom + 2 }); });
           b.append(...dots.slice(0, 2).map(swatch)); tools.push(b);
+          view.push({ label: n.kind === "wheel" ? "Livello della trasmissione…" : n.kind === "motor" ? "Livello di tutto l'albero…" : n.kids.length ? "Livello di tutto il ramo…" : "Livello…", run: () => layers(menuAt) });
         }
-        tools.push(icon(`eye-${n.key}`, eyeIcon(!dim), `${dim ? "Mostra" : "Nascondi"} ${full}`, () => {
+        const eye = () => {
           iso = null;
           if (dim) { for (const k of keys) offRows.delete(k); look(); reveal([rowPick(n, parent)]); } else for (const k of keys) offRows.add(k);
           look(); refresh();
-        }, dim ? "" : "tree-late"));
-      }
+        };
+        tools.push(icon(`eye-${n.key}`, eyeIcon(!dim), `${dim ? "Mostra" : "Nascondi"} ${full}`, eye, dim ? "" : "tree-late"));
+        view.push({ label: `${dim ? "Mostra" : "Nascondi"}${n.kids.length ? " il ramo" : n.kind === "wheel" ? " questa ruota" : ""}`, run: eye });
+      } else if (!sees(n.id)) view.push({ label: "Mostra", run: () => { reveal([n.id]); refresh(); } });
       const line = el("div", { className: `tree-row${on ? " on" : ""}${dim ? " dim" : ""}${n.ref ? " ref" : ""}` }, fold, main, el("span", { className: "tree-tools" }, ...tools));
       line.style.setProperty("--n", String(deep));
+      line.oncontextmenu = (e) => { e.preventDefault(); menuAt = { x: e.clientX, y: e.clientY }; rowMenu(e, n, parent, full, view, dim); };
       return [line, ...(open ? n.kids.flatMap((k) => row(k, deep + 1, n)) : [])];
     };
     const rows = roots.flatMap((n) => row(n, 0));
     box.replaceChildren(...(rows.length ? rows : [note(q ? "Nessun elemento con questo nome." : "Il foglio è vuoto. Quello che disegni compare qui, a partire dai supporti.")]));
     if (focus) [...box.querySelectorAll<HTMLElement>("[data-key]")].find((x) => x.dataset.key === focus)?.focus({ preventScroll: true });
     if (jump) box.querySelector(".tree-row.on")?.scrollIntoView({ block: "nearest" });
+  }
+  /** tasto destro su una riga: gli stessi comandi del foglio, più quelli della riga. Di una riga nascosta si cambia solo la vista */
+  function rowMenu(e: MouseEvent, n: TreeNode, parent: TreeNode | undefined, full: string, view: MenuItem[], dim: boolean) {
+    const id = rowPick(n, parent), open = (title: string, groups: MenuGroups) => openMenu(e.clientX, e.clientY, title, groups);
+    if (dim || !sees(id) || !sees(n.id)) { open(`${full}, nascosto`, [view]); return; }
+    // il motore non si evidenzia con il suo albero: la sua riga non fa parte della selezione
+    const many = sel.size > 1 && sel.has(n.id);
+    setTool("select");
+    if (!many) sel = new Set([id]);
+    refresh();
+    if (many) { open(`${sel.size} elementi selezionati`, selectionMenu()); return; }
+    const p = pointOf(doc, id), name = n.kind === "wheel" ? nameOf(n.id).replace(/^./, (c) => c.toUpperCase()) : n.kind === "shaft" ? `Albero ${full}` : full;
+    const own = (): MenuGroups => {
+      if (n.kind === "motor") return [[{ label: taking(`Togli motore ${doc.motors.find((m) => m.id === n.id)!.name}`, () => toggleMotor(id), [n.id]), icon: ICON.delete, danger: true, run: () => edit(() => toggleMotor(id)) }]];
+      if (n.kind === "slide") return [[{ label: taking(`Togli attuatore ${doc.slides.find((s) => s.id === n.id)!.name}`, () => { doc.slides = doc.slides.filter((s) => s.id !== n.id); prune(doc); }, [n.id]), icon: ICON.delete, danger: true, run: () => toggleSlide(id) }]];
+      if (n.kind === "shaft") return shaftMenu(shaftOf(doc, id)!);
+      if (p) return pointMenu(p, { x: p.x, y: p.y }, e);
+      const l = linkOf(doc, id), c = cylinderOf(doc, id), k = camOf(doc, id), b = beltOf(doc, id);
+      if (b) { const w = b.wheels.find((x) => x.point === n.at)!; return [...itemMenu({ type: "belt", b }, id, null, e), [canDropWheel(b, w) && { label: `Togli il centro ${pointOf(doc, w.point)!.name}`, run: () => dropWheel(b.id, w.point) }]]; }
+      return itemMenu(l ? { type: "link", l } : c ? { type: "cylinder", c } : { type: "cam", k: k! }, id, null, e);
+    };
+    open(name, [...own(), view]);
   }
   /** resta visibile solo il ramo, con l'albero e il supporto che lo portano; di nuovo, torna la vista di prima */
   function isolate(n: TreeNode, roots: TreeNode[]) {
@@ -2126,7 +2164,7 @@ export function start() {
     look(); refresh();
   }
   /** sposta gli elementi del ramo in un livello solo. `apart`: le sue trasmissioni, che uniscono anche altri rami e restano dove sono */
-  function layerMenu(e: MouseEvent, items: string[], what: string, now: string[], apart: string[]) {
+  function layerMenu(at: Pt, items: string[], what: string, now: string[], apart: string[]) {
     const move = (name: string, to: () => string) => edit(() => {
       const id = to();
       putInLayer(doc, items, id, true);
@@ -2134,8 +2172,7 @@ export function start() {
       const y = layersOf(doc).find((x) => x.id === id)!, left = apart.filter((b) => layerIds(doc, beltOf(doc, b)!).join() !== id).map((b) => nameOf(b));
       toast(`${what.replace(/^./, (c) => c.toUpperCase())}: ${items.length === 1 ? "spostato" : `spostati ${items.length} elementi`} in «${name || y.name}»${y.hidden ? ", che ora è nascosto" : ""}${left.length ? `. Non cambia livello: ${left.join(", ")}` : ""}`);
     }, true);
-    const at = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    openMenu(at.left, at.bottom + 2, `Livello di ${what}`, [layersOf(doc).map((y): MenuItem => ({ label: `${y.name}${now.length > 1 && now.includes(y.id) ? " (una parte)" : ""}`, radio: true, checked: now.length === 1 && now[0] === y.id, run: () => { if (now.length > 1 || now[0] !== y.id) move(y.name, () => y.id); } })),
+    openMenu(at.x, at.y, `Livello di ${what}`, [layersOf(doc).map((y): MenuItem => ({ label: `${y.name}${now.length > 1 && now.includes(y.id) ? " (una parte)" : ""}`, radio: true, checked: now.length === 1 && now[0] === y.id, run: () => { if (now.length > 1 || now[0] !== y.id) move(y.name, () => y.id); } })),
       [{ label: "Livello nuovo…", run: () => move("", () => addLayer(doc).id) }]]);
   }
 
@@ -3212,14 +3249,14 @@ export function start() {
         { label: taking(`Elimina ${pointTitle(p).replace(/^./, (c) => c.toLowerCase())}`, drop, [id, ...doc.guides.filter((g) => g.point === id).map((g) => g.id)]), icon: ICON.delete, danger: true, off: still || (!seenAll && "Serve anche a un elemento nascosto"), run: () => listed(`Eliminando ${pointTitle(p).replace(/^./, (c) => c.toLowerCase())}`, drop) }],
     ];
   }
-  /** aste, cilindri, asole e camme: `under` sono le aste coperte da quello su cui si è fatto clic */
-  function itemMenu(h: Exclude<Hit, null | { type: "point" }>, id: string, w: Pt, e: MouseEvent): MenuGroups {
+  /** aste, cilindri, asole e camme: `under` sono le aste coperte da quello su cui si è fatto clic. Senza `w`, dalla gerarchia, mancano le voci legate a un posto del foglio */
+  function itemMenu(h: Exclude<Hit, null | { type: "point" }>, id: string, w: Pt | null, e: MouseEvent): MenuGroups {
     const l = h.type === "link" ? h.l : null;
-    const under = hitLinks(w).filter((x) => x.id !== id).slice(0, 4);
+    const under = w ? hitLinks(w).filter((x) => x.id !== id).slice(0, 4) : [];
     const host = h.type === "slot" ? h.s.link : l?.id, full = !!host && isDefined(doc, host);
     return [
-      [cmdItem("element", { label: "Apri nell'Editor" }), l && fromHere("link", h, w, e), l && fromHere("cylinder", h, w, e),
-        l && { label: "Aggiungi un punto qui", icon: ADD.point, off: full && "L'elemento è vincolato del tutto: aggiungi il punto nell'Editor", run: () => edit(() => { sel = new Set([addOnLink(linkOf(doc, l.id)!, w, e).id]); }) }],
+      [cmdItem("element", { label: "Apri nell'Editor" }), l && w && fromHere("link", h, w, e), l && w && fromHere("cylinder", h, w, e),
+        l && w && { label: "Aggiungi un punto qui", icon: ADD.point, off: full && "L'elemento è vincolato del tutto: aggiungi il punto nell'Editor", run: () => edit(() => { sel = new Set([addOnLink(linkOf(doc, l.id)!, w, e).id]); }) }],
       [!!l?.shaft && motorItem(l.shaft), h.type === "cam" && !h.k.linear && motorItem(linkOf(doc, h.k.link)!.shaft!), ...(l ? shaftItems(l.id) : h.type === "cam" && !h.k.linear ? shaftItems(h.k.link) : []),
         h.type === "cylinder" && { label: "Inverti attacchi", run: () => edit(() => { const g = cylinderOf(doc, id)!; [g.a, g.b] = [g.b, g.a]; }) }],
       under.map((x) => ({ label: `Scegli ${nameOf(x.id)}, che sta sotto`, run: () => { sel = new Set([x.id]); refresh(); } })),
@@ -3227,6 +3264,11 @@ export function start() {
       [h.type !== "slot" && h.type !== "belt" && cmdItem("duplicate"),
         cmdItem("delete", { label: taking(`Elimina ${h.type === "slot" ? `asola ${h.s.name}` : nameOf(id)}`, () => removeItems(doc, new Set([id])), [id]), off: h.type === "slot" && full && "L'elemento è vincolato del tutto: togli l'asola nell'Editor" })],
     ];
+  }
+  /** albero, dalla sua riga nella gerarchia: con i suoi elementi non si elimina */
+  function shaftMenu(s: MShaft): MenuGroups {
+    const links = linksOn(doc, s.id), off = isRoller(doc, s.id) ? "Porta il rullo di una trasmissione: togli il suo centro dalla trasmissione" : links.length > 0 && `Porta ${onShaft(s.id)}: elimina prima questi elementi, o rendili folli`;
+    return [[motorItem(s.id)], [cmdItem("delete", { label: off ? `Elimina albero ${s.name}` : taking(`Elimina albero ${s.name}`, () => removeItems(doc, new Set([s.id])), [s.id]), off })]];
   }
   function selectionMenu(): MenuGroups {
     // Canc procede un passo alla volta: la voce dice quale sarà il prossimo
