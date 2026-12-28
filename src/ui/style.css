@@ -50,6 +50,8 @@
 .m-driven .m-motor { stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
 .m-pulley { fill: var(--accent-soft); fill-opacity: 0.6; stroke: var(--ink); }
 .m-spoke { fill: none; stroke: var(--muted); }
+.m-pitch { fill: none; stroke: var(--muted); }
+.m-gears.sel .m-pitch { stroke: var(--accent); }
 .m-strap { fill: none; stroke: var(--ink); stroke-linejoin: round; }
 .m-belt.sel .m-strap, .m-belt.sel .m-pulley { stroke: var(--accent); }
 .m-belt.bad .m-strap, .m-belt.bad .m-pulley { stroke: var(--error); }

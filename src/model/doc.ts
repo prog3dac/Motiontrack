@@ -6,6 +6,7 @@
 
 import { nextColor, settleLayers } from "./layers";
 import { alignBelts, keepWheels } from "./belts";
+import { longestTrain, MIN_TEETH } from "./gears";
 import { alignMotors, nameMotors, nextMotorName } from "./motors";
 import { alignShafts, keepMotors, nextShaftName, shaftLinks } from "./shafts";
 
@@ -188,12 +189,18 @@ export interface MBeltWheel {
   out?: boolean;
   /** rinvio folle anche se sulla cerniera c'è un albero */
   idle?: boolean;
+  /** ingranaggi: numero di denti. `d` e `out` si ricavano (vedi `gears.ts`) */
+  z?: number;
+  /** ingranaggi: corona a dentatura interna */
+  ring?: boolean;
 }
-/** trasmissione flessibile, cinghia o catena, tra due o più alberi */
+/** trasmissione tra due o più alberi: flessibile, o a ingranaggi se ha un modulo */
 export interface MBelt {
   id: string;
   name: string;
   wheels: MBeltWheel[];
+  /** ingranaggi: modulo in mm. Ogni ruota ingrana con la successiva */
+  module?: number;
   /** quote e vincoli tra i centri: origine nel primo, assi del foglio */
   sketch?: MSketch;
 }
@@ -612,7 +619,9 @@ export function prune(d: MechDoc): void {
   keepMotors(d); keepWheels(d);
   for (const b of d.belts) {
     const at = new Set<string>();
-    b.wheels = b.wheels.filter((w) => pointOf(d, w.point)?.kind === "ground" && !at.has(w.point) && !!at.add(w.point));
+    const fits = (w: MBeltWheel) => pointOf(d, w.point)?.kind === "ground" && !at.has(w.point) && !!at.add(w.point);
+    b.wheels = b.module ? longestTrain(b, fits) : b.wheels.filter(fits);
+    if (b.module) { at.clear(); for (const w of b.wheels) at.add(w.point); }
     if (b.sketch) { pruneSketch(b.sketch, at); if (isEmptySketch(b.sketch)) delete b.sketch; }
   }
   d.belts = d.belts.filter((b) => b.wheels.length > 1);
@@ -720,7 +729,7 @@ export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number, keepM
   for (const b of src.belts) {
     let k = 1;
     while (d.belts.some((x) => x.name === `T${k}`)) k++;
-    d.belts.push({ id: newId(d, "t"), name: `T${k}`, wheels: b.wheels.map((w) => ({ ...w, point: m(w.point), ...(w.link ? { link: lm.get(w.link)! } : {}) })), ...(b.sketch ? { sketch: mapSketch(b.sketch, (id) => map.get(id) ?? id) } : {}) });
+    d.belts.push({ id: newId(d, "t"), name: `T${k}`, ...(b.module ? { module: b.module } : {}), wheels: b.wheels.map((w) => ({ ...w, point: m(w.point), ...(w.link ? { link: lm.get(w.link)! } : {}) })), ...(b.sketch ? { sketch: mapSketch(b.sketch, (id) => map.get(id) ?? id) } : {}) });
   }
   if (src.belts.length) alignBelts(d);
   for (const l of src.loads) setLoad(d, m(l.point), { ...l, point: m(l.point) });
@@ -787,8 +796,11 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
       link: c.link, pivot: c.pivot, point: c.point, roller: num(c.roller) && c.roller >= 0 ? c.roller : 0, phase: num(c.phase) ? c.linear === true ? c.phase : ((c.phase % 360) + 360) % 360 : 0,
       law: law.length ? law : defaultLaw(10), ...(c.cw === true ? { cw: true } : {}), ...(num(c.base2) && c.base2 > 0 ? { base2: c.base2 } : {}), ...(num(c.rib) && c.rib > 0 ? { rib: c.rib } : {}), ...(c.mm === true ? { mm: true } : {}) };
   });
-  d.belts = arr<MBelt>(r.belts).filter((b) => Array.isArray(b.wheels) && fresh(b.id)).map((b) => ({ id: b.id, name: String(b.name ?? b.id).slice(0, 60),
-    wheels: arr<MBeltWheel>(b.wheels).filter((w) => typeof w.point === "string" && num(w.d) && w.d > 0).map((w) => ({ point: w.point, ...(typeof w.link === "string" && w.idle !== true ? { link: w.link } : {}), d: w.d, ...(w.out === true ? { out: true } : {}), ...(w.idle === true ? { idle: true } : {}) })), ...(b.sketch ? { sketch: readSketch(b.sketch) } : {}) }));
+  d.belts = arr<MBelt>(r.belts).filter((b) => Array.isArray(b.wheels) && fresh(b.id)).map((b) => {
+    const module = num(b.module) && b.module > 0 ? b.module : 0, teeth = (w: MBeltWheel) => Math.max(MIN_TEETH, Math.round(num(w.z) ? w.z : w.d / module));
+    return { id: b.id, name: String(b.name ?? b.id).slice(0, 60), ...(module ? { module } : {}),
+      wheels: arr<MBeltWheel>(b.wheels).filter((w) => typeof w.point === "string" && num(w.d) && w.d > 0).map((w) => ({ point: w.point, ...(typeof w.link === "string" && w.idle !== true ? { link: w.link } : {}), d: w.d, ...(w.out === true ? { out: true } : {}), ...(w.idle === true ? { idle: true } : {}), ...(module ? { z: teeth(w), ...(w.ring === true ? { ring: true } : {}) } : {}) })), ...(b.sketch ? { sketch: readSketch(b.sketch) } : {}) };
+  });
   const n0 = (v: unknown) => (num(v) ? v : 0);
   for (const l of arr<MLoad>(r.loads)) if (has.has(l.point)) setLoad(d, l.point, { fx: n0(l.fx), fy: n0(l.fy), resist: Math.max(0, n0(l.resist)), mass: Math.max(0, n0(l.mass)) });
   d.gravity = r.gravity !== false;

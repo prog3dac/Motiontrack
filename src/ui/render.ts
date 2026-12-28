@@ -309,13 +309,15 @@ export function followerShape(doc: MechDoc, c: MCam, m: CamMotion, pos: (id: str
 }
 /** pulegge e cinghia in scala. Una razza segue l'albero; un rinvio non ne ha */
 export function drawBelt(doc: MechDoc, b: MBelt, pos: (id: string) => Pt, k: number, on: boolean, hurt: boolean): string {
-  const run = beltRun(doc, b);
+  const run = beltRun(doc, b), m = b.module;
   const wheels = b.wheels.map((w) => {
     const q = pos(w.point), r = w.d / 2, l = w.link ? linkOf(doc, w.link) : undefined, far = l?.points.find((p) => p !== w.point), p0 = far && pointOf(doc, far)!, c0 = pointOf(doc, w.point)!;
     const now = far && pos(far), turn = now && p0 ? Math.atan2(now.y - q.y, now.x - q.x) - Math.atan2(p0.y - c0.y, p0.x - c0.x) : 0;
     const spokes = l ? [0, 1, 2].map((i) => { const t = turn + Math.PI / 2 + (i * 2 * Math.PI) / 3; return `M0 0L${f(r * Math.cos(t))} ${f(-r * Math.sin(t))}`; }).join("") : "";
+    if (m) return drawGear(q, r, m, !!w.ring, l ? turn : null, k);
     return `<g transform="translate(${f(q.x)} ${f(-q.y)})"><circle class="m-pulley" stroke-width="${f(1.4 * k)}" r="${f(r)}"/>${spokes ? `<path class="m-spoke" stroke-width="${f(1.2 * k)}" d="${spokes}"/>` : ""}</g>`;
   });
+  if (m) return `<g class="m-belt m-gears${on ? " sel" : ""}${hurt ? " bad" : ""}">${wheels.join("")}</g>`;
   let belt = "";
   if (typeof run !== "string") {
     const s = run.stops;
@@ -328,8 +330,14 @@ export function drawBelt(doc: MechDoc, b: MBelt, pos: (id: string) => Pt, k: num
   } else belt = pathOf(b.wheels.map((w) => pos(w.point)), b.wheels.length > 2);
   return `<g class="m-belt${on ? " sel" : ""}${hurt ? " bad" : ""}">${wheels.join("")}<path class="m-strap" stroke-width="${f(2.6 * k)}"${typeof run === "string" ? ` stroke-dasharray="${f(6 * k)} ${f(5 * k)}"` : ""} d="${belt}"/></g>`;
 }
+/** ruota dentata: circonferenza di testa piena e primitiva a tratto e punto. Le razze, o le tacche di una corona, seguono l'albero */
+function drawGear(q: Pt, r: number, m: number, ring: boolean, turn: number | null, k: number): string {
+  const tip = ring ? Math.max(r - m, r / 2) : r + m, rim = r + 3 * m, disc = (x: number) => `M${f(x)} 0A${f(x)} ${f(x)} 0 1 0 ${f(-x)} 0A${f(x)} ${f(x)} 0 1 0 ${f(x)} 0Z`;
+  const spokes = turn === null ? "" : [0, 1, 2].map((i) => { const t = turn + Math.PI / 2 + (i * 2 * Math.PI) / 3, c = Math.cos(t), s = -Math.sin(t), a = ring ? r : 0, z = ring ? rim : tip; return `M${f(a * c)} ${f(a * s)}L${f(z * c)} ${f(z * s)}`; }).join("");
+  return `<g transform="translate(${f(q.x)} ${f(-q.y)})"><path class="m-pulley" fill-rule="evenodd" stroke-width="${f(1.4 * k)}" d="${ring ? disc(rim) + disc(tip) : disc(tip)}"/><circle class="m-pitch" stroke-width="${f(1.1 * k)}" stroke-dasharray="${f(9 * k)} ${f(3 * k)} ${f(1.5 * k)} ${f(3 * k)}" r="${f(r)}"/>${spokes ? `<path class="m-spoke" stroke-width="${f(1.2 * k)}" d="${spokes}"/>` : ""}</g>`;
+}
 /** ingombro delle pulegge */
-export const beltExtent = (doc: MechDoc): Pt[] => doc.belts.flatMap((b) => b.wheels.flatMap((w) => { const p = pointOf(doc, w.point)!, r = w.d / 2; return [{ x: p.x - r, y: p.y - r }, { x: p.x + r, y: p.y + r }]; }));
+export const beltExtent = (doc: MechDoc): Pt[] => doc.belts.flatMap((b) => b.wheels.flatMap((w) => { const p = pointOf(doc, w.point)!, r = w.d / 2 + (b.module ?? 0) * (w.ring ? 3 : 1); return [{ x: p.x - r, y: p.y - r }, { x: p.x + r, y: p.y + r }]; }));
 /** ingombro delle camme, in qualunque posizione */
 export function camExtent(doc: MechDoc): Pt[] {
   return doc.cams.flatMap((c) => {

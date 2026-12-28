@@ -4,10 +4,11 @@
  * lo scheletro del foglio (`world`) usa le coordinate del foglio e non ha punti propri.
  */
 import { type MBelt, type ConstraintType, degrees, emptySketch, linkOf, type MConstraint, type MechDoc, type MSketch, type MSlot, pointOf, pruneSketch, slotsOf } from "../model/doc";
+import { meshSpan, tuneGears } from "../model/gears";
 import { type Block, blockJacobian, blockResidual, project, rowBasis } from "./project";
 
 export interface XY { x: number; y: number }
-export interface Shape { points: { id: string; name: string; x: number; y: number; /** centro di una trasmissione: diametro e lato della puleggia */ d?: number; out?: boolean }[]; slots: MSlot[]; sketch: MSketch; /** scheletro: coordinate del foglio, tutto libero di muoversi */ world?: boolean }
+export interface Shape { points: { id: string; name: string; x: number; y: number; /** centro di una trasmissione: diametro e lato della puleggia */ d?: number; out?: boolean; /** ingranaggi: denti e corona interna */ z?: number; ring?: boolean }[]; /** ingranaggi: modulo. Ogni centro resta a contatto con il successivo */ module?: number; slots: MSlot[]; sketch: MSketch; /** scheletro: coordinate del foglio, tutto libero di muoversi */ world?: boolean }
 
 export { emptySketch };
 export const skeletonShape = (doc: MechDoc): Shape => ({ points: [], slots: [], sketch: structuredClone(doc.skeleton ?? emptySketch()), world: true });
@@ -28,7 +29,7 @@ export function shapeOf(doc: MechDoc, link: string): Shape {
 /** centri di una trasmissione: origine nel primo, assi del foglio */
 export function beltShape(doc: MechDoc, b: MBelt): Shape {
   const o = pointOf(doc, b.wheels[0]!.point)!;
-  return { points: b.wheels.map((w) => { const p = pointOf(doc, w.point)!; return { id: w.point, name: p.name, x: p.x - o.x, y: p.y - o.y, d: w.d, ...(w.out ? { out: true } : {}) }; }), slots: [], sketch: structuredClone(b.sketch ?? emptySketch()) };
+  return { points: b.wheels.map((w) => { const p = pointOf(doc, w.point)!; return { id: w.point, name: p.name, x: p.x - o.x, y: p.y - o.y, d: w.d, ...(w.out ? { out: true } : {}), ...(w.z ? { z: w.z } : {}), ...(w.ring ? { ring: true } : {}) }; }), ...(b.module ? { module: b.module } : {}), slots: [], sketch: structuredClone(b.sketch ?? emptySketch()) };
 }
 
 export type Entity = { kind: "point"; p: XY } | { kind: "line"; a: XY; b: XY } | { kind: "circle"; c: XY; r: number };
@@ -129,6 +130,8 @@ function residual(s: Shape, c: MConstraint, r: Reader, S: number): number[] {
   }
 }
 
+/** interassi fissati dai denti: valgono come quote che non si possono togliere */
+const meshes = (s: Shape) => (s.module ? s.points.slice(1).map((p, i) => ({ a: s.points[i]!.id, b: p.id, L: meshSpan(s.points[i] as { d: number }, p as { d: number }) })) : []);
 function setup(s: Shape) {
   const ids = [...s.points, ...s.sketch.nodes], n = ids.length, pos = new Map(ids.map((p, i) => [p.id, i * 2])), rad = new Map(s.sketch.circles.map((c, i) => [c.id, 2 * n + i]));
   const x0 = Float64Array.from([...ids.flatMap((p) => [p.x, p.y]), ...s.sketch.circles.map((c) => c.r)]);
@@ -149,6 +152,7 @@ function setup(s: Shape) {
   /** i due estremi di un arco alla stessa distanza dal centro */
   const even = (k: { a: string; b: string; c: string }): Block => ({ deps: [...deps(k.a), ...deps(k.b), ...deps(k.c)], f: (x) => { const r = read(x), c = r.point(k.c)!; return [len(r.point(k.a)!, c) - len(r.point(k.b)!, c)]; } });
   const blocks: Block[] = [...s.sketch.cons.map((c) => ({ deps: [...new Set([...deps(c.a), ...deps(c.b), ...deps(c.c)])], f: (x: Float64Array) => residual(s, c, read(x), S) })),
+    ...meshes(s).map(({ a, b, L }) => ({ deps: [...deps(a), ...deps(b)], f: (x: Float64Array) => { const r = read(x); return [len(r.point(a)!, r.point(b)!) - L]; } })),
     ...s.slots.flatMap((k) => (k.c ? [even({ ...k, c: k.c })] : [])), ...s.sketch.arcs.map(even)];
   // l'origine di un elemento non si muove: è il suo primo punto
   const free = [...x0.keys()].filter((i) => s.world || i > 1);
@@ -333,10 +337,30 @@ export function holds(doc: MechDoc, link: string): boolean {
 }
 /** quote e vincoli tra i centri di una trasmissione, rispettati da dove sono adesso; la costruzione può seguire */
 export function beltHolds(doc: MechDoc, b: MBelt): boolean {
-  if (!b.sketch?.cons.length) return true;
-  const s = beltShape(doc, b), f = follow(s);
+  if (!b.sketch?.cons.length && !b.module) return true;
+  const s = beltShape(doc, b), k = setup(s);
+  if (k.res(k.x0).every((r) => Math.abs(r) < 1e-6 * Math.max(10, k.S))) return true;
+  const f = follow(s);
   if (f) b.sketch = f.sketch;
   return !!f;
+}
+/**
+ * Rimette a contatto le ruote dopo un cambio di denti o di modulo: ognuna si allontana dalla precedente nella direzione che aveva,
+ * e poi si adatta a quote e vincoli. Con `still` prova prima dalle posizioni di adesso.
+ */
+export function meshShape(s: Shape, still = false): Shape | null {
+  const n = structuredClone(s);
+  tuneGears(n.module!, n.points as { d: number }[]);
+  const away = structuredClone(n), bent = structuredClone(n);
+  n.points.forEach((p, i) => {
+    if (!i) return;
+    const a = n.points[i - 1]!, L = len(a, p), k = meshSpan(a as { d: number }, p as { d: number }) / (L || 1), o = away.points[i - 1]!, w = away.points[i]!;
+    w.x = o.x + (L ? p.x - a.x : 1) * k; w.y = o.y + (p.y - a.y) * k;
+    // ruote allineate tra due centri fermi: da lì non c'è una direzione in cui spostarsi
+    if (i % 2) { bent.points[i]!.x -= (p.y - a.y) * 0.3; bent.points[i]!.y += (p.x - a.x) * 0.3; }
+  });
+  for (const x of still ? [n, bent, away] : [away, n, bent]) { const r = solveShape(x); if (r) return r; }
+  return null;
 }
 /** dopo una rotazione di 90° o uno specchio del foglio: `fn` è la trasformazione. Restituisce quanti vincoli non si possono portare con sé */
 export function turnBelt(doc: MechDoc, b: MBelt, fn: (p: XY) => XY): number {

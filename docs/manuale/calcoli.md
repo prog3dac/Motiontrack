@@ -180,6 +180,17 @@ con il segno meno se la cinghia passa da lati opposti. Con più stadi i rapporti
 L'angolo avvolto è la variazione di θ su ogni puleggia, contata nel suo verso; la lunghezza è la somma di archi e tratti dritti. Il percorso è valido se fa un giro solo (Σ s·avvolgimento = 360°), i rami non si incrociano e nessuno attraversa un'altra puleggia;
 fa eccezione la cinghia incrociata tra due centri. L'ordine si ricava: le pulegge interne attorno al loro baricentro, poi ognuna di quelle esterne dove allunga meno la cinghia.
 
+## Ingranaggi
+
+Valgono le stesse equazioni delle trasmissioni flessibili, con i denti al posto dei diametri. Tra due ruote che ingranano, con modulo m e denti z₁ e z₂:
+
+i = ω₂ / ω₁ = − z₁ / z₂, con diametri primitivi d = m·z e interasse a = m·(z₁ + z₂) / 2
+
+Con una corona interna i = + z₁ / z₂ e a = m·|z₁ − z₂| / 2. La circonferenza di testa disegnata ha diametro d + 2m, o d − 2m per una corona.
+
+Gli interassi sono vincoli del disegno, risolti insieme alle quote tra i centri spostando il meno possibile. Poi le cerniere vanno al loro posto a piccoli passi, con i corpi rigidi: se in un passo il meccanismo non si chiude, la modifica si rifiuta.
+Il modulo proposto è quello della serie principale ISO 54 che cambia meno l'interasse con ruote uguali da 17 a 40 denti; a parità, quello con i denti più vicini a 24.
+
 ## Ciclo
 
 Il ciclo dura un giro del motore, un ciclo del cilindro o la somma dei tempi di una tabella di posizioni. Con più azionamenti dura il tempo dopo cui tornano tutti insieme alla partenza (fino a 20 volte il ciclo più lungo).
@@ -203,3 +214,4 @@ Per ogni tipo di camma, nei due versi, controllano che il profilo tocchi il rull
 Per le camme a rullo confrontano moto, velocità e accelerazione del cedente con la legge, nei due versi di rotazione; la distanza tra rullo e profilo con il raggio del
 rullo; l'angolo di pressione con la formula; la spinta con l'equilibrio della punteria e la potenza con il lavoro virtuale.
 Per le trasmissioni confrontano lunghezza e avvolgimento con le formule della cinghia aperta e incrociata, la velocità di ogni albero con il rapporto, la durata del ciclo (anche 21:40 e 17:43) e la potenza del motore con la somma di quelle degli alberi.
+Per gli ingranaggi controllano rapporto e verso con ruote esterne, rinvii e corone, gli interassi dopo un cambio di denti anche con centri fissi, quote e più stadi, e la coppia al motore.

@@ -339,12 +339,14 @@ export function linkAngle(doc: MechDoc, a: string, b: string): number {
 }
 
 /** sposta la cerniera a telaio `point` in `to` lasciando rigidi tutti i corpi; null se il meccanismo non si chiude */
-export function withGround(doc: MechDoc, point: string, to: { x: number; y: number }): Float64Array | null {
-  const s = buildSystem({ ...doc, motions: [] }), i = s.index.get(point)! * 2, x0 = s.q0[i]!, y0 = s.q0[i + 1]!;
+export const withGround = (doc: MechDoc, point: string, to: { x: number; y: number }) => withGrounds(doc, new Map([[point, to]]));
+/** come `withGround`, con più cerniere che si spostano insieme */
+export function withGrounds(doc: MechDoc, moves: ReadonlyMap<string, { x: number; y: number }>): Float64Array | null {
+  const s = buildSystem({ ...doc, motions: [] }), all = [...moves].map(([id, to]) => { const i = s.index.get(id)! * 2; return { i, x0: s.q0[i]!, y0: s.q0[i + 1]!, to }; });
   let q: Float64Array | null = s.q0;
   for (let k = 1; k <= 40 && q; k++) {
     const g: Float64Array = Float64Array.from(q);
-    g[i] = x0 + ((to.x - x0) * k) / 40; g[i + 1] = y0 + ((to.y - y0) * k) / 40;
+    for (const { i, x0, y0, to } of all) { g[i] = x0 + ((to.x - x0) * k) / 40; g[i + 1] = y0 + ((to.y - y0) * k) / 40; }
     const next: Float64Array | null = solvePosition(s, g, 0);
     q = next && maxDiff(next, g) < 0.35 * s.size ? next : null;
   }
