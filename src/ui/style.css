@@ -243,6 +243,8 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
 .m-cam.sel .m-disc { stroke: var(--sel); }
 .m-under { fill: none; stroke: var(--muted); }
 .m-cam.bad .m-disc { stroke: var(--error); }
+.m-cam-pitch { stroke-linejoin: round; }
+.m-cam-pitch.sel { stroke: var(--sel); }
 .m-base { fill: none; stroke: var(--sel); }
 .m-roller { fill: var(--sheet); stroke: var(--ink); }
 .m-roller.sel { stroke: var(--sel); }

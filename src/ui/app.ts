@@ -17,7 +17,7 @@ import { addLayer, carriers, LAYER_COLORS, layerIds, layersOf, layerTints, owner
 import { lineAngleAt, skeletonExtent, type Snap, snapTo } from "../model/skeleton";
 import { nearestInSlot, slotPath } from "../model/slots";
 import { type Analysis, analyse, describe, family, transmission } from "../sim/analysis";
-import { camDir, camMotion, camPlace, camReport, camSeries, camShape, camTypes, followerOf, isPlate, isPositive, pressLimit, ribRange } from "../sim/cam";
+import { camDir, camMotion, camPitch, camPlace, camReport, camSeries, camShape, camTypes, followerOf, isPlate, isPositive, pressLimit, ribRange } from "../sim/cam";
 import { type Cycle, computeCycle, linkAngle, withGround, withBase, type Sample, sampleAt, withMeasure, withPose, withRotation } from "../sim/cycle";
 import { isSteady, lawTime, mainMotor, programTime, runLaw, targetLaw } from "../sim/drive";
 import { camLaw } from "../sim/camlaw";
@@ -104,7 +104,7 @@ export function start() {
   let undo: string[] = [], redo: string[] = [];
   let info: Analysis = analyse(doc), cycle: Cycle | null = null;
   const view = { x: 0, y: 0, k: 2 };
-  const opts = { grid: true, snap: true, traces: true, names: true, lengths: true, vectors: true, loads: true, image: true, ghost: false, tints: true, tags: true };
+  const opts = { grid: true, snap: true, traces: true, names: true, lengths: true, vectors: true, loads: true, pitch: true, image: true, ghost: false, tints: true, tags: true };
   let pending: { from: Pt; id: string | null; link: string | null; slot?: string; to: Pt; downAt: Pt } | null = null;
   let forcesCache: { c: Cycle | null; f: Forces | null } = { c: null, f: null };
   /** variante con cui si confronta: è solo una scelta di vista, non entra nel file */
@@ -512,7 +512,7 @@ export function start() {
     return faint + drawMechanism(doc, posAt(s), {
       turn,
       k: 1 / view.k, show: seen, frames: !offKinds.has("support"), sel: forFile ? undefined : lit ? new Set([lit, ...linksOn(doc, lit).map((l) => l.id)]) : spot ? new Set([...sel, ...(spot.type === "hinge" ? [spot.element, ...spot.others] : spot.type === "motor" ? [spot.link] : [])]) : sel, bad: forFile ? undefined : bad, names: opts.names, tags: opts.tags, lengths: opts.lengths && !s,
-      traces: traces(), vectors: vectors(s), travel: travels(), loads: opts.loads, locks: !s && !forFile, motions: !forFile, over: doc.skeletonFront ? `<g class="m-skel-front">${skeletonTag()}</g>` : "", tints: opts.tints ? tints : undefined,
+      traces: traces(), vectors: vectors(s), travel: travels(), loads: opts.loads, pitch: opts.pitch, locks: !s && !forFile, motions: !forFile, over: doc.skeletonFront ? `<g class="m-skel-front">${skeletonTag()}</g>` : "", tints: opts.tints ? tints : undefined,
       colors: new Map(doc.points.filter((p) => p.trace).map((p) => [p.id, colorOf(p.id)])),
     });
   }
@@ -3389,7 +3389,8 @@ export function start() {
       const m = camMotion(doc, c);
       if (!m || !(m.base > 0)) return [];
       const to = camPlace(doc, c, m, pos), f = followerShape(doc, c, m, pos);
-      return [{ cuts: camShape(c, m).cuts.map((x) => ({ ...x, points: x.points.map(to) })), rollers: f.rollers }];
+      const placed = (x: { points: Pt[]; closed: boolean }) => ({ ...x, points: x.points.map(to) });
+      return [{ cuts: camShape(c, m).cuts.map(placed), pitch: opts.pitch ? camPitch(c, m).map(placed) : [], rollers: f.rollers }];
     });
   }
   const actions: Record<string, () => void> = {
@@ -3500,7 +3501,7 @@ export function start() {
   initNews();
   $("#cmdbar").innerHTML = barHtml(commands, LAYOUT);
   for (const [id, icon] of [["zoom-out", ICON.zoomOut], ["zoom-in", ICON.zoomIn], ["fit", ICON.fit]] as const) $(`#view-tools [data-act="${id}"]`).innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${icon}</svg>`;
-  const labels: [keyof typeof opts, string][] = [["grid", "Griglia"], ["snap", "Aggancio alla griglia (Alt lo sospende)"], ["traces", "Traiettorie"], ["names", "Nomi dei punti"], ["tags", "Sigle di motori, alberi ed elementi"], ["lengths", "Lunghezze delle aste"], ["vectors", "Vettori velocità in Simula"], ["loads", "Carichi"], ["image", "Immagine di sfondo"], ["tints", "Colori dei livelli"], ["ghost", "Elementi nascosti in trasparenza"]];
+  const labels: [keyof typeof opts, string][] = [["grid", "Griglia"], ["snap", "Aggancio alla griglia (Alt lo sospende)"], ["traces", "Traiettorie"], ["pitch", "Percorso dell'asse del rullo nelle camme"], ["names", "Nomi dei punti"], ["tags", "Sigle di motori, alberi ed elementi"], ["lengths", "Lunghezze delle aste"], ["vectors", "Vettori velocità in Simula"], ["loads", "Carichi"], ["image", "Immagine di sfondo"], ["tints", "Colori dei livelli"], ["ghost", "Elementi nascosti in trasparenza"]];
   syncView = () => $("#view-filter-body").replaceChildren(...labels.map(([k, t]) => check(t, opts[k], (v) => { opts[k] = v; if (k === rail) renderPalette(); refresh(); })), ...(doc.skeleton ? [check("Scheletro di riferimento", !doc.skeletonOff, showSkeleton), check("Scheletro in primo piano", !!doc.skeletonFront, raiseSkeleton)] : []));
   syncView();
   const d = loadDraft();

@@ -5,7 +5,7 @@ import { leadOf } from "../model/motors";
 import { isLoose } from "../model/chain";
 import { isRoller, linksOn } from "../model/shafts";
 import { lawTime, targetLaw } from "../sim/drive";
-import { camAngle, type CamMotion, camMotion, camPlace, camShape, turnOf } from "../sim/cam";
+import { camAngle, type CamMotion, camMotion, camPitch, camPlace, camShape, turnOf } from "../sim/cam";
 import { features, onArc } from "../model/skeleton";
 import { isDefined } from "../sim/sketch";
 import { type SlotPath, slotPath } from "../model/slots";
@@ -33,6 +33,8 @@ export interface RenderOptions {
   loads?: boolean;
   /** lucchetto sugli elementi vincolati del tutto */
   locks?: boolean;
+  /** percorso dell'asse dei rulli sulle camme */
+  pitch?: boolean;
   /** posizioni dei movimenti voluti */
   motions?: boolean;
   colors?: ReadonlyMap<string, string>;
@@ -122,6 +124,13 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const place = camPlace(doc, c, m, pos);
     for (const cut of camShape(c, m, 1).cuts) out.push(`<path class="m-under" stroke-width="${f(1.2 * k)}" stroke-dasharray="${f(5 * k)} ${f(4 * k)}" d="${pathOf(cut.points.map(place), cut.closed)}"/>`);
   });
+  // sopra tutti i dischi, così una camma non copre il percorso del rullo di un'altra
+  if (o.pitch) for (const c of shown(doc.cams)) {
+    const m = camMotion(doc, c);
+    if (!m || !(m.base > 0)) continue;
+    const place = camPlace(doc, c, m, pos);
+    for (const p of camPitch(c, m, 1)) out.push(`<path class="m-pitch m-cam-pitch${sel.has(c.id) ? " sel" : ""}" stroke-width="${f(1.3 * k)}" stroke-dasharray="${f(10 * k)} ${f(3 * k)} ${f(2 * k)} ${f(3 * k)}" d="${pathOf(p.points.map(place), p.closed)}"/>`);
+  }
   for (const b of shown(doc.belts)) out.push(drawBelt(doc, b, pos, k, sel.has(b.id), !!o.bad?.has(b.id), o.turn, tintOf(b.id)));
   for (const g of shown(doc.guides)) if (g.on.type === "ground" && rollers.has(g.point)) {
     // la guida del rullo cade sulla camma: se ne segna solo l'asse
@@ -418,7 +427,7 @@ export function camExtent(doc: MechDoc): Pt[] {
   return doc.cams.flatMap((c) => {
     const m = camMotion(doc, c), O = pointOf(doc, c.pivot)!;
     if (!m || !(m.base > 0)) return [];
-    const edge = camShape(c, m, 3).solids.flatMap((s) => s[0]!), f = followerShape(doc, c, m, (id) => pointOf(doc, id)!);
+    const edge = [...camShape(c, m, 3).solids.flatMap((s) => s[0]!), ...camPitch(c, m, 3).flatMap((p) => p.points)], f = followerShape(doc, c, m, (id) => pointOf(doc, id)!);
     const more = [...f.rollers.flatMap((r) => [{ x: r.x - r.r, y: r.y - r.r }, { x: r.x + r.r, y: r.y + r.r }])];
     if (m.linear) return [...edge.map((p) => ({ x: O.x + p.x, y: O.y + p.y })), ...more];
     const r = Math.max(...edge.map((p) => Math.hypot(p.x, p.y)));

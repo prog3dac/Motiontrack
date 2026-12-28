@@ -9,11 +9,11 @@ const n = (v: number) => (Math.abs(v) < 5e-7 ? 0 : v).toFixed(6);
 /** R12 non conosce l'Unicode: i caratteri accentati si scrivono come \U+XXXX, i caratteri di controllo si tolgono */
 const text = (s: string) => s.replace(/[\u0000-\u001f]/g, " ").replace(/[^\u0020-\u007e]/g, (c) => `\\U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}`);
 
-const LAYERS: [string, number][] = [["ASTE", 7], ["ASOLE", 6], ["CILINDRI", 4], ["CERNIERE", 1], ["CAMME", 4], ["TRASMISSIONI", 30], ["GUIDE", 8], ["TRAIETTORIE", 5], ["QUOTE", 3], ["NOMI", 2], ["SCHELETRO", 9]];
+const LAYERS: [string, number][] = [["ASTE", 7], ["ASOLE", 6], ["CILINDRI", 4], ["CERNIERE", 1], ["CAMME", 4], ["CAMME_ASSE_RULLO", 5], ["TRASMISSIONI", 30], ["GUIDE", 8], ["TRAIETTORIE", 5], ["QUOTE", 3], ["NOMI", 2], ["SCHELETRO", 9]];
 
-export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], travel: ReadonlyMap<string, readonly [number, number]>, cams: { cuts: { points: XY[]; closed: boolean }[]; rollers: (XY & { r: number })[] }[] = []): string {
+export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], travel: ReadonlyMap<string, readonly [number, number]>, cams: { cuts: { points: XY[]; closed: boolean }[]; pitch?: { points: XY[]; closed: boolean }[]; rollers: (XY & { r: number })[] }[] = []): string {
   const e: string[] = [];
-  const pts = [...doc.points.map((p) => pos(p.id)), ...traces.flat(), ...cams.flatMap((c) => c.cuts.flatMap((x) => x.points))];
+  const pts = [...doc.points.map((p) => pos(p.id)), ...traces.flat(), ...cams.flatMap((c) => [...c.cuts, ...(c.pitch ?? [])].flatMap((x) => x.points))];
   const span = pts.length ? Math.max(...pts.map((p) => p.x)) - Math.min(...pts.map((p) => p.x)) + Math.max(...pts.map((p) => p.y)) - Math.min(...pts.map((p) => p.y)) : 100;
   const u = Math.max(1, span / 100); // misura dei simboli e dei testi, proporzionata al disegno
   const line = (l: string, a: XY, b: XY) => e.push(`0\nLINE\n8\n${l}\n10\n${n(a.x)}\n20\n${n(a.y)}\n30\n0.0\n11\n${n(b.x)}\n21\n${n(b.y)}\n31\n0.0`);
@@ -40,6 +40,7 @@ export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], tra
   }
   for (const c of cams) {
     for (const x of c.cuts) poly("CAMME", x.closed ? [...x.points, x.points[0]!] : x.points);
+    for (const x of c.pitch ?? []) poly("CAMME_ASSE_RULLO", x.closed ? [...x.points, x.points[0]!] : x.points);
     for (const r of c.rollers) if (r.r > 0) circle("CAMME", r, r.r);
   }
   for (const b of doc.belts) {

@@ -75,6 +75,14 @@ assert.match((await saved(() => page.click('#sim-bar [data-act="export-csv"]')))
 await page.click("#btn-draw");
 const dxf = await saved(() => menu("export-dxf"));
 assert.ok(dxf.includes("\nCAMME\n"));
+// percorso dell'asse del rullo: sul foglio e nei file, si nasconde da Mostra
+assert.equal(await page.locator("#canvas .m-cam-pitch").count(), 1);
+assert.ok(dxf.includes("\nPOLYLINE\n8\nCAMME_ASSE_RULLO\n"));
+const axis = async (on) => { await page.getByText("Mostra ▾").click(); await page.getByLabel("Percorso dell'asse del rullo nelle camme").setChecked(on); await page.getByText("Mostra ▾").click(); };
+await axis(false);
+assert.equal(await page.locator("#canvas .m-cam-pitch").count(), 0);
+assert.ok(!(await saved(() => menu("export-dxf"))).includes("POLYLINE\n8\nCAMME_ASSE_RULLO"));
+await axis(true);
 assert.match(await saved(() => menu("export-svg")), /class="m-disc"/);
 
 // --- bilanciere: asta incernierata, poi la camma sulla sua estremità ---
@@ -99,7 +107,7 @@ for (const id of ["camma", "bilanciere-camma"]) {
   await page.click("#btn-sim"); await page.selectOption("#graph-q", "contact"); await page.waitForTimeout(350);
   assert.match(await props(), /Spinta minima[\d,]+ N/);
   await shot(id);
-  await page.click("#btn-draw");
+  assert.equal(await page.locator("#canvas .m-cam-pitch").count(), /nervatura|coniugate|doppia/.test(id) ? 2 : 1, id); await page.click("#btn-draw");
 }
 await page.selectOption("#examples", "camma");
 const e = await page.locator(".m-disc").boundingBox();

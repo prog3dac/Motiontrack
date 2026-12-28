@@ -70,6 +70,7 @@ In una lineare φ è la corsa della piastra in mm e l'alzata allontana dalla sua
 
 **Rullo.** Togliendo a W il moto della camma si ha la **curva primitiva**, cioè il percorso del centro del rullo visto dalla camma. Il **profilo** è la curva
 parallela, più interna del raggio del rullo. Una gola ha tutte e due le curve.
+La curva primitiva è la linea a tratto e punto disegnata sulla camma; con due rulli ce n'è una per ciascuno, ricavata allo stesso modo dal percorso del suo centro.
 
 - Angolo di pressione: tra la normale alla curva e la direzione in cui si muove il rullo. Per una punteria tan α = |s′ − e| / h, con s′ derivata dell'alzata
   in mm/rad, e disassamento (positivo dal lato in cui la rotazione solleva) e h altezza del rullo sul centro, misurata lungo la guida. Per una lineare tan α = |s′| se la guida è perpendicolare alla piastra.
