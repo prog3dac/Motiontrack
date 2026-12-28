@@ -12,7 +12,7 @@ page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
 const shot = async (n) => { if (shots) await page.screenshot({ path: `${shots}/${n}.png` }); };
 const draft = () => page.evaluate(() => JSON.parse(localStorage.getItem("motiontrack.draft")).doc);
-const shafts = async () => (await draft()).links.map((l) => l.shaft), motors = async () => (await draft()).motors.map((m) => [m.name, m.link]);
+const shafts = async () => { const d = await draft(); return d.links.map((l) => d.shafts.find((s) => s.id === l.shaft)?.name); }, motors = async () => (await draft()).motors.map((m) => [m.name, m.link]);
 const props = () => page.textContent("#properties"), toast = () => page.textContent("#toast"), status = () => page.textContent("#status");
 const px = (x, y) => page.evaluate(([x, y]) => { const m = document.querySelector("#viewport").getScreenCTM(); return [m.a * x + m.e, m.d * -y + m.f]; }, [x, y]);
 // la pausa evita che due clic di fila sulla stessa asta valgano come un doppio clic, che apre l'Editor
@@ -76,7 +76,7 @@ assert.deepEqual(await shafts(), ["AL1", undefined, "Uscita", "Uscita"]);
 await page.keyboard.press("Escape"); await click(130, -25);
 const motor = page.getByLabel("Mossa da un motore", { exact: true });
 await motor.check();
-assert.deepEqual((await motors())[1], ["M2", "l4"]);
+assert.deepEqual((await motors())[1], ["M2", "l3"]);
 await page.keyboard.press("Escape"); await click((C[0] + 100) / 2, C[1] / 2);
 assert.equal(await motor.isChecked(), true);
 await motor.uncheck();
@@ -102,6 +102,45 @@ assert.equal(await one.count(), 0);
 await page.keyboard.press("Control+a"); await page.keyboard.press("Control+d");
 const s = await shafts();
 assert.equal(s[6], s[7]); assert.equal(new Set(s.filter(Boolean)).size, 4);
+
+// tolta la manovella restano supporto, albero e motore, e il pannello dell'albero lo spiega
+await page.setInputFiles("#file-input", { name: "due.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ ...old, name: "Di nuovo" })) });
+await page.waitForFunction(() => /Di nuovo/.test(localStorage.getItem("motiontrack.draft") ?? ""));
+await page.keyboard.press("Escape"); await click(10, 17.3); await page.keyboard.press("Delete");
+{ const d = await draft(); assert.equal(d.links.length, 3); assert.deepEqual(d.shafts.map((x) => x.name), ["AL1", "AL2", "AL3"]); assert.equal(d.motors[0].link, ""); }
+assert.match(await page.textContent("#issues, #status"), /M1|problem/);
+await page.getByLabel("Apri: albero AL1").click();
+assert.match(await props(), /Albero AL1.*Gira sul supporto A.*Non porta niente/);
+await shot("albero-vuoto");
+// un'asta disegnata dal supporto lo ritrova, con il suo motore
+await page.keyboard.press("a");
+await page.mouse.move(...(await px(0, 0))); await page.mouse.down(); await page.mouse.move(...(await px(20, 34.641016)), { steps: 5 }); await page.mouse.up();
+await page.keyboard.press("v");
+{ const d = await draft(), l = d.links.at(-1); assert.equal(l.shaft, d.motors[0].shaft); assert.equal(d.motors[0].link, l.id); assert.equal(d.shafts.length, 3); }
+
+// un supporto nuovo nel vuoto: un clic con Motore mette albero e motore; eliminando l'albero il supporto resta
+await page.keyboard.press("Escape"); await page.keyboard.press("t"); await click(40, -60);
+assert.match(await props(), /Supporto E\d*|Supporto F/);
+await page.keyboard.press("m"); await click(40, -60);
+{ const d = await draft(); assert.equal(d.shafts.length, 4); assert.equal(d.motors.length, 2); }
+await page.keyboard.press("v");
+await page.getByRole("button", { name: /^Elimina albero AL4 \(toglie motore M2\)$/ }).click();
+{ const d = await draft(); assert.equal(d.shafts.length, 3); assert.equal(d.motors.length, 1); assert.equal(d.points.filter((p) => p.kind === "ground").length, 3); }
+// un albero con elementi non si elimina da qui
+await page.keyboard.press("Escape"); await page.getByLabel("Apri: albero AL2").click(); await page.keyboard.press("Delete");
+assert.match(await toast(), /L'albero AL2 porta asta C–D: elimina prima/);
+// unendo due elementi con un motore ciascuno ne resta uno, e si dice quale va via
+{ const two = { ...old, name: "Da unire", points: [P("p1", "A", 0, 0, "ground"), P("p2", "B", 60, 40), P("p3", "C", -60, 40)], links: [L(1, "p1", "p2"), L(2, "p1", "p3")], motors: [{ id: "m1", pivot: "p1", link: "l1", rpm: 30 }, { id: "m2", pivot: "p1", link: "l2", rpm: 50 }], loads: [] };
+  await page.setInputFiles("#file-input", { name: "u.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(two)) });
+  await page.waitForFunction(() => /Da unire/.test(localStorage.getItem("motiontrack.draft") ?? ""));
+  await page.keyboard.press("Control+a"); await page.keyboard.press("u");
+  assert.match(await toast(), /Tolto il motore M2/); assert.deepEqual((await motors()).map((m) => m[0]), ["M1"]); assert.equal((await draft()).shafts.length, 1);
+  await page.keyboard.press("Control+z"); await page.keyboard.press("Control+z"); }
+// un corsoio nel vuoto sta sul foglio da solo
+await page.keyboard.press("g"); await click(60, -60);
+assert.match(await props(), /Corsoio G.*il corsoio è vuoto/);
+assert.equal((await draft()).guides.length, 1);
+await shot("supporto-e-corsoio");
 
 assert.deepEqual(errors, []);
 await browser.close();

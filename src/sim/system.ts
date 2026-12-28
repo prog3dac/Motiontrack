@@ -307,6 +307,7 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
     return turning(w.on.link, w.on.pivot, (t) => { const m = law(t); return { s: m.s * RAD, v: m.v * RAD, a: m.a * RAD }; })?.row ?? null;
   }
   for (const m of doc.motors) {
+    if (!linkOf(doc, m.link)) continue;
     const r = turning(m.link, m.pivot, motorDrive(m));
     if (!r) continue;
     const { far: k, p } = r, arm = (q: Vec) => Math.hypot(q[k]! - q[p]!, q[k + 1]! - q[p + 1]!);
@@ -333,7 +334,7 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
       },
     });
   }
-  for (const y of doc.slides) drive(y.id, "slide", () => 1, along(y.point, null, (t) => runLaw(y.axis.law, t)));
+  for (const y of doc.slides) if (used.has(y.point)) drive(y.id, "slide", () => 1, along(y.point, null, (t) => runLaw(y.axis.law, t)));
   // una camma da ricavare non c'è ancora: al suo posto comanda direttamente il movimento
   for (const [w, part] of looseMotions(doc)) {
     const row = motionRow(w, part);

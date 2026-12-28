@@ -73,15 +73,15 @@ d = await draft();
 assert.equal(d.motors.length, 2);
 assert.equal(await n(".m-motor"), 2);
 
-// eliminando un'asta con il motore nascosto si dice che va via anche lui
+// eliminando un'asta il motore nascosto resta sull'albero, e si dice che non muove niente
 await load("biella");
 await open();
 await kind("Motori").uncheck();
 await page.keyboard.press("Escape");
 await page.mouse.click(...(await px((p.x + o.x) / 2, (p.y + o.y) / 2)));
 await page.keyboard.press("Delete");
-assert.equal((await draft()).motors.length, 0);
-assert.match(await toast(), /elemento nascosto: motore M1/);
+assert.equal((await draft()).motors.length, 1);
+assert.match(await page.textContent("#issues"), /M1 è sull'albero AL1, che non porta niente/);
 
 assert.deepEqual(errors, []);
 await browser.close();

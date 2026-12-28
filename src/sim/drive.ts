@@ -1,5 +1,5 @@
 /** Leggi di moto degli azionamenti: spostamento, velocità e accelerazione in funzione del tempo. */
-import { type MCylinder, type MechDoc, type MMotion, type MMotor, type MotionStep, motionOf, type Profile, type Program } from "../model/doc";
+import { type MCylinder, type MechDoc, type MMotion, type MMotor, type MotionStep, motionOf, type Profile, type Program, working } from "../model/doc";
 
 export interface Motion { s: number; v: number; a: number }
 
@@ -96,4 +96,4 @@ export const cylinderDrive = (c: MCylinder) => (t: number): Motion => c.axis ? r
 /** gira in continuo a velocità costante: non ha posizioni da raggiungere e non è ricavato da un movimento */
 export const isSteady = (doc: MechDoc, m: MMotor) => !m.swing && !m.law && !motionOf(doc, m.id);
 /** motore che dà il riferimento in gradi: il primo a rotazione continua */
-export const mainMotor = (doc: MechDoc) => doc.motors.find((m) => isSteady(doc, m));
+export const mainMotor = (doc: MechDoc) => working(doc).motors.find((m) => isSteady(doc, m));

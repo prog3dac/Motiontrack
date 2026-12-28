@@ -4,6 +4,7 @@ import { EXAMPLES, fourBar } from "../src/examples";
 import { addCylinder, addLink, addPoint, addSlot, emptyDoc, guideOf, linkOf, type MechDoc, mergePoints, parseDoc, pointOf, putInSlot, setLoad } from "../src/model/doc";
 import { disconnect, elementsAt, jointsOf, sharedPoints, splitAll, splitPoint } from "../src/model/joints";
 import { shapeChange } from "../src/sim/settle";
+import { alignShafts } from "../src/model/shafts";
 
 const example = (id: string) => EXAMPLES.find((x) => x.id === id)!.build();
 const lengths = (d: MechDoc) => d.links.map((l) => { const [a, b] = l.points.map((p) => pointOf(d, p)!); return Math.hypot(a!.x - b!.x, a!.y - b!.y); });
@@ -31,7 +32,7 @@ describe("elenco dei collegamenti", () => {
 
 describe("scollegare", () => {
   it("separa due aste, anche vincolate, senza eliminarle né cambiarle, e si possono riunire", () => {
-    const d = fourBar(40, 120, 80, 100);
+    const d = fourBar(40, 120, 80, 100); alignShafts(d);
     for (const l of d.links) l.sketch = defineAll(shapeOf(d, l.id)).sketch;
     const before = structuredClone(d), [crank, rod] = d.links.map((l) => l.id) as [string, string], B = linkOf(d, crank)!.points[1]!;
     const q = disconnect(d, jointsOf(d, rod).find((j) => j.at === B)!)!;
@@ -45,14 +46,15 @@ describe("scollegare", () => {
     expect(mergePoints(d, q, B)).toBeNull();
     expect(d).toEqual(before);
   });
-  it("con più elementi sulla stessa cerniera a telaio si stacca solo quello scelto, con il suo motore", () => {
+  it("con più elementi sulla stessa cerniera a telaio si stacca solo quello scelto; il motore resta sul suo albero", () => {
     const d = example("biella"), A = d.motors[0]!.pivot, crank = d.motors[0]!.link, other = addLink(d, [A, addPoint(d, 0, 80).id]).id;
+    alignShafts(d);
     setLoad(d, A, { mass: 2 });
     const c = addCylinder(d, A, addPoint(d, -60, 0).id).id;
     expect(jointsOf(d, crank).find((j) => j.at === A)).toMatchObject({ others: [other, c] });
     const q = splitPoint(d, A, crank);
     expect(pointOf(d, A)!.kind).toBe("ground"); expect(pointOf(d, q)!.kind).toBe("free");
-    expect(elementsAt(d, A)).toEqual([other, c]); expect(d.motors).toEqual([]); expect(d.loads).toMatchObject([{ point: A }]);
+    expect(elementsAt(d, A)).toEqual([other, c]); expect(d.motors).toMatchObject([{ id: "m1", pivot: A, link: "" }]); expect(d.loads).toMatchObject([{ point: A }]);
     // il cilindro si stacca allo stesso modo
     const k = splitPoint(d, A, c);
     expect(d.cylinders[0]!.a).toBe(k); expect(elementsAt(d, A)).toEqual([other]);

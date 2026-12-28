@@ -139,7 +139,7 @@ rispetta tutti e tre i valori ai due estremi. Da qui il profilo segue le formule
 
 Noti il moto e i carichi, le forze dei vincoli λ risolvono Jᵀ·λ = M·a − F (dinamica inversa). Da λ si ricavano:
 
-- coppia del motore: forza del vincolo per il braccio; potenza: coppia per velocità angolare. Per un motore che muove più alberi si sommano a ogni passo, ognuna per i giri che quell'albero fa a ogni giro del motore, con il segno;
+- coppia del motore: forza del vincolo per il braccio; potenza: coppia per velocità angolare. Per un motore che muove più alberi con le trasmissioni si sommano a ogni passo, ognuna per i giri che quell'albero fa a ogni giro del motore, con il segno;
 - su un albero con più elementi calettati la coppia del motore comprende il carico di tutti, e ognuno riceve la sua parte attraverso il vincolo di calettamento;
 - spinta di cilindri e attuatori tra due punti, positiva quando lo stelo spinge; per l'attuatore su guida è positiva nel verso della guida;
 - reazione in una cerniera a telaio: risultante sul telaio. Nelle altre cerniere: la più grande tra le forze che le aste collegate esercitano sul perno.
@@ -166,7 +166,9 @@ Sono il numero di incognite meno il rango di J, senza azionamenti né movimenti 
 vincoli ridondanti, come tre manovelle parallele. Vale per la posizione disegnata: se è una posizione singolare, con le aste tutte allineate,
 può risultare un grado in più.
 
-Gli alberi con lo stesso motore (stesso nome) hanno ognuno la propria equazione, con la stessa legge nel tempo, cambiata di segno per quelli al contrario. Nei gradi di libertà e negli azionamenti riportati contano come uno.
+Un motore che ne segue un altro ha la propria equazione, con la stessa legge nel tempo, cambiata di segno se gira al contrario. Conta come un azionamento a parte, e coppia e potenza sono solo le sue. Gli alberi trascinati da una trasmissione, invece, nei gradi di libertà e negli azionamenti riportati contano insieme al loro motore.
+
+Supporti, corsoi e alberi vuoti non aggiungono incognite né equazioni: un motore o un attuatore che non muove niente si lascia fuori dal calcolo, con un avviso. Un albero vuoto in mezzo a due trasmissioni ne moltiplica comunque i rapporti.
 
 ## Trasmissioni flessibili
 

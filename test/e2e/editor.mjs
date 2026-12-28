@@ -84,7 +84,7 @@ await shot("quadrilatero");
 await page.keyboard.press("v"); await page.mouse.click(...D);
 const parts = () => page.evaluate(() => { const d = JSON.parse(localStorage.getItem("motiontrack.draft")).doc; return [d.points.length, d.links.length, d.points.filter((p) => p.kind === "ground").length]; });
 const [np, nl, ng] = await parts();
-assert.equal(await page.locator("button", { hasText: /^Elimina punto e asta/ }).count(), 1, "il pulsante dice che va via anche l'asta");
+assert.equal(await page.locator("button", { hasText: /^Elimina supporto e asta/ }).count(), 1, "il pulsante dice che va via anche l'asta");
 await page.keyboard.press("Delete");
 assert.deepEqual(await parts(), [np, nl, ng - 1], "il primo Canc toglie solo la cerniera a telaio");
 await page.keyboard.press("Delete");

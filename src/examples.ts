@@ -2,6 +2,7 @@
 import { addCam, addCamBody, addCylinder, addMotion, addSlide, defaultLaw, defaultSteps, retagCylinder, addSlot, addGroundGuide, addLink, addPoint, emptyDoc, type MCam, type MCylinder, newId, putInSlot, setLoad, type MechDoc, type MPoint } from "./model/doc";
 import { addBelt } from "./model/belts";
 import { nextMotorName } from "./model/motors";
+import { alignShafts } from "./model/shafts";
 
 type XY = [number, number];
 const rad = (d: number) => (d * Math.PI) / 180;
@@ -296,7 +297,7 @@ function gearDrive(): MechDoc {
 }
 
 export interface Example { id: string; name: string; note: string; build: () => MechDoc }
-export const EXAMPLES: Example[] = [
+const LIST: Example[] = [
   { id: "biella", name: "Biella-manovella", note: "Rotazione in moto alternativo", build: () => sliderCrank() },
   { id: "eccentrico", name: "Biella-manovella eccentrica", note: "Guida disassata: ritorno più rapido", build: () => sliderCrank(40, 120, -30, 60, "Biella-manovella eccentrica") },
   { id: "quadrilatero", name: "Quadrilatero articolato", note: "Manovella-bilanciere con punto di biella", build: () => fourBar(40, 120, 80, 100, 60, [60, 45]) },
@@ -327,3 +328,5 @@ export const EXAMPLES: Example[] = [
   { id: "traiettoria", name: "Punta su traiettoria", note: "Due motori ricavati da un percorso nel piano", build: fiveBar },
   { id: "traiettoria-camme", name: "Traiettoria con due camme", note: "Prendi e posa: i due profili si ricavano", build: twoCams },
 ];
+/** gli alberi si ricavano dagli elementi che girano, come per un disegno fatto a mano */
+export const EXAMPLES: Example[] = LIST.map((x) => ({ ...x, build: () => { const d = x.build(); alignShafts(d); return d; } }));

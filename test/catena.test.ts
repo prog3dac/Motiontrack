@@ -2,19 +2,19 @@ import { describe, expect, it } from "vitest";
 import { addBelt, beltOf } from "../src/model/belts";
 import { chainTo, isMoved, shaftInfos } from "../src/model/chain";
 import { addCylinder, addLink, addPoint, addSlide, emptyDoc, letter, type MechDoc, nextPointName, retagCylinder } from "../src/model/doc";
-import { nameShafts } from "../src/model/shafts";
+import { alignShafts } from "../src/model/shafts";
 import { EXAMPLES } from "../src/examples";
 import { analyse } from "../src/sim/analysis";
 import { drawMechanism } from "../src/ui/render";
 import { pointOf } from "../src/model/doc";
 
-const example = (name: RegExp): MechDoc => { const d = EXAMPLES.map((e) => e.build()).find((x) => name.test(x.name))!; nameShafts(d); return d; };
+const example = (name: RegExp): MechDoc => { const d = EXAMPLES.map((e) => e.build()).find((x) => name.test(x.name))!; alignShafts(d); return d; };
 const draw = (d: MechDoc, o = {}) => drawMechanism(d, (id) => pointOf(d, id)!, { k: 0.5, ...o });
 /** quadrilatero con il motore in A e una cinghia che parte dal bilanciere */
 function fromRocker(): MechDoc {
   const d = example(/^Quadrilatero/), ground = d.points.filter((p) => p.kind === "ground"), rocker = d.links.find((l) => l.points.includes(ground[1]!.id))!;
   const o = addPoint(d, 400, 0, "ground"), e = addPoint(d, 420, 0), free = addLink(d, [o.id, e.id]);
-  nameShafts(d);
+  alignShafts(d);
   addBelt(d, [{ point: ground[1]!.id, link: rocker.id, d: 40 }, { point: o.id, link: free.id, d: 40 }]);
   return d;
 }

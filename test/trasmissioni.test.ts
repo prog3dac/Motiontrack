@@ -3,7 +3,7 @@ import { fourBar } from "../src/examples";
 import { addBelt, addWheel, alignBelts, beltBar, beltNet, beltRun, leadFrom } from "../src/model/belts";
 import { addLink, addPoint, emptyDoc, linkOf, type MBeltWheel, type MechDoc, mergeDoc, parseDoc, pointOf, removeItems, setLoad } from "../src/model/doc";
 import { nameMotors } from "../src/model/motors";
-import { joinShaft, motorAt, splitShaft } from "../src/model/shafts";
+import { joinShaft, motorAt, setWheel, splitShaft } from "../src/model/shafts";
 import { applyBelt } from "../src/sim/apply";
 import { analyse } from "../src/sim/analysis";
 import { beltTurns, computeCycle, type Cycle } from "../src/sim/cycle";
@@ -21,6 +21,7 @@ function cranks(at: [number, number][], rpm = 60) {
   const wheel = (i: number, dia: number, more: Partial<MBeltWheel> = {}): MBeltWheel => ({ point: ground[i]!, link: links[i]!, d: dia, ...more });
   return { d, ground, links, tips, wheel };
 }
+const on = (d: MechDoc, link: string) => linkOf(d, link)!.shaft!;
 const rpm = (d: MechDoc, link: string) => motorAt(d, link)?.rpm;
 /** velocità angolare di un albero nel campione, rad/s */
 const speed = (d: MechDoc, c: Cycle, link: string, i: number) => { const [o, p] = linkOf(d, link)!.points.map((id) => 2 * d.points.findIndex((x) => x.id === id)) as [number, number], s = c.samples[i]!; return ((s.q[p]! - s.q[o]!) * s.v[p + 1]! - (s.q[p + 1]! - s.q[o + 1]!) * s.v[p]!) / 400; };
@@ -51,7 +52,7 @@ describe("trasmissioni: rapporti", () => {
     const { d, links, ground, wheel } = cranks([[0, 0], [100, 0], [200, 0]]);
     addBelt(d, [wheel(0, 20), wheel(1, 40)]); addBelt(d, [wheel(1, 20), wheel(2, 40)]);
     expect(links.map((l) => rpm(d, l))).toEqual([60, 30, 15]);
-    expect(beltNet(d, links[0]!).size).toBe(3);
+    expect(beltNet(d, on(d, links[0]!)).size).toBe(3);
     expect(beltBar(d, [{ point: ground[0]! }, { point: ground[2]! }])).toMatch(/anello/);
     expect(beltBar(d, [{ point: ground[0]! }], d.belts[0])).toMatch(/già nella/);
     expect(computeCycle(d)!.period).toBeCloseTo(4, 6);
@@ -67,7 +68,7 @@ describe("trasmissioni: rapporti", () => {
   it("cambiare la motrice non cambia le velocità; togliere la trasmissione lascia a ognuno la sua", () => {
     const { d, links, wheel } = cranks([[0, 0], [100, 0]]);
     addBelt(d, [wheel(0, 20), wheel(1, 40)]);
-    leadFrom(d, links[1]!);
+    leadFrom(d, on(d, links[1]!));
     expect(links.map((l) => rpm(d, l))).toEqual([60, 30]);
     expect(motorAt(d, links[1]!)!.belt).toBeUndefined();
     expect(motorAt(d, links[0]!)!.belt).toBe("t1");
@@ -156,7 +157,7 @@ describe("trasmissioni: disegno", () => {
     expect(to.motors).toMatchObject([{ rpm: 30 }]);
     expect(to.motors[0]!.belt).toBeUndefined();
   });
-  it("tolto un elemento calettato la puleggia resta sull'albero; tolti tutti è un rinvio", () => {
+  it("tolto un elemento calettato la puleggia resta sull'albero; tolti tutti la trasmissione arriva fino all'albero vuoto", () => {
     const { d, wheel, links, ground } = cranks([[0, 0], [100, 0]]);
     const p = addPoint(d, 100, 30), l = addLink(d, [ground[1]!, p.id]).id;
     addBelt(d, [wheel(0, 20), wheel(1, 40)]);
@@ -165,9 +166,23 @@ describe("trasmissioni: disegno", () => {
     expect(d.belts[0]!.wheels[1]!.link).toBe(l);
     expect(rpm(d, l)).toBe(30);
     removeItems(d, new Set([l])); alignBelts(d);
-    expect(d.belts[0]!.wheels[1]).toEqual({ point: ground[1], d: 40 });
+    const w = d.belts[0]!.wheels[1]!;
+    expect(w).toEqual({ point: ground[1], d: 40, shaft: d.shafts.find((s) => s.at === ground[1])!.id });
     expect(pointOf(d, ground[1]!)).toBeTruthy();
-    expect(d.motors).toHaveLength(1);
+    expect(d.motors).toMatchObject([{ id: "m1" }, { belt: "t1", rpm: 30, link: "" }]);
+    expect(analyse(d)).toMatchObject({ dof: 1, drivers: 1, ok: true });
+    // un rinvio folle è una scelta, e resta tale
+    setWheel(d, w, null); alignBelts(d);
+    expect(d.belts[0]!.wheels[1]).toEqual({ point: ground[1], d: 40, idle: true });
+    expect([d.motors.length, d.shafts.length]).toEqual([1, 1]);
+  });
+  it("il moto passa da un albero intermedio senza elementi", () => {
+    const { d, wheel, links, ground } = cranks([[0, 0], [100, 0], [200, 0]]);
+    addBelt(d, [wheel(0, 20), wheel(1, 40)]); addBelt(d, [wheel(1, 20), wheel(2, 40)]);
+    removeItems(d, new Set([links[1]!])); alignBelts(d);
+    expect(d.shafts.map((s) => s.at)).toEqual(ground);
+    expect(rpm(d, links[2]!)).toBe(15);
+    expect(parseDoc(JSON.stringify(d))).toEqual(d);
   });
   it("staccando dall'albero l'elemento con la puleggia, la puleggia resta sull'albero", () => {
     const { d, wheel, links, ground } = cranks([[0, 0], [100, 0]]);

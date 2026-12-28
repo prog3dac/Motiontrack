@@ -30,10 +30,10 @@ const d0 = await draft();
 
 // cerniera a telaio con motore: le voci dicono che cosa va via, e fanno solo quello
 await right(await at("A"));
-assert.equal(await title(), "Punto A");
-assert.match(await page.textContent("#properties"), /^\s*Punto A/, "il clic destro sceglie");
+assert.equal(await title(), "Supporto A");
+assert.match(await page.textContent("#properties"), /^\s*Supporto A/, "il clic destro sceglie");
 assert.equal(await checked("Cerniera a telaio"), "true");
-assert.ok((await items()).includes("Mobile (toglie motore in A)"), (await items()).join(" | "));
+assert.ok((await items()).includes("Mobile (toglie motore M1)"), (await items()).join(" | "));
 await shot("menu-punto");
 await item("Mobile").click();
 let d = await draft();
@@ -42,7 +42,7 @@ await page.keyboard.press("Control+z");
 assert.deepEqual(await draft(), d0, "un solo Annulla");
 await right(await at("A")); await item("Fisso").click();
 await right(await at("A"));
-assert.ok(await item("Mobile").isDisabled()); assert.ok(await item("Elimina punto").isDisabled());
+assert.ok(await item("Mobile").isDisabled()); assert.ok(await item("Elimina supporto").isDisabled());
 await item("Fisso").click();
 assert.deepEqual(await draft(), d0);
 
@@ -54,7 +54,7 @@ assert.match(await page.textContent("#properties"), /^\s*Punto B/, "la selezione
 await right(await at("B")); await page.keyboard.press("Escape");
 assert.equal(await box.count(), 0); assert.match(await page.textContent("#properties"), /^\s*Punto B/);
 // dopo il menu il foglio risponde come prima
-await page.mouse.click(...await at("A")); assert.match(await page.textContent("#properties"), /^\s*Punto A/);
+await page.mouse.click(...await at("A")); assert.match(await page.textContent("#properties"), /^\s*Supporto A/);
 
 // asta: motore, punto nuovo dove si è fatto clic, eliminazione
 const [A, B] = [d0.points[0].name, d0.points[1].name];
@@ -65,9 +65,9 @@ d = await draft();
 assert.equal(d.points.length, d0.points.length + 1); assert.equal(d.links[0].points.length, 3);
 await page.keyboard.press("Control+z");
 await right(await mid(A, B));
-assert.ok((await items()).includes(`Elimina asta ${A}–${B} (toglie motore in ${A})`), (await items()).join(" | "));
+assert.ok((await items()).includes(`Elimina asta ${A}–${B}`), (await items()).join(" | "));
 await item("Elimina").click();
-d = await draft(); assert.equal(d.links.length, d0.links.length - 1); assert.equal(d.motors.length, 0);
+d = await draft(); assert.equal(d.links.length, d0.links.length - 1); assert.equal(d.motors.length, 1, "il motore resta sul suo albero");
 await page.keyboard.press("Control+z");
 
 // «Asta da B», poi un clic nel vuoto: nasce un'asta sola, attaccata a B
@@ -87,7 +87,7 @@ assert.equal(await page.locator(".m-ghost").count(), 0);
 await right(e0);
 assert.equal(await title(), "Foglio"); assert.ok(await page.locator('[data-tool="select"]').evaluate((b) => b.classList.contains("on")));
 await shot("menu-foglio");
-await item("Cerniera a telaio qui").click();
+await item("Supporto a telaio qui").click();
 d = await draft(); assert.equal(d.points.length, d0.points.length + 1); assert.equal(d.points.at(-1).kind, "ground");
 await page.keyboard.press("Control+z");
 

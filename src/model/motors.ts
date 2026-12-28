@@ -1,84 +1,113 @@
 /**
- * Motori con un nome. Le voci di `motors` con lo stesso nome sono un motore solo che muove più alberi: hanno lo stesso
- * comando, tranne il verso per quelle con `rev`. Ogni voce tiene il suo comando per intero, così il calcolo non cambia.
+ * Motori con un nome, uno per albero. Un motore può seguirne un altro (`follow`): ha lo stesso comando, al contrario con `rev`, ma resta
+ * un motore a parte, con la sua coppia. Ogni voce tiene il suo comando per intero, così il calcolo non cambia.
+ * Le voci con `belt` non sono motori: sono gli alberi trascinati da una trasmissione, e in `follow` hanno il motore da cui arriva il moto.
  */
 import { type MechDoc, type MMotor, motionOf } from "./doc";
 
-/** scrittura con cui si confrontano i nomi: «m1» e « M1» sono lo stesso motore */
+/** scrittura con cui si confrontano i nomi: «m1» e « M1» sono lo stesso */
 const key = (name: string) => name.trim().toLowerCase();
-/** nome già in uso che corrisponde a quello scritto */
-export const motorNamed = (d: MechDoc, name: string): string | undefined => d.motors.find((m) => m.name && key(m.name) === key(name))?.name;
+export const motorNamed = (d: MechDoc, name: string): MMotor | undefined => d.motors.find((m) => !m.belt && m.name && key(m.name) === key(name));
 export function nextMotorName(d: MechDoc): string {
   let n = 1;
   while (motorNamed(d, `M${n}`)) n++;
   return `M${n}`;
 }
-/** un motore per ogni nome, con tutti gli alberi che muove */
+/** un gruppo per ogni motore: lui, poi gli alberi che trascina con le trasmissioni */
 export function motorGroups(d: MechDoc): MMotor[][] {
   const out = new Map<string, MMotor[]>();
-  for (const m of d.motors) { const k = m.name ? key(m.name) : `\n${m.id}`; out.set(k, [...(out.get(k) ?? []), m]); }
+  for (const m of [...d.motors.filter((x) => !x.belt), ...d.motors.filter((x) => x.belt)]) { const k = (m.belt && m.follow) || m.id; out.set(k, [...(out.get(k) ?? []), m]); }
   return [...out.values()];
 }
+/** motori che seguono questo */
+export const followers = (d: MechDoc, id: string): MMotor[] => d.motors.filter((m) => !m.belt && m.follow === id);
+/** motore seguito, se c'è */
+export const leadOf = (d: MechDoc, m: MMotor): MMotor | undefined => (m.follow && !m.belt ? d.motors.find((x) => x.id === m.follow) : undefined);
 
 type Command = Pick<MMotor, "rpm" | "swing" | "law">;
-/** comando del motore, uguale per tutti i suoi alberi */
-const commandOf = (m: MMotor): Command => scaled(m, 1 / turnOf(m));
-/** giri di questo albero per ogni giro del motore, con il segno */
-export const turnOf = (m: MMotor) => (m.rev ? -1 : 1) * (m.ratio ?? 1);
+/** giri per ogni giro del motore seguito, o di quello che trascina l'albero, con il segno */
+export const turnOf = (m: MMotor) => (m.belt ? m.ratio ?? 1 : m.rev ? -1 : 1);
 function scaled(m: Command, k: number): Command {
   return { rpm: k * m.rpm || 0, ...(m.swing ? { swing: { angle: k * m.swing.angle || 0, program: { ...m.swing.program } } } : {}), ...(m.law ? { law: m.law.map((s) => ({ ...s, to: k * s.to || 0 })) } : {}) };
 }
-function command(m: MMotor, c: Command): void {
+/** prende il comando di `root`, con il suo verso e il suo rapporto */
+export function followMotor(m: MMotor, root: MMotor): void {
+  const c = scaled(root, turnOf(m));
   delete m.swing; delete m.law;
-  Object.assign(m, scaled(c, turnOf(m)));
+  Object.assign(m, c);
 }
-/** l'albero trascinato da una trasmissione prende il comando del suo motore, moltiplicato per il rapporto */
-export const followMotor = (m: MMotor, root: MMotor): void => command(m, commandOf(root));
-const same = (a: Command, b: Command) => JSON.stringify(a) === JSON.stringify(b);
-export const sameCommand = (a: MMotor, b: MMotor) => same(commandOf(a), commandOf(b));
+/** comando comune a chi segue e a chi è seguito */
+const commandOf = (m: MMotor): Command => scaled(m, 1 / turnOf(m));
+export const sameCommand = (a: MMotor, b: MMotor) => JSON.stringify(commandOf(a)) === JSON.stringify(commandOf(b));
 
-/** inverte un albero solo: gli altri dello stesso motore restano come sono */
-export function flipShaft(m: MMotor): void {
-  const c = commandOf(m);
+/** inverte un motore che ne segue un altro */
+export function flipShaft(d: MechDoc, m: MMotor): void {
+  const lead = leadOf(d, m);
+  if (!lead) return;
   if (m.rev) delete m.rev; else m.rev = true;
-  command(m, c);
+  followMotor(m, lead);
 }
 
-/** perché l'albero non può passare a un altro motore, o null */
-export const linkBar = (d: MechDoc, m: MMotor): string | null => (motionOf(d, m.id) ? `Il motore ${m.name ?? ""} segue un movimento voluto e non può muovere altro: prima fissalo come legge propria` : null);
-/** l'albero passa al motore `name`, che c'è già, e ne prende il comando. Restituisce perché non si può */
-export function joinMotor(d: MechDoc, id: string, name: string): string | null {
-  const m = d.motors.find((x) => x.id === id)!, to = d.motors.find((x) => x.id !== id && x.name && key(x.name) === key(name));
-  if (!to || (m.name && key(m.name) === key(name))) return null;
-  const no = linkBar(d, m) ?? linkBar(d, to);
+/** perché il motore non può seguirne un altro o farsi seguire, o null */
+export const linkBar = (d: MechDoc, m: MMotor): string | null => (motionOf(d, m.id) ? `Il motore ${m.name ?? ""} segue un movimento voluto e non può muoversi insieme a un altro: prima fissalo come legge propria` : null);
+/** il motore segue `to`, e con lui quelli che lo seguivano. Se `to` ne segue già uno, si segue quello. Restituisce perché non si può */
+export function joinMotor(d: MechDoc, id: string, to: string): string | null {
+  const m = d.motors.find((x) => x.id === id)!, x = d.motors.find((y) => y.id === to), lead = x && (leadOf(d, x) ?? x);
+  if (!lead || lead === m || lead.belt || m.belt || m.follow === lead.id) return null;
+  const no = linkBar(d, m) ?? linkBar(d, lead);
   if (no) return no;
-  const c = commandOf(to);
   delete m.rev;
-  m.name = to.name!;
-  command(m, c);
+  for (const y of [m, ...followers(d, id)]) { y.follow = lead.id; followMotor(y, lead); }
   return null;
 }
-/** l'albero riceve un motore suo, con lo stesso comando di prima */
+/** il motore torna indipendente, con il comando che ha */
 export function splitMotor(d: MechDoc, id: string): void {
   const m = d.motors.find((x) => x.id === id)!;
-  m.name = nextMotorName(d);
-  delete m.rev;
+  delete m.follow; delete m.rev;
 }
 
-/** dà un nome ai motori che non ce l'hanno e toglie i segni «al contrario» che non servono più */
+/** un nome diverso a ogni motore. Se quello seguito non c'è più, il primo che lo seguiva ne prende il posto */
 export function nameMotors(d: MechDoc): void {
-  for (const m of d.motors) m.name ??= nextMotorName(d);
-  for (const g of motorGroups(d)) if (g.every((m) => m.rev || m.belt)) for (const m of g) delete m.rev;
+  const seen = new Set<string>();
+  for (const m of d.motors) {
+    if (m.belt) continue;
+    if (!m.name || seen.has(key(m.name))) { delete m.name; m.name = nextMotorName(d); }
+    seen.add(key(m.name));
+  }
+  const heirs = new Map<string, MMotor>();
+  for (const m of d.motors) {
+    if (m.belt) continue;
+    if (!m.follow) { delete m.rev; continue; }
+    const lead = leadOf(d, m);
+    if (lead && lead !== m && !lead.belt && !lead.follow) continue;
+    const heir = heirs.get(m.follow);
+    if (!heir) { heirs.set(m.follow, { ...m }); delete m.follow; delete m.rev; continue; }
+    const rev = !!m.rev !== !!heir.rev;
+    m.follow = heir.id;
+    if (rev) m.rev = true; else delete m.rev;
+  }
 }
-/** nei file: stesso nome, stesso comando. Vale quello della prima voce */
-export function alignMotors(d: MechDoc): void {
-  for (const g of motorGroups(d)) for (const m of g.slice(1)) { m.name = g[0]!.name!; if (!sameCommand(g[0]!, m)) command(m, commandOf(g[0]!)); }
+/** file fino alla 0.28: i motori con lo stesso nome erano uno solo. Il primo tiene il nome, gli altri ne ricevono uno e lo seguono */
+export function motorsFromNames(d: MechDoc): void {
+  const first = new Map<string, { m: MMotor; rev: boolean }>();
+  for (const m of d.motors) {
+    if (m.belt || !m.name) continue;
+    const o = first.get(key(m.name));
+    if (!o) { first.set(key(m.name), { m, rev: !!m.rev }); delete m.rev; continue; }
+    const rev = !!m.rev !== o.rev;
+    delete m.name;
+    m.follow = o.m.id;
+    if (rev) m.rev = true; else delete m.rev;
+    followMotor(m, o.m);
+  }
 }
-/** dopo una modifica: il comando cambiato in un albero vale per tutti quelli dello stesso motore */
+/** dopo una modifica: il comando cambiato in un motore vale per quello che segue e per quelli che lo seguono */
 export function syncMotors(before: MechDoc, d: MechDoc): void {
-  for (const g of motorGroups(d)) {
-    if (g.length < 2) continue;
-    const lead = g.find((m) => { const o = before.motors.find((x) => x.id === m.id); return o && !m.belt && o.name === m.name && !sameCommand(o, m); }) ?? g[0]!, c = commandOf(lead);
-    for (const m of g) if (m !== lead && !same(commandOf(m), c)) command(m, c);
+  for (const lead of d.motors) {
+    const crew = lead.belt ? [] : followers(d, lead.id);
+    if (!crew.length) continue;
+    const by = [lead, ...crew].find((m) => { const o = before.motors.find((x) => x.id === m.id); return o && o.follow === m.follow && !sameCommand(o, m); });
+    if (by && by !== lead) { const c = commandOf(by); delete lead.swing; delete lead.law; Object.assign(lead, c); }
+    for (const m of crew) if (!sameCommand(m, lead)) followMotor(m, lead);
   }
 }

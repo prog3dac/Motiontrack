@@ -2,7 +2,7 @@
  * Calcolo del ciclo completo: posizioni, velocità e accelerazioni a passo costante di manovella.
  * Se il meccanismo arriva a fine corsa il motore inverte, e il ciclo va avanti e indietro.
  */
-import { activeMotions, cylinderOf, linkOf, type MCam, type MechDoc, type MotionStep, motionOf, type MMotor, type MPoint, pointOf } from "../model/doc";
+import { activeMotions, cylinderOf, linkOf, type MCam, type MechDoc, type MotionStep, motionOf, type MMotor, type MPoint, pointOf, working } from "../model/doc";
 import { motorGroups } from "../model/motors";
 import { shaftLinks } from "../model/shafts";
 import { camDir, camPath } from "./cam";
@@ -131,7 +131,8 @@ export function beltTurns(doc: MechDoc): { turns: number; law: boolean } | null 
 }
 
 /** null se il meccanismo non parte nemmeno dalla posizione disegnata */
-export function computeCycle(doc: MechDoc, degStep = 1): Cycle | null {
+export function computeCycle(whole: MechDoc, degStep = 1): Cycle | null {
+  const doc = working(whole);
   if (!doc.motors.length && !doc.cylinders.length && !doc.slides.length) return null;
   const steady = doc.motors.filter((m) => isSteady(doc, m));
   if (steady.some((m) => !m.rpm)) return null;

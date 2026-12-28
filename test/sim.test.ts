@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EXAMPLES, fourBar, sliderCrank } from "../src/examples";
 import { addGroundGuide, addLink, addPoint, emptyDoc, freePoints, heldPoints, linkOf, mergeDoc, parseDoc, pointOf, removeItems, type MechDoc } from "../src/model/doc";
+import { alignShafts } from "../src/model/shafts";
 import { analyse, describe as family } from "../src/sim/analysis";
 import { computeCycle, linkValue, pointValue, sampleAt, withMeasure, withRotation } from "../src/sim/cycle";
 
@@ -161,14 +162,18 @@ describe("modifiche", () => {
     const q = withRotation(sliderCrank(), "l1", "p1", 70)!, d = sliderCrank(40, 120, 0, 130);
     d.points.forEach((p, i) => { expect(q[2 * i]).toBeCloseTo(p.x, 6); expect(q[2 * i + 1]).toBeCloseTo(p.y, 6); });
   });
-  it("eliminare un'asta toglie motore, guide e punti rimasti soli", () => {
-    const d = sliderCrank();
+  it("eliminare un'asta toglie i punti rimasti soli; supporti, guide e motore restano", () => {
+    const d = sliderCrank(); alignShafts(d);
     removeItems(d, new Set(["l1"]));
-    expect(d.motors).toEqual([]);
+    expect(d.motors).toMatchObject([{ id: "m1", link: "" }]);
     expect(d.points.map((p) => p.name)).toEqual(["A", "B", "C"]);
     removeItems(d, new Set(["l2"]));
-    expect(d.points.map((p) => p.name)).toEqual(["A"]);
-    expect(d.guides).toEqual([]);
+    expect(d.points.map((p) => p.name)).toEqual(["A", "C"]);
+    expect(d.guides).toMatchObject([{ point: d.points[1]!.id }]);
+    // un corsoio vuoto non toglie gradi di libertà e si elimina con il suo punto
+    expect(analyse(d).dof).toBe(0);
+    removeItems(d, new Set(d.points.map((p) => p.id)));
+    expect([d.points, d.guides, d.shafts, d.motors]).toEqual([[], [], [], []]);
   });
   it("liberare un punto toglie cerniera, motore o guida e lascia le aste", () => {
     const d = sliderCrank(), [A, B, C] = d.points.map((p) => p.id) as [string, string, string], links = structuredClone(d.links);
