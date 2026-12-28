@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.31.0**.
+Aggiornato alla versione **0.31.1**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -395,7 +395,8 @@ una trasmissione invece passa anche da un albero intermedio senza elementi. **Ag
 - Una **camma** disegnata da un supporto va sul suo albero, calettata con quello che c'è già. Se gli alberi sono più di uno scegli quale, o **Un albero nuovo**. Più camme sullo stesso albero possono essere un corpo solo. Nei file fino alla 0.30.0 anche una camma e la sua asta possono esserlo: girano sempre insieme, e il pannello lo dice.
 - L'**angolo tra elementi calettati è bloccato**. Trascinando la punta di uno gira tutto l'albero, e cambia lunghezza solo quello che trascini; lo stesso con le frecce, scrivendo X e Y o spostando il supporto.
   Per cambiarlo scrivi l'**Angolo** nel pannello dell'albero, misurato dal primo elemento: si sposta solo quell'elemento, con ciò che muove, se il meccanismo lo permette. Vale anche selezionandone due.
-- Una **camma** non segue il trascinamento: la sua posizione rispetto agli altri elementi è scritta nella fase.
+- Anche una **camma** gira con il suo albero: la fase avanza dello stesso angolo, e il cedente si porta alla nuova alzata senza cambiare il raggio base. Spostando il supporto, invece, il cedente resta dov'è e cambia il raggio base.
+  Una camma ricavata da un movimento voluto resta legata alla posizione disegnata, e le camme lineari non stanno su un albero.
 
 Un albero ha **un centro solo**: elementi con cerniere in posizioni diverse non si calettano. Ha anche **al massimo un motore**: se ne incontrano due resta quello dell'albero scelto, e un messaggio
 dice quale va via. Un motore ricavato da un movimento voluto non si toglie così: prima fissalo come legge propria. Il motore si mette e si toglie da uno qualsiasi degli elementi;

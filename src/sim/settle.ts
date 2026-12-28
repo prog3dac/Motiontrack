@@ -2,9 +2,10 @@
  * Sistema il disegno dopo che si sono spostati dei punti: gli elementi vincolati del tutto e quelli con asole restano rigidi,
  * quelli vincolati in parte rispettano le loro quote, i perni restano nelle asole e i corsoi sulla loro guida. Le altre aste si adattano.
  */
-import { corePoints, degrees, isCamBody, type MechDoc, type MLink, guideLink, linkOf, pointOf, slotOf, slotsOf } from "../model/doc";
+import { camOf, corePoints, degrees, guideOf, isCamBody, linksAt, type MechDoc, type MLink, type MShaft, guideLink, linkOf, pointOf, slotOf, slotsOf } from "../model/doc";
 import { linksOn } from "../model/shafts";
 import { slotPath } from "../model/slots";
+import { camMotion, followerOf } from "./cam";
 import { project } from "./project";
 import { canTurn, isDefined, shapeOf, sketchSystem } from "./sketch";
 import { basePair, localOf } from "./system";
@@ -139,23 +140,45 @@ interface Part { at: number; count: number; sys: ReturnType<typeof sketchSystem>
 
 /**
  * Elementi calettati: l'angolo tra loro è bloccato. Se `moved` ne gira o ne sposta uno, gli altri dello stesso albero lo seguono interi, con le loro misure.
- * Una camma non segue: la sua posizione sull'albero è scritta nella fase. Restituisce i punti spostati in più.
+ * Una camma gira anche lei: riparte dal punto della legge che le tocca, e il cedente si porta alla nuova alzata con lo stesso raggio base. Se si sposta il
+ * supporto il cedente resta dov'è e cambia il raggio base. Una camma ricavata da un movimento voluto non ha una legge sua e resta legata alla posizione disegnata.
+ * Restituisce i punti spostati in più; le fasi cambiano in `doc`.
  */
 export function turnKeyed(before: MechDoc, doc: MechDoc, moved: ReadonlySet<string>): Set<string> {
-  const more = new Set<string>();
-  for (const s of doc.shafts) {
-    const on = linksOn(doc, s.id).filter((l) => !isCamBody(doc, l)), touched = (l: MLink) => l.points.some((p) => p !== s.at && moved.has(p));
-    const lead = on.find(touched) ?? (moved.has(s.at) ? on[0] : undefined);
-    if (on.length < 2 || !lead) continue;
-    const far = lead.points.find((p) => p !== s.at && moved.has(p)) ?? lead.points.find((p) => p !== s.at)!;
+  const more = new Set<string>(), done = new Set<string>(), gone = (p: string) => moved.has(p) || more.has(p);
+  /** mette in `doc` il punto dov'era in `before`, girato di `t` attorno a `o0` e portato con lui in `o` */
+  const turn = (id: string, o0: Pt, o: Pt, t: number) => {
+    const w = pointOf(before, id)!, p = pointOf(doc, id)!, dx = w.x - o0.x, dy = w.y - o0.y, c = Math.cos(t), n = Math.sin(t);
+    p.x = o.x + c * dx - n * dy; p.y = o.y + n * dx + c * dy;
+    more.add(id);
+  };
+  const turnShaft = (s: MShaft): boolean => {
+    const all = linksOn(doc, s.id), on = all.filter((l) => !isCamBody(doc, l)), cams = doc.cams.filter((c) => !c.linear && all.some((l) => l.id === c.link));
+    const touched = (l: MLink) => l.points.some((p) => p !== s.at && gone(p)), lead = on.find(touched) ?? (moved.has(s.at) ? on[0] : undefined);
+    if (!lead || (on.length < 2 && !cams.length)) return false;
+    const far = lead.points.find((p) => p !== s.at && gone(p)) ?? lead.points.find((p) => p !== s.at)!;
     const [O0, P0, O, P] = [pointOf(before, s.at)!, pointOf(before, far)!, pointOf(doc, s.at)!, pointOf(doc, far)!];
-    const t = Math.atan2(P.y - O.y, P.x - O.x) - Math.atan2(P0.y - O0.y, P0.x - O0.x), c = Math.cos(t), n = Math.sin(t);
-    for (const l of on) if (l !== lead && !touched(l)) for (const id of l.points) if (id !== s.at && !more.has(id) && !lead.points.includes(id)) {
-      const w = pointOf(before, id)!, p = pointOf(doc, id)!, dx = w.x - O0.x, dy = w.y - O0.y;
-      p.x = O.x + c * dx - n * dy; p.y = O.y + n * dx + c * dy;
-      more.add(id);
+    const t = Math.atan2(P.y - O.y, P.x - O.x) - Math.atan2(P0.y - O0.y, P0.x - O0.x);
+    for (const l of all) if (isCamBody(doc, l) || (l !== lead && !touched(l))) for (const id of l.points) if (id !== s.at && !more.has(id) && !lead.points.includes(id)) turn(id, O0, O, t);
+    for (const c of cams) {
+      const c0 = camOf(before, c.id), m = c0 && camMotion(before, c0);
+      if (!m?.law.own || Math.abs(Math.sin(t / 2)) < 1e-12) continue;
+      c.phase = (((c0!.phase + (t * 180 * m.dir) / Math.PI) % 360) + 360) % 360;
+      if (gone(s.at) || gone(c.point)) continue;
+      const q = m.at(m.phase + t * m.dir), Q0 = pointOf(before, c.point)!, f = followerOf(before, c0!)!, to = { x: O.x + q.x, y: O.y + q.y };
+      if (f.type === "rocker") {
+        const D = pointOf(before, f.pivot)!, a = Math.atan2(to.y - D.y, to.x - D.x) - Math.atan2(Q0.y - D.y, Q0.x - D.x);
+        for (const id of f.link.points) if (id !== f.pivot && !gone(id)) turn(id, D, D, a);
+      } else {
+        // lo stelo trasla intero, se le sue guide sono parallele
+        const stem = linksAt(before, c.point).filter((l) => l.points.every((p) => { const g = guideOf(before, p)?.on; return g?.type === "ground" && Math.abs(Math.sin(((g.angle - f.angle) * Math.PI) / 180)) < 1e-6; }));
+        for (const id of new Set([c.point, ...stem.flatMap((l) => l.points)])) if (!gone(id)) turn(id, Q0, to, 0);
+      }
     }
-  }
+    return true;
+  };
+  // un cedente a leva può stare a sua volta su un albero con altri elementi
+  for (let again = true; again;) { again = false; for (const s of doc.shafts) if (!done.has(s.id) && turnShaft(s)) { done.add(s.id); again = true; } }
   return more;
 }
 /** gli elementi calettati hanno ancora tra loro l'angolo di prima; quelli in `moved` lo possono aver cambiato apposta */

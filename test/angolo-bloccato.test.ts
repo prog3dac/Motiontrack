@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { EXAMPLES } from "../src/examples";
+import { camMotion } from "../src/sim/cam";
+import { computeCycle } from "../src/sim/cycle";
 import { addLink, addPoint, emptyDoc, type MechDoc, pointOf } from "../src/model/doc";
 import { alignShafts, joinShaft, shaftOf } from "../src/model/shafts";
 import { keyedHold, nudge, settle, turnKeyed } from "../src/sim/settle";
@@ -43,5 +46,26 @@ describe("angolo bloccato tra elementi calettati", () => {
     expect(shaftOf(d, l1.shaft)).toBeTruthy();
     const was = structuredClone(d);
     expect(turnKeyed(was, d, new Set([b, c])).size).toBe(0);
+  });
+});
+
+describe("camme sull'albero che gira", () => {
+  const load = (name: string) => { const d = EXAMPLES.find((e) => e.name === name)!.build(); alignShafts(d); return d; };
+  /** aggiunge una manovella calettata sull'albero della camma */
+  const crank = (d: MechDoc) => { const c = d.cams[0]!, O = pointOf(d, c.pivot)!, tip = addPoint(d, O.x + 30, O.y), l = addLink(d, [c.pivot, tip.id]); alignShafts(d); expect(joinShaft(d, l.id, c.link)).toBeNull(); return tip.id; };
+  for (const name of ["Camma con punteria", "Camma con leva oscillante", "Camma a gola", "Camme coniugate"]) it(`${name}: la fase avanza dell'angolo, il cedente segue la legge e il raggio base resta`, () => {
+    const d = load(name), tip = crank(d), c = d.cams[0]!, O = pointOf(d, c.pivot)!, was = structuredClone(d), m0 = camMotion(d, c)!;
+    for (const deg of [35, 100, -70]) {
+      Object.assign(d, structuredClone(was));
+      const t = (deg * Math.PI) / 180;
+      expect(drag(d, tip, O.x + 30 * Math.cos(t), O.y + 30 * Math.sin(t))).toBe(true);
+      const k = d.cams[0]!, m = camMotion(d, k)!, q = m0.at(m0.phase + t * m0.dir), Q = pointOf(d, k.point)!;
+      expect(m.base).toBeCloseTo(m0.base, 6);
+      expect(Math.sin(((k.phase - was.cams[0]!.phase - deg * m0.dir) * Math.PI) / 360)).toBeCloseTo(0, 9);
+      expect([Q.x - O.x, Q.y - O.y].map((v) => v.toFixed(6))).toEqual([q.x, q.y].map((v) => v.toFixed(6)));
+      // il moto è quello di prima, solo disegnato in un altro istante
+      const A = computeCycle(was)!, B = computeCycle(d)!, lift = (y: typeof A) => { const i = y.index.get(k.point)! * 2, p = y.samples.map((s) => Math.hypot(s.q[i]! - O.x, s.q[i + 1]! - O.y)); return [Math.min(...p), Math.max(...p)]; };
+      lift(A).forEach((v, i) => expect(lift(B)[i]!).toBeCloseTo(v, 2));
+    }
   });
 });
