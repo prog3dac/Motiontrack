@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { EXAMPLES } from "../src/examples";
 import { addCylinder, addLink, addPoint, emptyDoc, type MechDoc, mergeDoc, parseDoc, pointOf, removeItems } from "../src/model/doc";
 import { addLayer, LAYER_COLORS, layerIds, layersOf, layerTints, mechanisms, putInLayer, removeLayer, settleLayers, splitLayer, taggedOf, visibleIds } from "../src/model/layers";
+import { alignShafts } from "../src/model/shafts";
 import { computeCycle } from "../src/sim/cycle";
 
 const example = (id: string) => EXAMPLES.find((x) => x.id === id)!.build();
@@ -9,7 +10,9 @@ const again = (d: MechDoc) => parseDoc(JSON.stringify(d));
 /** due aste A–B e B–C unite in B */
 function pair() {
   const d = emptyDoc(), [a, b, c] = [addPoint(d, 0, 0, "ground"), addPoint(d, 50, 0), addPoint(d, 100, 0)];
-  return { d, a, b, c, ab: addLink(d, [a.id, b.id]), bc: addLink(d, [b.id, c.id]) };
+  const ab = addLink(d, [a.id, b.id]), bc = addLink(d, [b.id, c.id]);
+  alignShafts(d);
+  return { d, a, b, c, ab, bc };
 }
 
 describe("livelli", () => {
@@ -24,7 +27,7 @@ describe("livelli", () => {
     const { d, a, b, c, ab, bc } = pair(), y = addLayer(d), first = d.layers![0]!;
     putInLayer(d, [bc.id], y.id, true); putInLayer(d, [bc.id], first.id, false);
     y.hidden = true;
-    expect([...visibleIds(d)!].sort()).toEqual([a.id, b.id, ab.id].sort());
+    expect([...visibleIds(d)!].sort()).toEqual([a.id, b.id, ab.id, ab.shaft!].sort());
     putInLayer(d, [ab.id], y.id, true);
     expect(layerIds(d, ab)).toEqual([first.id, y.id]);
     first.hidden = true; delete y.hidden;

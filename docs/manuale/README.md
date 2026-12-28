@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.28.0**.
+Aggiornato alla versione **0.29.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -31,14 +31,14 @@ La sezione **Disegna** contiene gli elementi:
 | Cilindro | C | Si trascina dall'attacco della camicia a quello dello stelo |
 | Attuatore lineare | X | Un clic su un corsoio a guida fissa lo motorizza (un altro clic toglie l'attuatore). Trascinando tra due punti si disegna un elettrocilindro |
 | Camma | E | Si trascina dal centro di rotazione al cedente; il tipo si sceglie nella palette |
-| Cerniera a telaio | T | Fissa o libera un punto |
-| Corsoio su guida | G | Il punto scorre nell'asola o lungo l'asta che ha sotto, altrimenti su una guida fissa |
-| Motore | M | Fa girare un'asta attorno a una cerniera a telaio |
+| Supporto a telaio | T | Incerniera un punto al telaio o lo libera. Nel vuoto mette un supporto nuovo, che resta anche senza elementi. Vedi [Supporti, guide e corsoi](#supporti-guide-e-corsoi) |
+| Corsoio su guida | G | Il punto scorre nell'asola o lungo l'asta che ha sotto, altrimenti su una guida fissa. Nel vuoto mette una guida con un corsoio nuovo |
+| Motore | M | Fa girare un'asta attorno al suo supporto. Su un supporto vuoto mette un albero con il motore, pronto per quello che ci disegnerai |
 | Trasmissione flessibile | B | Cinghia o catena tra due o più alberi: un clic sul centro che muove, uno su quello mosso. Vedi [Trasmissione flessibile](#trasmissione-flessibile) |
 | Ingranaggi | I | Ruote dentate tra due o più alberi: un clic sul centro che muove, uno su quello mosso. Vedi [Ingranaggi](#ingranaggi) |
 | Punto e traiettoria | P | Aggiunge un punto a un'asta e ne mostra la traiettoria |
 
-- Con più elementi folli sulla stessa cerniera, lo strumento Motore chiede quale albero deve muovere.
+- Con più alberi sullo stesso supporto, lo strumento Motore chiede quale albero deve muovere.
 - Un **corpo** con più di due punti si ottiene selezionando aste e punti e premendo Unisci (U). Se l'asta è semplice, basta aggiungerle un punto e poi spostarlo.
 - Spostare un punto cambia le lunghezze delle aste collegate, se non sono quotate.
 - I punti si agganciano alle righe della griglia. Alt sospende l'aggancio.
@@ -49,6 +49,7 @@ La sezione **Disegna** contiene gli elementi:
   Valgono le regole del trascinamento: quote e vincoli restano rispettati e le cerniere con il vincolo Fisso stanno ferme. Un punto portato sopra un altro però non si unisce: per unirli va trascinato.
   Più passi di seguito si annullano con un solo Ctrl+Z.
 - Canc elimina la selezione. Da un punto toglie un passo alla volta: prima la cerniera a telaio o la guida, poi separa le aste unite in quel punto, infine elimina il punto. Un'asta che rimane con un solo punto sparisce. Togliendo la cerniera al centro di una camma sparisce anche la camma.
+  Eliminando un'asta o una camma restano il supporto, l'albero se ha un motore o una ruota, e la guida del corsoio.
   Se con un elemento va via anche un motore, il centro di una trasmissione, un attuatore o un movimento voluto, un messaggio lo dice.
 - **Collegamenti**: il pannello dell'elemento scelto elenca a che cosa è legato, punto per punto: altre aste, telaio, guide, asole, camme, albero e trasmissioni. Passa su una riga per vederlo sul foglio. Se togliere un collegamento porta via altro, la riga lo dice prima.
   Per un albero mosso da un motore c'è la **catena del moto**, per esempio «M1 → AL1 → T1 (×0,5) → AL2»: il numero dice quanti giri fa l'albero dopo per ogni giro di quello prima, con il meno se il verso si inverte.
@@ -64,17 +65,17 @@ Il clic destro sceglie l'elemento sotto il puntatore e apre i suoi comandi. Se f
 
 | Dove | Comandi |
 |---|---|
-| Punto | Asta o cilindro da lì; Mobile, Cerniera a telaio o Corsoio; motore (uno per albero), attuatore lineare, Fisso, traiettoria; separa gli elementi uniti; elimina |
-| Asta | Editor, asta o cilindro da lì, aggiungi un punto lì, motore, caletta o rendi folle, duplica, elimina |
+| Punto | Asta o cilindro da lì; Mobile, Cerniera a telaio o Corsoio; motore (uno per albero), apri l'albero, attuatore lineare, Fisso, traiettoria; separa gli elementi uniti; elimina |
+| Asta | Editor, asta o cilindro da lì, aggiungi un punto lì, motore, caletta o rendi folle, apri l'albero, duplica, elimina |
 | Cilindro, asola, camma | Inverti attacchi per il cilindro, Editor per l'asola, motore e albero per la camma; elimina |
 | Trasmissione, ingranaggi | Editor, aggiungi un centro o una ruota, elimina |
 | Più elementi | Unisci, duplica, ruota, specchia, sposta in un livello nuovo, elimina |
-| Foglio vuoto | Asta, cilindro o cerniera a telaio in quel punto; Annulla, Ripeti, seleziona tutto, adatta la vista, Simula |
+| Foglio vuoto | Asta, cilindro o supporto o corsoio in quel punto; Annulla, Ripeti, seleziona tutto, adatta la vista, Simula |
 | Simula | Avvia o pausa, riparti dall'inizio, adatta la vista, torna a Disegna |
 | Editor e scheletro | Quota, i vincoli possibili tra gli elementi scelti, cambia valore, elimina |
 
 - Dove più aste si sovrappongono, **Scegli … che sta sotto** prende quelle coperte.
-- Se un comando porta via anche altro, la voce lo dice prima, per esempio «Elimina asta A–B (toglie motore in A)».
+- Se un comando porta via anche altro, la voce lo dice prima, per esempio «Mobile (toglie motore M1)».
 - Il corsoio segue la regola dello strumento: scorre nell'asola o lungo l'asta che ha sotto, altrimenti su una guida fissa. La voce dice quale delle tre.
 - «Elimina punto» lo elimina subito, mentre Canc procede un passo alla volta.
 - Mentre disegni, il clic destro fa come Esc: interrompe l'asta, la polilinea o la quota in corso. Il successivo apre il menu.
@@ -87,11 +88,12 @@ La **forma** dice che elemento è, il **colore** che ruolo ha. Con più livelli 
 | Simbolo | Significato |
 |---|---|
 | Perno bianco | L'elemento gira libero |
-| Perno pieno, con una tacca | Un **albero** che porta un motore, una camma, una trasmissione o più elementi. C'è una tacca verso ogni elemento calettato |
+| Perno pieno, con una tacca | Un **albero** che porta un motore, una camma, una trasmissione o più elementi, oppure è vuoto. C'è una tacca verso ogni elemento calettato |
 | Anello bianco attorno al perno pieno | Sullo stesso centro c'è anche un elemento **folle** |
 | Spilla accanto al telaio | Cerniera con il vincolo **Fisso** |
 | Arco blu con una freccia | Motore a rotazione continua, nel suo verso |
 | Arco blu con due frecce | Motore avanti e indietro; con tre tacche è a posizioni |
+| Sigla «M2 = M1», bianca con il bordo blu | Il motore M2 segue M1. Con il meno, «M2 = −M1», gira al contrario |
 | Arco nero sottile | Albero trascinato da una trasmissione: non ha un motore suo |
 | Puleggia con le razze | Gira con l'albero. Senza razze è un rinvio |
 | Ruota dentata | Denti schematici, circonferenza primitiva a tratto e punto. Se i denti sono troppo fitti per lo zoom resta la circonferenza di testa |
@@ -165,12 +167,12 @@ Cambiano solo la vista. **Il calcolo comprende sempre tutto il foglio**, anche i
 
 ## Filtro per tipo
 
-Il menu **Tipi**, in basso a destra, elenca i tipi di elemento che ci sono sul foglio: aste e corpi, alberi, motori, cilindri, attuatori, camme, trasmissioni, ingranaggi, guide, movimenti voluti.
+Il menu **Tipi**, in basso a destra, elenca i tipi di elemento che ci sono sul foglio: aste e corpi, supporti, guide e corsoi, alberi, motori, cilindri, attuatori, camme, trasmissioni, ingranaggi, movimenti voluti.
 
 - La spunta mostra o nasconde un tipo, **Solo** nasconde tutti gli altri, **Mostra tutti** toglie il filtro. Con un filtro attivo il menu è blu e dice quanti tipi si vedono, per esempio «Tipi 2 di 6».
-- Il numero è un pulsante: seleziona tutti gli elementi di quel tipo, e se il tipo è nascosto lo mostra. Per motori e guide sceglie la loro cerniera o il loro punto, per gli alberi gli elementi calettati. In Simula è spento.
+- Il numero è un pulsante: seleziona tutti gli elementi di quel tipo, e se il tipo è nascosto lo mostra. Per i motori sceglie il loro supporto, per le guide il corsoio. In Simula è spento.
 - Il filtro si somma ai livelli: si vede quello che sta in un livello visibile ed è di un tipo visibile. Come i livelli, vale per misure, risultati, grafici, SVG e DXF, e **non cambia il calcolo**.
-- I punti seguono gli elementi che uniscono, le asole il loro corpo, i carichi il loro punto.
+- I punti seguono gli elementi che uniscono: spegnendo **Supporti** sparisce il simbolo del telaio e resta il perno, le asole il loro corpo, i carichi il loro punto.
 - Un elemento appena disegnato riaccende il suo tipo. **Duplica** copia anche i tipi nascosti, altrimenti la copia sarebbe un meccanismo a metà.
 - Se modifichi o elimini qualcosa e cambiano anche elementi nascosti, un avviso dice quali.
 - È solo una scelta di vista: non si salva nel progetto e si azzera quando ne apri un altro.
@@ -334,50 +336,70 @@ cinque tempi: attesa, andata, sosta, ritorno, sosta finale. La legge di moto dic
 Per mettere in sequenza più cilindri si usano le attese, con cicli della stessa durata. L'esempio «Cilindri in sequenza» fa A+ B+ B− A−, e il
 grafico «Corsa cilindri e attuatori» mostra le fasi.
 
+### Supporti, guide e corsoi
+
+Un elemento poggia sul telaio in due modi, e la catena è la stessa per tutti e due:
+
+| Moto | Chi sostiene | Chi si muove | Chi porta il moto |
+|---|---|---|---|
+| Rotazione | **supporto** | **albero**, con gli elementi calettati | motore, sull'albero |
+| Traslazione | **guida** | **corsoio**, con gli elementi collegati | attuatore lineare, sul corsoio |
+
+- Supporti e guide nascono da soli mentre disegni, oppure si mettono nel vuoto con **Supporto a telaio** (T) e **Corsoio su guida** (G). Restano sul foglio anche se elimini quello che portano.
+- Il supporto ha il nome del suo punto: nel pannello si legge «Supporto A», e sotto ci sono gli alberi che porta. Un corsoio su guida fissa è «Corsoio C». Nei Risultati la reazione sul telaio è scritta accanto al supporto.
+- Un supporto o un corsoio vuoto non entra nel calcolo. Si elimina con Canc.
+- Una cerniera **mobile** tra due aste è un collegamento, non un sostegno: resta un punto. Lo stesso vale per un corsoio lungo un'asta e per un perno in un'asola, che si muovono con l'asta.
+- Su un corsoio l'asta è incernierata. Fissarla rigida, come su un albero, per ora non si può: lo si ottiene con due corsoi sulla stessa guida.
+
 ### Alberi
 
-Ogni asta o camma che gira attorno a **una** cerniera a telaio sta su un **albero** con un nome: AL1, AL2 e così via. Gli elementi sullo stesso albero sono
+Ogni asta o camma che gira attorno a **un** supporto sta su un **albero** con un nome: AL1, AL2 e così via. Gli elementi sullo stesso albero sono
 **calettati**: girano insieme e tengono l'angolo che hanno sul foglio, anche senza motore. Gli altri sono **folli**, cioè girano ognuno per conto suo anche se hanno la stessa cerniera.
-Il nome compare sul foglio dove l'albero porta un motore, una camma, una trasmissione o più elementi.
+Il nome compare sul foglio dove l'albero porta un motore, una camma, una trasmissione o più elementi, e dove è vuoto.
+
+L'albero ha un **pannello** suo: nome, catena del moto, supporto, elementi, ruote e motore. Si apre dall'elenco senza niente di selezionato, dal supporto, o con il tasto destro.
+Può stare sul foglio anche **vuoto**, con il suo motore e le sue ruote: un'asta o una camma disegnata dal suo supporto si caletta lì da sola. Il motore di un albero vuoto non entra nel calcolo e un avviso lo dice;
+una trasmissione invece passa anche da un albero intermedio senza elementi. **Aggiungi un altro albero**, nel pannello del supporto, ne mette uno vuoto che resta finché non lo elimini.
 
 | Per dire che | Si usa |
 |---|---|
 | più elementi girano insieme sullo stesso centro | lo stesso **albero** |
 | alberi diversi sono collegati, ognuno con la sua velocità | una [**trasmissione flessibile**](#trasmissione-flessibile) o degli [**ingranaggi**](#ingranaggi) |
-| alberi diversi hanno lo stesso comando, senza un collegamento meccanico | lo stesso [**motore**](#motore-in-comune) |
+| alberi diversi hanno lo stesso comando, senza un collegamento meccanico | un motore che ne [**segue**](#motori-che-ne-seguono-un-altro) un altro |
 
 - **Calettato su**, nel pannello di un'asta o di una camma, elenca gli alberi con lo stesso centro. **Niente: rendi folle** stacca l'elemento e gli dà un albero suo, senza motore.
-- **Un solo albero** compare scegliendo la cerniera, o più elementi con lo stesso centro: quello che scegli resta, gli altri si calettano lì. Le cerniere sovrapposte diventano una sola.
+- **Un solo albero** compare scegliendo il supporto, o più elementi con lo stesso centro: quello che scegli resta, gli altri si calettano lì. Le cerniere sovrapposte diventano una sola.
 - **Nome dell'albero** cambia il nome per tutti. Un nome già usato non si accetta: scriverlo non caletta niente.
 - Una camma disegnata dove c'è già un'asta sta nello **stesso corpo** dell'asta: girano sempre insieme, e il pannello lo dice.
 - Per cambiare l'angolo tra due elementi calettati trascina la punta di uno solo, o selezionali e scrivi l'angolo.
 
 Un albero ha **un centro solo**: elementi con cerniere in posizioni diverse non si calettano. Ha anche **al massimo un motore**: se ne incontrano due resta quello dell'albero scelto, e un messaggio
 dice quale va via. Un motore ricavato da un movimento voluto non si toglie così: prima fissalo come legge propria. Il motore si mette e si toglie da uno qualsiasi degli elementi;
-se elimini quello a cui l'avevi dato, passa a un altro calettato con lui.
+se elimini gli elementi il motore resta sull'albero. Per toglierlo usa il suo pannello o elimina l'albero vuoto.
 
 - Un'asta con due cerniere a telaio è ferma e non ha un albero.
 - **Duplica** crea un albero nuovo: gli elementi copiati insieme restano calettati tra loro.
-- Se in un file lo stesso nome sta su centri diversi, resta a quello con più elementi. Nei progetti senza alberi gli elementi restano folli.
+- Nei file fino alla 0.28, se lo stesso nome sta su centri diversi resta a quello con più elementi. Nei progetti senza alberi gli elementi restano folli.
 
-### Motore in comune
+### Motori che ne seguono un altro
 
-Ogni motore ha un **nome**: M1, M2 e così via. Alberi con lo stesso nome hanno lo stesso motore, anche se stanno su assi diversi o in meccanismi separati:
-moto, velocità, verso e tabella delle posizioni si cambiano da uno qualsiasi e valgono per tutti. Il nome compare sul foglio accanto al motore.
+Ogni motore ha un **nome** suo, M1, M2 e così via, e sta su un albero solo. Un motore può **seguirne** un altro, anche su un asse diverso o in un meccanismo separato: ha lo stesso comando, ma resta un motore a parte,
+con la **sua coppia** e la sua potenza. È quello che succede con due motori sincronizzati. Per muovere più alberi con un motore solo serve invece una [trasmissione](#trasmissione-flessibile) o servono [ingranaggi](#ingranaggi).
 
-- **Un solo motore**: compare se non c'è niente di selezionato e se selezioni elementi con motori diversi. L'elenco riporta il comando di ogni motore: quello che scegli resta, gli altri lo prendono.
-- **Motore**, nel pannello di una camma o di un'asta, sposta solo quell'elemento su un altro motore. **Un motore suo, separato** lo stacca e gli lascia il comando che aveva.
-- **Nome del motore** cambia il nome per tutti gli alberi. Se scrivi il nome di un motore che c'è già, i due diventano uno e vale il comando di quello che c'era.
-- **Gira al contrario del motore** inverte solo quell'albero, a parità di giri: nella realtà servono due ruote dentate uguali. Per una velocità diversa serve una [trasmissione](#trasmissione-flessibile) o servono [ingranaggi](#ingranaggi).
+- **Comando**, nel pannello del motore, dice chi segue: *Suo* oppure *Segue M1*. Tornando a *Suo* il motore tiene il comando che aveva.
+- **Un solo comando**: compare se non c'è niente di selezionato e se selezioni elementi con motori diversi. L'elenco riporta il comando di ogni motore: quello che scegli resta, gli altri lo seguono.
+- Moto, velocità, verso e tabella delle posizioni si cambiano da uno qualsiasi e valgono per tutti.
+- **Gira al contrario di M1** inverte solo quel motore, a parità di giri.
+- **Nome del motore**: un nome già usato non si accetta, perché scriverlo non collega niente. Vale per tutti gli elementi.
 
-Collegando un motore, posizione disegnata, fase e legge di ogni camma restano uguali. Se una camma cambia verso il suo profilo si specchia, come quando inverti il motore, e un messaggio lo dice.
-Gli alberi collegati contano come un solo grado di libertà e un solo azionamento. Se uno dei meccanismi si blocca si fermano tutti.
+Quando un motore ne segue un altro, posizione disegnata, fase e legge di ogni camma restano uguali. Se una camma cambia verso il suo profilo si specchia, come quando inverti il motore, e un messaggio lo dice.
+Ogni motore conta come un azionamento: tre alberi separati con tre motori che si seguono sono 3 gradi di libertà. Se uno dei meccanismi si blocca si fermano tutti.
 
-- **Duplica** lascia la copia sullo stesso motore. Un meccanismo aggiunto da Pronti ne ha uno nuovo.
-- Specchiando solo una parte degli elementi collegati, quella parte gira al contrario.
-- Un motore ricavato da un **movimento voluto** muove un albero solo: per collegarlo prima fissalo come legge propria. Con un motore in comune si ricavano le camme, non il motore.
-- Nei Risultati coppia e potenza sono la somma, istante per istante, di quelle di tutti gli alberi, seguita dalla coppia massima su ognuno. Nel CSV ci sono sia i valori di ogni albero sia i totali.
-- Se in un file due motori hanno lo stesso nome ma comandi diversi, vale quello del primo.
+- Eliminando il motore seguito, il primo che lo seguiva ne prende il posto.
+- **Duplica** dà alla copia motori suoi, che seguono quelli di partenza. Un meccanismo aggiunto da Pronti ne ha di indipendenti.
+- Specchiando solo una parte dei motori collegati, quella parte gira al contrario.
+- Un motore ricavato da un **movimento voluto** non segue e non si fa seguire: prima fissalo come legge propria.
+- Nei file fino alla 0.28 i motori con lo stesso nome erano **uno solo** e le coppie si sommavano. Ora il primo tiene il nome, gli altri ne ricevono uno e lo seguono: il movimento è lo stesso, le coppie si leggono separate.
 
 ### Trasmissione flessibile
 
@@ -390,12 +412,12 @@ Collega due o più alberi con una cinghia o una catena: il tipo non si sceglie, 
 Pulegge e cinghia sono disegnate in scala. Il pannello dà la lunghezza della cinghia e, per ogni centro, velocità, giri per ogni giro della motrice e angolo di avvolgimento.
 
 - **Cinghia**: *Dentro* è il lato normale, e l'albero gira nello stesso verso; *Fuori* vuol dire che la cinghia preme dall'esterno, e l'albero gira al contrario. Con due soli centri *Fuori* dà la cinghia incrociata.
-- **Rinvio o tenditore**: un centro senza niente montato, o con *Nessuno: rinvio folle* alla voce Albero. Cambia il percorso, non i rapporti né la durata del ciclo.
-- **Motrice**: è il centro da cui arriva il moto. Cambiandola il motore si sposta su quell'albero e tutte le velocità restano uguali.
+- **Rinvio o tenditore**: un centro senza un albero, o con *Nessuno: rinvio folle* alla voce Albero. Cambia il percorso, non i rapporti né la durata del ciclo.
+- **Motrice**: è il centro da cui arriva il moto. Cambiandola il motore si sposta su quell'albero e tutte le velocità restano uguali. Se quel motore ne seguiva un altro, o era seguito, il legame si scioglie e un messaggio lo dice.
 - **Un motore solo**: un albero trascinato non ne ha uno suo. Se lo aveva, un messaggio dice quale va via. Il suo pannello rimanda alla trasmissione.
 - **Più stadi**: un albero trascinato può muoverne altri con una seconda trasmissione, e i rapporti si moltiplicano. Un anello chiuso tra alberi già collegati non si può fare.
 - **Moto a posizioni e avanti e indietro**: angoli e corse si moltiplicano per il rapporto.
-- Eliminando la trasmissione ogni albero tiene la sua velocità, con un motore suo.
+- Eliminando la trasmissione ogni albero con degli elementi tiene la sua velocità, con un motore suo.
 
 **Editor.** Un doppio clic sulla cinghia, o **Apri Editor**, mostra i centri con il meccanismo in trasparenza. Si trascinano e si quotano come i punti di un elemento; gli assi sono quelli del foglio e l'origine è il primo centro.
 Lo strumento **Centro** (F) aggiunge una puleggia, anche su una cerniera a telaio che c'è già. Con *Fine* le cerniere vanno al loro posto e quello che c'è montato le segue senza cambiare misura:
@@ -549,6 +571,7 @@ Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori man
 
 ## Salvare ed esportare
 
+- I progetti salvati con una versione di prima si aprono come prima. Al contrario no: un file salvato dalla 0.29 non si apre con la 0.28 o precedenti.
 - **Salva** conserva il progetto nel browser, solo su quel dispositivo. **Esporta file .motiontrack** serve per copie e altri computer.
 - **Esporta disegno SVG** è in scala: un millimetro del meccanismo è un millimetro sul foglio.
 - **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, camme, trasmissioni, cerniere, guide, traiettorie, quote, nomi e scheletro. Contiene gli assi delle aste, non i contorni; le asole hanno il contorno vero.

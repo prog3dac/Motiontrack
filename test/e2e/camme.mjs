@@ -110,7 +110,7 @@ assert.match(await page.textContent("#issues"), /sottotaglio/);
 await shot("camma-sottotaglio");
 await page.click("text=Elimina camma");
 d = await draft();
-assert.deepEqual([d.cams.length, d.motors.length, d.links.length], [0, 0, 1]);
+assert.deepEqual([d.cams.length, d.motors.length, d.shafts.length, d.links.length], [0, 1, 1, 1], "il motore resta sul suo albero");
 
 // --- gli altri tipi, dallo strumento e dal pannello ---
 const TYPES = ["roller", "groove", "rib", "twin"], PLATES = ["linear-roller", "linear-groove", "linear-rib"];

@@ -4,7 +4,7 @@
  * I punti seguono gli elementi che uniscono; asole, camme, guide, motori e carichi seguono l'asta o il punto che li porta.
  */
 import { camOf, cylinderOf, guideLink, linkOf, linksAt, cylindersAt, type MechDoc, type MLayer, newId, pointOf, slotOf, targetId, usedPoints } from "./doc";
-import { shaftLinks } from "./shafts";
+import { linksOn } from "./shafts";
 
 type Tagged = { id: string; layers?: string[] };
 
@@ -61,7 +61,9 @@ export function visibleIds(d: MechDoc): Set<string> | null {
   for (const s of d.slots) if (out.has(s.link)) out.add(s.id);
   for (const c of d.cams) if (out.has(c.link)) { out.add(c.id); out.add(c.point); }
   for (const g of d.guides) if (out.has(g.point)) out.add(g.id);
-  for (const m of d.motors) if (shaftLinks(d, m.link).some((l) => out.has(l.id))) out.add(m.id);
+  // un albero si vede con uno dei suoi elementi; se è vuoto, con il suo supporto
+  for (const h of d.shafts) { const l = linksOn(d, h.id); if (l.length ? l.some((x) => out.has(x.id)) : out.has(h.at)) { out.add(h.id); out.add(h.at); } }
+  for (const m of d.motors) if (out.has(m.shaft ?? m.link)) out.add(m.id);
   for (const b of d.belts) if (b.wheels.some((w) => out.has(w.point))) out.add(b.id);
   for (const s of d.slides) if (out.has(s.point)) out.add(s.id);
   for (const m of d.motions) if (out.has(targetId(m.on))) out.add(m.id);

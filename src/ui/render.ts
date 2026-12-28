@@ -1,7 +1,8 @@
 /** Disegno del meccanismo in SVG. Coordinate in mm con Y verso il basso (−y del modello); i simboli hanno misura costante sullo schermo. */
 import { camMarks, corePoints, isDriving, linkOf, isCamBody, type MBelt, type MCam, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf } from "../model/doc";
 import { beltRatio, beltRun } from "../model/belts";
-import { pivotOf, shaftGroups } from "../model/shafts";
+import { leadOf } from "../model/motors";
+import { linksOn, motorOn, pivotOf } from "../model/shafts";
 import { lawTime, targetLaw } from "../sim/drive";
 import { camAngle, type CamMotion, camMotion, camPlace, camShape, turnOf } from "../sim/cam";
 import { features, onArc } from "../model/skeleton";
@@ -14,8 +15,8 @@ export interface RenderOptions {
   k: number;
   /** id di quello che si disegna; senza, tutto */
   show?: ReadonlySet<string> | null;
-  /** alberi da disegnare, indicati dal primo elemento; senza, quelli degli elementi che si vedono */
-  shafts?: ReadonlySet<string> | null;
+  /** simbolo del telaio sui supporti; con `false` ne resta il perno */
+  frames?: boolean;
   sel?: ReadonlySet<string>;
   bad?: ReadonlySet<string>;
   names?: boolean;
@@ -199,7 +200,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
   }
   for (const p of shown(doc.points)) {
     const q = pos(p.id);
-    if (p.kind === "ground") {
+    if (p.kind === "ground" && o.frames !== false) {
       out.push(`<g transform="translate(${f(q.x)} ${f(-q.y)})"><path class="m-block" stroke-linejoin="round" stroke-width="${f(1.4 * k)}" d="M0 0L${f(-9 * k)} ${f(15 * k)}H${f(9 * k)}Z"/>${hatched(-14 * k, 14 * k, 15 * k, k)}${p.locked ? `<path class="m-block" stroke-linejoin="round" stroke-width="${f(1.5 * k)}" d="M${f(18 * k)} ${f(5 * k)}h${f(10 * k)}M${f(20 * k)} ${f(5 * k)}v${f(-9 * k)}h${f(6 * k)}v${f(9 * k)}M${f(23 * k)} ${f(5 * k)}v${f(9 * k)}"/>` : ""}</g>`);
     }
   }
@@ -241,23 +242,22 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     out.push(`<g${m.belt ? ' class="m-driven"' : ""} transform="translate(${f(q.x)} ${f(-q.y)}) scale(${f(k * ccw)} ${f(k)})"><path class="m-motor" stroke-width="${m.belt ? 1.4 : 2.6}" d="M${f(x)} ${f(y)}A${r} ${r} 0 0 0 ${f(-x)} ${f(y)}${ticks}"/>${tip(-1)}${m.swing || m.law ? tip(1) : ""}</g>`);
   }
   // un albero che porta qualcosa ha il perno pieno, con una tacca verso ogni elemento calettato
-  const axles = shaftGroups(doc).filter((g) => {
-    const ids = new Set(g.map((l) => l.id));
-    return (o.shafts ? o.shafts.has(g[0]!.id) : !o.show || g.some((l) => o.show!.has(l.id))) && (g.length > 1 || doc.motors.some((m) => ids.has(m.link)) || doc.cams.some((c) => ids.has(c.link)) || doc.belts.some((b) => b.wheels.some((w) => w.link && ids.has(w.link))));
-  });
-  const hubs = new Set<string>();
-  for (const g of axles) {
-    const at = pivotOf(doc, g[0]!)!, q = pos(at);
-    if (!hubs.has(at) && doc.links.some((l) => !g.includes(l) && pivotOf(doc, l) === at && (!o.show || o.show.has(l.id)))) out.push(`<circle class="m-ring" cx="${f(q.x)}" cy="${f(-q.y)}" r="${f(9 * k)}" stroke-width="${f(1.4 * k)}"/>`);
+  const axles = shown(doc.shafts).map((s) => ({ s, on: linksOn(doc, s.id) })).filter(({ s, on }) => on.length !== 1 || motorOn(doc, s.id) ||
+    doc.cams.some((c) => c.link === on[0]!.id) || doc.belts.some((b) => b.wheels.some((w) => w.shaft === s.id)));
+  const hubs = new Set<string>(), chosen = new Set<string>();
+  for (const { s, on } of axles) {
+    const at = s.at, q = pos(at);
+    if (!hubs.has(at) && doc.links.some((l) => !on.includes(l) && pivotOf(doc, l) === at && (!o.show || o.show.has(l.id)))) out.push(`<circle class="m-ring" cx="${f(q.x)}" cy="${f(-q.y)}" r="${f(9 * k)}" stroke-width="${f(1.4 * k)}"/>`);
     hubs.add(at);
-    for (const l of g) {
+    if (sel.has(s.id)) chosen.add(at);
+    for (const l of on) {
       const far = pos(l.points.find((p) => p !== at)!), L = Math.hypot(far.x - q.x, far.y - q.y) || 1;
       out.push(`<path class="m-key" stroke-width="${f(4.4 * k)}" d="M${f(q.x)} ${f(-q.y)}l${f(((far.x - q.x) / L) * 14 * k)} ${f((-(far.y - q.y) / L) * 14 * k)}"/>`);
     }
   }
   for (const p of shown(doc.points)) {
     const q = pos(p.id), color = o.colors?.get(p.id);
-    if (hubs.has(p.id)) { out.push(`<circle class="m-shaft${sel.has(p.id) ? " sel" : ""}${o.bad?.has(p.id) ? " m-bad" : ""}" cx="${f(q.x)}" cy="${f(-q.y)}" r="${f(5.4 * k)}" stroke-width="${f(1.4 * k)}"/>`); continue; }
+    if (hubs.has(p.id)) { out.push(`<circle class="m-shaft${sel.has(p.id) || chosen.has(p.id) ? " sel" : ""}${o.bad?.has(p.id) ? " m-bad" : ""}" cx="${f(q.x)}" cy="${f(-q.y)}" r="${f(5.4 * k)}" stroke-width="${f(1.4 * k)}"/>`); continue; }
     // la tacca dell'albero dice già com'è girata la camma
     if (marks.has(p.id) && !sel.has(p.id)) continue;
     if (marks.has(p.id) || (ends.has(p.id) && !color && linksAt(doc, p.id).length < 2)) {
@@ -306,12 +306,9 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
   }
   if (o.tags ?? o.names !== false) {
     // i posti si scelgono sul disegno fermo: in simulazione le sigle non saltano da un lato all'altro
-    const still = (id: string): Pt => pointOf(doc, id)!, spots = (c: Pt, ...d: [number, number][]) => d.map(([x, y]) => ({ x: c.x + x * k, y: c.y + y * k })), done = new Set<string>();
-    for (const m of shown(doc.motors)) if (!m.belt) tag(m.name ?? "", "motor", spots(still(m.pivot), [-37, 21], [37, 21], [0, 36], [-44, 0], [44, 0]));
-    for (const g of axles) {
-      const at = pivotOf(doc, g[0]!)!, key = `${at} ${g[0]!.shaft}`;
-      if (!done.has(key)) { done.add(key); tag(g[0]!.shaft ?? "", "", spots(still(at), [0, -34], [-42, -14], [42, -14], [0, -54], [-42, 6], [42, 6])); }
-    }
+    const still = (id: string): Pt => pointOf(doc, id)!, spots = (c: Pt, ...d: [number, number][]) => d.map(([x, y]) => ({ x: c.x + x * k, y: c.y + y * k }));
+    for (const m of shown(doc.motors)) if (!m.belt) { const lead = leadOf(doc, m); tag(`${m.name}${lead ? ` = ${m.rev ? "−" : ""}${lead.name}` : ""}`, lead ? "motor follows" : "motor", spots(still(m.pivot), [-37, 21], [37, 21], [0, 36], [-44, 0], [44, 0], [-52, 41], [52, 41], [0, 56], [-84, 21], [84, 21])); }
+    for (const { s } of axles) tag(s.name, "", spots(still(s.at), [0, -34], [-42, -14], [42, -14], [0, -54], [-42, 6], [42, 6]));
     for (const c of shown(doc.cams)) {
       const m = camMotion(doc, c), O = still(c.pivot);
       if (m && m.base > 0) tag(c.name, "elem", m.linear ? spots(O, [-30, -24], [30, -24]) : [[-0.62, -0.58], [0.62, -0.58], [-0.62, 0.58], [0.62, 0.58]].map(([x, y]) => ({ x: O.x + x! * Math.max(m.base, 50 * k), y: O.y + y! * Math.max(m.base, 50 * k) })));

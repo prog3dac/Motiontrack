@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { EXAMPLES, fourBar, sliderCrank } from "../src/examples";
 import { addCylinder, addLink, addPoint, defaultProgram, emptyDoc, linkOf, type MechDoc, mergeDoc, parseDoc, pointOf, type Profile, removeItems, setLoad } from "../src/model/doc";
 import { toDxf } from "../src/model/dxf";
+import { alignShafts } from "../src/model/shafts";
 import { analyse, family, transmission } from "../src/sim/analysis";
 import { computeCycle, pointValue, withMeasure } from "../src/sim/cycle";
 import { profile, programTime, runProgram } from "../src/sim/drive";
@@ -16,6 +17,7 @@ function lever(profileName: Profile = "cycloidal"): MechDoc {
   addLink(d, [a.id, b.id]);
   const c = addCylinder(d, g.id, b.id);
   c.stroke = 50; c.program = { ...defaultProgram(), profile: profileName };
+  alignShafts(d);
   return d;
 }
 
@@ -219,8 +221,9 @@ describe("file e DXF", () => {
     d.background.image = 'data:image/svg+xml,<svg onload="x">';
     expect(parseDoc(JSON.stringify(d)).background).toBeUndefined();
     // i file della 0.1 non hanno i campi nuovi
-    const { cylinders: _c, loads: _l, variants: _v, gravity: _g, ...old } = sliderCrank();
-    expect(parseDoc(JSON.stringify(old))).toEqual(sliderCrank());
+    const { cylinders: _c, loads: _l, variants: _v, gravity: _g, shafts: _s, ...old } = sliderCrank(), now = sliderCrank();
+    alignShafts(now);
+    expect(parseDoc(JSON.stringify({ ...old, version: 1 }))).toEqual(now);
   });
   it("DXF con coppie codice-valore ordinate e coordinate in mm", () => {
     const d = sliderCrank(); pointOf(d, "p1")!.name = "Perno è\n0";

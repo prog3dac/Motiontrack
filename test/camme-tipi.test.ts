@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { addCam, addCamBody, addCylinder, addGroundGuide, addLink, addPoint, type CamType, defaultLaw, emptyDoc, isCamBody, linkOf, type MCam, type MCamStep, type MechDoc, mergeDoc, parseDoc, prune, setLoad } from "../src/model/doc";
 import { EXAMPLES } from "../src/examples";
+import { nameMotors } from "../src/model/motors";
+import { alignShafts } from "../src/model/shafts";
 import { analyse } from "../src/sim/analysis";
 import { applyShape } from "../src/sim/apply";
 import { camAngle, camMotion, camPlace, camReport, camShape, followerOf, lawAt, ribRange } from "../src/sim/cam";
@@ -175,7 +177,7 @@ describe("modello", () => {
   });
   it("si salva e si copia con tipo, verso e seconda camma", () => {
     for (const [name, make] of all) {
-      const d = make(); for (const m of d.motors) m.name = "M1";
+      const d = make(); alignShafts(d); nameMotors(d);
       expect(parseDoc(JSON.stringify(d)), name).toEqual(d);
       mergeDoc(d, structuredClone(d), 400, 0);
       const same = ({ type, linear, cw, base2, rib, phase }: MCam) => ({ type, linear, cw, base2, rib, phase });
@@ -247,7 +249,7 @@ describe("alzata di una leva in mm al rullo", () => {
     const t = tappet("roller"), top = camMotion(t, t.cams[0]!)!.law.top;
     t.cams[0]!.mm = true;
     expect(camMotion(t, t.cams[0]!)!.law.top).toBe(top);
-    const d = inMm(rocker("roller")); for (const m of d.motors) m.name = "M1";
+    const d = inMm(rocker("roller")); alignShafts(d); nameMotors(d);
     expect(parseDoc(JSON.stringify(d))).toEqual(d);
     mergeDoc(d, structuredClone(d), 400, 0);
     expect(d.cams[1]!.mm).toBe(true);

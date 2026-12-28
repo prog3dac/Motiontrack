@@ -13,6 +13,7 @@ page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
 const shot = async (n) => { if (shots) await page.screenshot({ path: `${shots}/${n}.png` }); };
 const draft = () => page.evaluate(() => JSON.parse(localStorage.getItem("motiontrack.draft")).doc);
 const motors = async () => (await draft()).motors.map((m) => [m.name, m.rpm]);
+const follow = async () => (await draft()).motors.map((m) => m.follow);
 const props = () => page.textContent("#properties"), toast = () => page.textContent("#toast"), status = () => page.textContent("#status");
 const px = (x, y) => page.evaluate(([x, y]) => { const m = document.querySelector("#viewport").getScreenCTM(); return [m.a * x + m.e, m.d * -y + m.f]; }, [x, y]);
 const drag = async (...p) => { await page.mouse.move(...p[0]); await page.mouse.down(); for (const q of p.slice(1)) await page.mouse.move(...q, { steps: 4 }); await page.mouse.up(); };
@@ -37,12 +38,14 @@ assert.match(await status(), /3 GDL/);
 await shot("motori-prima");
 
 // senza selezione: si sceglie quale motore resta, e si vede che cosa cambia
-const common = page.getByLabel("Un solo motore", { exact: true });
+const common = page.getByLabel("Un solo comando", { exact: true });
 assert.deepEqual((await common.locator("option").allTextContents()).slice(1), ["M1: 30 g/min antiorario, muove K1", "M2: 45 g/min antiorario, muove K2", "M3: 30 g/min orario, muove K3"]);
-await common.selectOption("M1");
-assert.deepEqual(await motors(), [["M1", 30], ["M1", 30], ["M1", 30]]);
-assert.match(await toast(), /M1: 30 g\/min antiorario, muove K1, K2, K3\. Cambiano comando: K2, K3\. Verso invertito per K3/);
-assert.match(await status(), /1 GDL/);
+await common.selectOption("m1");
+assert.deepEqual(await motors(), [["M1", 30], ["M2", 30], ["M3", 30]]);
+assert.deepEqual(await follow(), [undefined, "m1", "m1"]);
+assert.match(await toast(), /M2 e M3 seguono M1\. Cambiano comando: K2, K3\. Verso invertito per K3/);
+assert.match(await status(), /3 GDL/);
+assert.match(await page.textContent("#viewport"), /M2 = M1/);
 assert.equal(await common.count(), 0);
 await shot("motori-dopo");
 await page.keyboard.press("Control+z");
@@ -54,36 +57,41 @@ await page.locator("#properties").getByText("Legge e misure…").nth(1).click();
 assert.match(await props(), /Camma K2/);
 const set = async (label, v) => { const i = page.getByLabel(label, { exact: true }); await i.fill(String(v)); await i.press("Enter"); };
 await set("Velocità", 60);
-assert.deepEqual(await motors(), [["M1", 60], ["M1", 60], ["M1", 60]]);
-await page.getByLabel("Gira al contrario del motore").check();
-assert.deepEqual(await motors(), [["M1", 60], ["M1", -60], ["M1", 60]]);
-await page.getByLabel("Gira al contrario del motore").uncheck();
+assert.deepEqual(await motors(), [["M1", 60], ["M2", 60], ["M3", 60]]);
+await page.getByLabel("Gira al contrario di M1").check();
+assert.deepEqual(await motors(), [["M1", 60], ["M2", -60], ["M3", 60]]);
+await page.getByLabel("Gira al contrario di M1").uncheck();
 await page.locator("#properties").getByText("Gira al contrario").scrollIntoViewIfNeeded();
 await shot("motori-camma");
-// il nome si cambia per tutti; scrivendone uno che c'è già i motori diventano uno
-await set("Nome del motore", "Albero");
-assert.deepEqual((await motors()).map((m) => m[0]), ["Albero", "Albero", "Albero"]);
-await page.getByLabel("Motore", { exact: true }).selectOption({ label: "Un motore suo, separato" });
-assert.deepEqual(await motors(), [["Albero", 60], ["M1", 60], ["Albero", 60]]);
-await set("Nome del motore", "albero");
-assert.deepEqual((await motors()).map((m) => m[0]), ["Albero", "Albero", "Albero"]);
+// un nome già usato non collega niente e lo dice; «Suo» rende il motore indipendente
+await set("Nome del motore", "m1");
+assert.match(await toast(), /Il motore M1 c'è già\. Per dargli lo stesso comando scegli «Segue M1»/);
+await set("Nome del motore", "Uscita");
+assert.deepEqual((await motors()).map((m) => m[0]), ["M1", "Uscita", "M3"]);
+await page.getByLabel("Comando", { exact: true }).selectOption({ label: "Suo" });
+assert.deepEqual(await follow(), [undefined, undefined, "m1"]);
+assert.match(await toast(), /Uscita non segue più M1/);
+await page.getByLabel("Comando", { exact: true }).selectOption("m1");
+assert.deepEqual(await follow(), [undefined, "m1", "m1"]);
 
-// in Simula coppia e potenza sono la somma, e il comando compare una volta
+// in Simula ogni motore ha la sua coppia, e il comando compare una volta
 await page.click("#btn-sim");
-let text = await props();
-assert.match(text, /Motore AlberoCoppia massima.*Potenza massima.*Coppia su K1.*Coppia su K2.*Coppia su K3/);
+const text = await props();
+assert.equal(text.match(/Coppia massima/g).length, 3);
+assert.match(text, /Segue M1/);
 assert.equal(await page.getByLabel("Velocità", { exact: true }).count(), 1);
 await shot("motori-simula");
 await page.click("#btn-draw");
 
-// la copia resta sullo stesso motore, e lo dice
+// la copia ha motori suoi che seguono l'originale, e lo dice
 await page.keyboard.press("Control+a"); await page.keyboard.press("Control+d");
-assert.equal((await motors()).filter((m) => m[0] === "Albero").length, 6);
-assert.match(await toast(), /stesso motore Albero/);
-assert.match(await status(), /1 GDL/);
+assert.deepEqual(await follow(), [undefined, "m1", "m1", "m1", "m1", "m1"]);
+assert.equal(new Set((await motors()).map((m) => m[0])).size, 6);
+assert.match(await toast(), /motori suoi, che seguono M1/);
 // allo specchio la copia gira al contrario, l'originale no
 await page.keyboard.press("h");
 assert.deepEqual((await motors()).map((m) => m[1]), [60, 60, 60, -60, -60, -60]);
+assert.deepEqual((await draft()).motors.map((m) => !!m.rev), [false, false, false, true, true, true]);
 
 // un centro portato su un altro albero con un altro motore: resta separato, ma un messaggio lo dice
 await page.setInputFiles('#file-input', { name: "due.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ ...old, name: "Due", points: old.points.map((p, i) => (i > 3 ? { ...p, x: p.x + 260 } : p)) })) });

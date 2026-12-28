@@ -69,6 +69,9 @@
 .m-tag text { fill: var(--ink); font-family: system-ui, sans-serif; font-weight: 700; }
 .m-tag.motor rect { fill: var(--accent); stroke: var(--accent); }
 .m-tag.motor text { fill: var(--sheet); }
+/* un motore che ne segue un altro: la sigla dice chi comanda */
+.m-tag.motor.follows rect { fill: var(--sheet); }
+.m-tag.motor.follows text { fill: var(--accent); }
 .m-ghost { fill: none; stroke: var(--accent); stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
 
 /* pannello */

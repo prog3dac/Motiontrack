@@ -1,7 +1,7 @@
 /** Riporta nel meccanismo la forma definita nell'editor di un elemento. */
 import { addWheel, alignBelts, beltBar, beltOf } from "../model/belts";
 import { tuneGears } from "../model/gears";
-import { keepMotors, motorAt } from "../model/shafts";
+import { alignShafts, motorOn } from "../model/shafts";
 import { degrees, isEmptySketch, linkOf, type MBelt, type MMotor, type MBeltWheel, type MechDoc, pointOf, slotEnds } from "../model/doc";
 import { slotPath } from "../model/slots";
 import { withGrounds, withMeasure } from "./cycle";
@@ -24,8 +24,7 @@ export function applyShape(doc: MechDoc, link: string, s: Shape): Applied | null
   d.slots = [...d.slots.filter((x) => x.link !== link), ...structuredClone(s.slots)];
   const kept = new Set(d.slots.map((x) => x.id)), pts = new Set(d.points.map((p) => p.id)), ends = slotEnds(d);
   d.guides = d.guides.filter((g) => pts.has(g.point) && (g.on.type !== "slot" || kept.has(g.on.slot)) && (g.on.type !== "link" || g.on.link !== link || (l.points.includes(g.on.a) && l.points.includes(g.on.b))) && !ends.has(g.point));
-  keepMotors(d);
-  d.motors = d.motors.filter((m) => m.link !== link || l.points.includes(m.pivot));
+  alignShafts(d);
   d.loads = d.loads.filter((x) => pts.has(x.point));
   const k = { ...structuredClone(s.sketch), turn: degrees(turn) };
   if (!isEmptySketch(k)) l.sketch = k; else delete l.sketch;
@@ -136,7 +135,7 @@ export function applyGears(doc: MechDoc, id: string, change: (b: MBelt) => void,
   change(b);
   tuneGears(b.module!, b.wheels);
   const all = b.wheels.map((w) => w.point), locked = all.filter((p) => pointOf(next, p)!.locked), live = b.wheels.filter((w) => w.link).map((w) => w.point);
-  const lead = b.wheels.find((w) => { const m = w.link && motorAt(next, w.link); return m && m.belt !== id; })?.point ?? all[0]!;
+  const lead = b.wheels.find((w) => { const m = w.shaft && motorOn(next, w.shaft); return m && m.belt !== id; })?.point ?? all[0]!;
   const tries = [...(keep ? [keep] : []), ...(live.length > 1 && live.length < all.length ? [live] : []), [lead], [all[0]!], [all[all.length - 1]!], []];
   let why: string | null = null;
   for (const t of tries) {

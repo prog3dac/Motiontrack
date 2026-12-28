@@ -3,7 +3,6 @@
  * Jᵀλ = M·q̈ − F. Da λ si ricavano coppia dei motori, spinta dei cilindri e reazioni nelle cerniere.
  */
 import { corePoints, driverName, loadOf, type MechDoc, motorMates } from "../model/doc";
-import { turnOf } from "../model/motors";
 import type { Cycle } from "./cycle";
 import { buildSystem, type DriverType, Factor, jacobian } from "./system";
 
@@ -19,15 +18,15 @@ export interface Forces {
   guides: { point: string; force: number[] }[];
 }
 
-/** sforzi degli azionamenti, con coppie e potenze sommate per i motori che muovono più alberi. La coppia di un albero conta per i giri che fa a ogni giro del motore, con il segno */
+/** sforzi degli azionamenti, con coppie e potenze sommate per i motori che trascinano altri alberi con le trasmissioni. Un motore che ne segue un altro ha le sue. La coppia di un albero conta per i giri che fa a ogni giro del motore, con il segno */
 export function driverTotals(doc: MechDoc, F: Forces): (Forces["drivers"][number] & { shafts: string[] })[] {
   const seen = new Set<string>();
   return F.drivers.flatMap((d) => {
     if (seen.has(d.id)) return [];
-    const mates = motorMates(doc, d.id), all = [d.id, ...mates.map((m) => m.id)];
+    const mates = motorMates(doc, d.id).filter((m) => F.drivers.some((x) => x.id === m.id)), all = [d.id, ...mates.map((m) => m.id)];
     all.forEach((id) => seen.add(id));
     if (!mates.length) return [{ ...d, shafts: all }];
-    const parts = all.map((id) => ({ x: F.drivers.find((o) => o.id === id)!, k: turnOf(doc.motors.find((m) => m.id === id)!) })), sum = (f: (p: (typeof parts)[number], i: number) => number) => d.effort.map((_, i) => parts.reduce((t, p) => t + f(p, i), 0));
+    const parts = all.map((id) => ({ x: F.drivers.find((o) => o.id === id)!, k: doc.motors.find((m) => m.id === id)!.ratio ?? 1 })), sum = (f: (p: (typeof parts)[number], i: number) => number) => d.effort.map((_, i) => parts.reduce((t, p) => t + f(p, i), 0));
     return [{ ...d, name: `Motore ${doc.motors.find((m) => m.id === d.id)!.name}`, effort: sum((p, i) => p.k * p.x.effort[i]!), power: sum((p, i) => p.x.power[i]!), shafts: all }];
   });
 }

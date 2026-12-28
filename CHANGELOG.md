@@ -3,6 +3,16 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.29.0 · 2026-12-28
+
+- **Supporti e guide sono elementi**: si mettono anche nel vuoto, hanno un pannello e un filtro, e restano sul foglio se elimini quello che portano. Nei Risultati la reazione sul telaio è accanto al supporto.
+- **L'albero è un elemento**, con un pannello suo: supporto, elementi calettati, ruote, motore e catena del moto. Può essere vuoto: un'asta disegnata dal suo supporto lo ritrova, con il motore.
+- Lo strumento **Motore** funziona anche su un supporto vuoto. Eliminando un'asta o una camma il motore resta sull'albero.
+- **Un motore può seguirne un altro**: stesso comando, anche al contrario, ma ognuno con la sua coppia. Sul foglio si legge «M2 = M1». Sostituisce i motori con lo stesso nome, che sommavano le coppie come se fossero uno solo.
+- **Nomi unici** per motori, alberi e altri elementi: scrivere un nome già usato non collega più niente, e un messaggio dice che cosa fare.
+- Una **trasmissione** passa anche da un albero intermedio senza elementi.
+- I progetti di prima si aprono con gli stessi movimenti. I file salvati da questa versione non si aprono con quelle precedenti.
+
 ## 0.28.0 · 2026-12-28
 
 - **Filtro per tipo**: il menu **Tipi**, in basso a destra, mostra o nasconde aste, alberi, motori, cilindri, attuatori, camme, trasmissioni, ingranaggi, guide e movimenti voluti. **Solo** lascia un tipo soltanto.

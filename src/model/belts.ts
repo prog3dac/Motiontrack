@@ -1,25 +1,25 @@
 /**
  * Trasmissioni flessibili (cinghie, catene) e, con un modulo, a ingranaggi (`gears.ts`): ogni centro è una cerniera a telaio con una puleggia. La puleggia sta sull'albero
- * dell'elemento `link`; senza, è un rinvio. Il moto parte dall'albero che ha un motore: gli altri ricevono una voce in `motors`
- * con `belt` e `ratio`, che si ricava sempre da quella e non si modifica.
+ * `shaft`; senza, è un rinvio. Il moto parte dall'albero che ha un motore: gli altri ricevono una voce in `motors`
+ * con `belt` e `ratio`, che si ricava sempre da quella e non si modifica. Un albero trasmette anche se non porta elementi.
  */
 import { linkOf, type MBelt, type MBeltWheel, type MechDoc, type MMotor, motionOf, newId, pointOf } from "./doc";
 import { gearFault, tuneGears } from "./gears";
-import { followMotor, nextMotorName, turnOf } from "./motors";
-import { motorAt, pivotOf, shaftGroups, shaftLinks } from "./shafts";
+import { followMotor, nameMotors } from "./motors";
+import { alignShafts, motorOn, shaftOf, shaftsAt } from "./shafts";
 
 interface XY { x: number; y: number }
 export const beltOf = (d: MechDoc, id: string) => d.belts.find((b) => b.id === id);
 export const beltsAt = (d: MechDoc, point: string) => d.belts.filter((b) => b.wheels.some((w) => w.point === point));
 
-/** albero su cui sta una puleggia: l'id del primo elemento calettato, o null per un rinvio */
-export const wheelShaft = (d: MechDoc, w: MBeltWheel): string | null => (w.link && linkOf(d, w.link) ? shaftLinks(d, w.link)[0]!.id : null);
+/** albero su cui sta una puleggia, o null per un rinvio */
+export const wheelShaft = (d: MechDoc, w: MBeltWheel): string | null => (w.idle ? null : w.shaft ?? (w.link && linkOf(d, w.link)?.shaft) ?? null) || null;
 /** giri di `b` per un giro di `a`, con il segno: opposto se la cinghia passa dall'altro lato */
 export const beltRatio = (a: MBeltWheel, b: MBeltWheel) => ((a.z && b.z ? a.z / b.z : a.d / b.d) * (!!a.out === !!b.out ? 1 : -1));
 
 /** alberi collegati a quello di partenza, con i giri che fanno per ognuno dei suoi e la trasmissione che li muove */
-function spread(d: MechDoc, from: string): { shaft: string; link: string; ratio: number; belt: string }[] {
-  const out: { shaft: string; link: string; ratio: number; belt: string }[] = [], seen = new Set([from]), queue = [{ shaft: from, ratio: 1, belt: "" }];
+function spread(d: MechDoc, from: string): { shaft: string; ratio: number; belt: string }[] {
+  const out: { shaft: string; ratio: number; belt: string }[] = [], seen = new Set([from]), queue = [{ shaft: from, ratio: 1, belt: "" }];
   for (let at = queue.shift(); at; at = queue.shift()) for (const b of d.belts) {
     if (b.id === at.belt) continue;
     const a = b.wheels.find((w) => wheelShaft(d, w) === at!.shaft);
@@ -27,14 +27,14 @@ function spread(d: MechDoc, from: string): { shaft: string; link: string; ratio:
       const shaft = wheelShaft(d, w);
       if (!shaft || seen.has(shaft)) continue;
       seen.add(shaft);
-      const next = { shaft, link: w.link!, ratio: at.ratio * beltRatio(a, w), belt: b.id };
+      const next = { shaft, ratio: at.ratio * beltRatio(a, w), belt: b.id };
       out.push(next); queue.push(next);
     }
   }
   return out;
 }
-/** alberi collegati da trasmissioni, compreso quello dell'elemento */
-export function beltNet(d: MechDoc, link: string): Set<string> { const s = shaftLinks(d, link)[0]!.id; return new Set([s, ...spread(d, s).map((x) => x.shaft)]); }
+/** alberi collegati da trasmissioni a quello dato, che è compreso */
+export const beltNet = (d: MechDoc, shaft: string): Set<string> => new Set([shaft, ...spread(d, shaft).map((x) => x.shaft)]);
 /** la trasmissione chiude un anello: due dei suoi alberi sono già collegati da altre */
 export function beltLoops(d: MechDoc): MBelt[] {
   const up = new Map<string, string>(), root = (x: string): string => { const p = up.get(x); return p === undefined || p === x ? x : root(p); };
@@ -47,7 +47,7 @@ export function beltLoops(d: MechDoc): MBelt[] {
 }
 
 /** motore da cui parte il moto di un albero trascinato */
-export const rootMotor = (d: MechDoc, m: MMotor): MMotor => (m.belt ? d.motors.find((x) => !x.belt && x.name === m.name && beltNet(d, x.link).has(shaftLinks(d, m.link)[0]!.id)) ?? m : m);
+export const rootMotor = (d: MechDoc, m: MMotor): MMotor => (m.belt ? d.motors.find((x) => !x.belt && x.id === m.follow) ?? m : m);
 
 /**
  * Rimette in ordine le trasmissioni e ricava il moto degli alberi trascinati. Un albero staccato, o la cui trasmissione non c'è più,
@@ -55,94 +55,90 @@ export const rootMotor = (d: MechDoc, m: MMotor): MMotor => (m.belt ? d.motors.f
  */
 export function alignBelts(d: MechDoc): MMotor[] {
   if (!d.belts.length && !d.motors.some((m) => m.belt)) return [];
-  const groups = shaftGroups(d);
+  alignShafts(d);
   for (const b of d.belts) if (b.module) tuneGears(b.module, b.wheels);
-  for (const b of d.belts) for (const w of b.wheels) {
-    const l = w.link && linkOf(d, w.link);
-    if (l && pivotOf(d, l) !== w.point) delete w.link;
-    if (w.idle) { delete w.link; continue; }
-    // un elemento messo su un centro ancora vuoto ne prende la puleggia
-    if (!w.link) { const here = groups.filter((g) => pivotOf(d, g[0]!) === w.point), g = here.find((x) => motorAt(d, x[0]!.id)) ?? here[0]; if (g) w.link = g[0]!.id; }
-  }
-  const shaftOf = (m: MMotor) => shaftLinks(d, m.link)[0]!.id;
+  // un albero messo su un centro ancora vuoto ne prende la puleggia
+  for (const b of d.belts) for (const w of b.wheels) if (!w.shaft && !w.idle) { const here = shaftsAt(d, w.point), s = here.find((x) => motorOn(d, x.id)) ?? here[0]; if (s) w.shaft = s.id; }
+  // un albero vuoto rimasto senza trasmissione non ha niente da continuare a muovere
+  const idle = new Set<MMotor>();
   for (const m of d.motors) if (m.belt) {
-    const b = beltOf(d, m.belt), s = shaftOf(m);
-    if (b?.wheels.some((w) => wheelShaft(d, w) === s)) continue;
-    delete m.belt; delete m.ratio; m.name = nextMotorName(d);
+    if (beltOf(d, m.belt)?.wheels.some((w) => wheelShaft(d, w) === m.shaft)) continue;
+    delete m.belt; delete m.ratio; delete m.follow; delete m.name;
+    if (!m.link) idle.add(m);
   }
+  if (idle.size) d.motors = d.motors.filter((m) => !idle.has(m));
+  nameMotors(d);
   const old = d.motors.filter((m) => m.belt), own: MMotor[] = [], lost: MMotor[] = [], moved = new Set<string>(), made: MMotor[] = [], ids = new Set(old.map((m) => m.id));
   for (const m of d.motors) {
     if (m.belt) continue;
-    if (moved.has(shaftOf(m))) { lost.push(m); continue; }
+    if (moved.has(m.shaft!)) { lost.push(m); continue; }
     own.push(m);
     if (motionOf(d, m.id)) continue;
-    for (const x of spread(d, shaftOf(m))) {
+    for (const x of spread(d, m.shaft!)) {
       if (moved.has(x.shaft)) continue;
       moved.add(x.shaft);
-      const o = old.find((y) => ids.has(y.id) && shaftOf(y) === x.shaft);
+      const o = old.find((y) => ids.has(y.id) && y.shaft === x.shaft);
       if (o) ids.delete(o.id);
-      const n: MMotor = { id: o?.id ?? "", name: m.name!, belt: x.belt, ratio: turnOf(m) * x.ratio, pivot: pivotOf(d, linkOf(d, x.link)!)!, link: o?.link ?? x.link, rpm: 0 };
+      const n: MMotor = { id: o?.id ?? "", name: m.name!, follow: m.id, belt: x.belt, ratio: x.ratio, shaft: x.shaft, pivot: shaftOf(d, x.shaft)!.at, link: o?.link ?? "", rpm: 0 };
       followMotor(n, m);
       made.push(n);
     }
   }
   d.motors = [...own, ...made.filter((m) => m.id)];
   for (const m of made) if (!m.id) { m.id = newId(d, "m"); d.motors.push(m); }
+  alignShafts(d);
+  nameMotors(d);
   return lost;
-}
-/** la puleggia resta sull'albero anche se l'elemento che la portava non è più lì. Va chiamata prima di `alignBelts` */
-export function keepWheels(d: MechDoc): void {
-  for (const b of d.belts) for (const w of b.wheels) {
-    const l = w.link && linkOf(d, w.link);
-    if (!l || l.points.includes(w.point)) continue;
-    const heir = d.links.find((x) => x !== l && l.shaft && x.shaft === l.shaft && x.points.includes(w.point));
-    if (heir) w.link = heir.id; else delete w.link;
-  }
 }
 
 /** perché questi centri non si possono collegare con una trasmissione, o null. `into` è quella a cui si aggiungono */
-export function beltBar(d: MechDoc, wheels: { point: string; link?: string }[], into?: MBelt): string | null {
+export function beltBar(d: MechDoc, wheels: { point: string; link?: string; shaft?: string }[], into?: MBelt): string | null {
   const all = [...(into?.wheels ?? []), ...wheels], names = (id: string) => pointOf(d, id)!.name;
   if (new Set(all.map((w) => w.point)).size < all.length) return into ? "Questo centro è già nella trasmissione" : "Servono due centri diversi";
-  const shafts = all.flatMap((w) => { const l = w.link ?? shaftGroups(d).find((g) => pivotOf(d, g[0]!) === w.point)?.[0]!.id; return l ? [{ point: w.point, link: l }] : []; });
+  const shafts = all.flatMap((w) => { const s = "idle" in w && w.idle ? undefined : w.shaft ?? (w.link && linkOf(d, w.link)?.shaft) ?? shaftsAt(d, w.point)[0]?.id; return s ? [{ point: w.point, shaft: s }] : []; });
   for (const [i, a] of shafts.entries()) for (const b of shafts.slice(i + 1)) {
     if (into && i < into.wheels.length && into.wheels.some((w) => w.point === b.point)) continue;
-    if (beltNet(d, a.link).has(shaftLinks(d, b.link)[0]!.id)) return `${names(a.point)} e ${names(b.point)} sono già collegati da un'altra trasmissione: insieme farebbero un anello chiuso`;
+    if (beltNet(d, a.shaft).has(b.shaft)) return `${names(a.point)} e ${names(b.point)} sono già collegati da un'altra trasmissione: insieme farebbero un anello chiuso`;
   }
-  const led = shafts.flatMap((s) => { const m = motorAt(d, s.link); return m && motionOf(d, rootMotor(d, m).id) ? [m] : []; })[0];
+  const led = shafts.flatMap((s) => { const m = motorOn(d, s.shaft); return m && motionOf(d, rootMotor(d, m).id) ? [m] : []; })[0];
   return led ? `Il motore ${led.name ?? ""} segue un movimento voluto e non può muovere altro: prima fissalo come legge propria` : null;
 }
-/** se l'albero di `link` ha un motore, toglie quelli degli altri alberi collegati: li muoverà la trasmissione. Restituisce quelli tolti */
-function yieldTo(d: MechDoc, link: string): MMotor[] {
-  const at = (m: MMotor) => shaftLinks(d, m.link)[0]!.id, here = shaftLinks(d, link)[0]!.id, net = beltNet(d, link);
-  if (!d.motors.some((m) => !m.belt && at(m) === here)) return [];
-  const gone = d.motors.filter((m) => !m.belt && at(m) !== here && net.has(at(m)));
+/** se l'albero ha un motore, toglie quelli degli altri alberi collegati: li muoverà la trasmissione. Restituisce quelli tolti */
+function yieldTo(d: MechDoc, shaft: string): MMotor[] {
+  const net = beltNet(d, shaft);
+  if (!d.motors.some((m) => !m.belt && m.shaft === shaft)) return [];
+  const gone = d.motors.filter((m) => !m.belt && m.shaft !== shaft && net.has(m.shaft!));
   d.motors = d.motors.filter((m) => !gone.includes(m));
   return gone;
 }
 /** nuova trasmissione, a ingranaggi con un modulo: comanda il primo centro, se ha un motore */
 export function addBelt(d: MechDoc, wheels: MBeltWheel[], module?: number): { belt: MBelt; lost: MMotor[] } {
+  alignShafts(d);
   let n = 1;
   while (d.belts.some((b) => b.name === `T${n}`)) n++;
   const b: MBelt = { id: newId(d, "t"), name: `T${n}`, ...(module ? { module } : {}), wheels };
   if (module) tuneGears(module, wheels);
   // se il primo centro è già trascinato da un'altra trasmissione comanda il motore di quella
-  const src = wheels[0]!.link && motorAt(d, wheels[0]!.link), root = src ? rootMotor(d, src).link : wheels[0]!.link;
+  const first = wheelShaft(d, wheels[0]!), src = first && motorOn(d, first), root = src ? rootMotor(d, src).shaft : first;
   d.belts.push(b);
   const lost = root ? yieldTo(d, root) : [];
   return { belt: b, lost: [...lost, ...alignBelts(d)] };
 }
 export function addWheel(d: MechDoc, id: string, w: MBeltWheel): MMotor[] {
-  const b = beltOf(d, id)!, lead = b.wheels.flatMap((x) => (x.link ? motorAt(d, x.link) ?? [] : []))[0], root = lead && rootMotor(d, lead).link;
+  alignShafts(d);
+  const b = beltOf(d, id)!, lead = b.wheels.flatMap((x) => { const s = wheelShaft(d, x); return (s && motorOn(d, s)) || []; })[0], root = lead && rootMotor(d, lead).shaft;
   b.wheels.push(w);
   return [...(root ? yieldTo(d, root) : []), ...alignBelts(d)];
 }
-/** il motore passa all'albero di `link`, che tiene la velocità che ha: così non cambia quella di nessuno */
-export function leadFrom(d: MechDoc, link: string): void {
-  const m = motorAt(d, link);
+/** il motore passa all'albero dato, che tiene la velocità che ha: così non cambia quella di nessuno */
+export function leadFrom(d: MechDoc, shaft: string): void {
+  const m = motorOn(d, shaft);
   if (!m?.belt) return;
-  const r = rootMotor(d, m);
-  delete m.belt; delete m.ratio;
+  const r = rootMotor(d, m), crew = d.motors.filter((x) => !x.belt && x.follow === r.id);
+  // chi seguiva il motore, e chi lui seguiva, tengono il loro comando: con un'altra velocità non sarebbe più lo stesso
+  for (const x of crew) { delete x.follow; delete x.rev; }
+  delete m.belt; delete m.ratio; delete m.follow;
+  m.name = r.name!;
   d.motors = [m, ...d.motors.filter((x) => x !== m && x !== r)];
   alignBelts(d);
 }

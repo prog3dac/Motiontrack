@@ -163,9 +163,11 @@ describe("modello", () => {
     expect(analyse(d)).toMatchObject({ dof: 2, ok: true });
     expect(isCamBody(d, d.links.find((l) => l.id === d.cams[1]!.link)!)).toBe(true);
     removeItems(d, new Set([d.cams[1]!.id]));
-    expect([d.cams.length, d.motors.length, d.links.length]).toEqual([1, 1, 3]);
+    // il motore resta sull'albero, che resta sul suo supporto
+    expect([d.cams.length, d.motors.length, d.shafts.length, d.links.length]).toEqual([1, 2, 2, 3]);
+    expect(analyse(d)).toMatchObject({ dof: 2, drivers: 1 }); // la slitta della camma tolta è libera
     removeItems(d, new Set([d.cams[0]!.point]));
-    expect([d.cams.length, d.motors.length]).toEqual([0, 0]);
+    expect([d.cams.length, d.motors.map((m) => m.link)]).toEqual([0, ["", ""]]);
   });
   it("togliendo la cerniera del centro la camma sparisce con il suo corpo, togliendo la guida resta", () => {
     const d = tappet();

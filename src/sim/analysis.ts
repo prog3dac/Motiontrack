@@ -1,8 +1,8 @@
 /** Gradi di libertà e controllo del meccanismo. */
 import { isMoved } from "../model/chain";
-import { activeMotions, corePoints, type MechDoc, dist, driverIds, driverName, guideOf, isDriving, linkOf, type MMotor, type MotionStep, motionOf, pointOf, slotOf, targetId, targetName, usedPoints } from "../model/doc";
-import { beltLoops, beltNet, beltRun, beltsAt } from "../model/belts";
-import { motorAt, shaftGroups, shaftLinks } from "../model/shafts";
+import { activeMotions, corePoints, type MechDoc, dist, driverIds, driverName, guideOf, isDriving, linkOf, type MMotor, type MotionStep, motionOf, pointOf, slotOf, targetId, targetName, usedPoints, working, isIdle, motorMates } from "../model/doc";
+import { beltLoops, beltNet, beltRun, beltsAt, wheelShaft } from "../model/belts";
+import { motorOn, shaftGroups, shaftOf } from "../model/shafts";
 import { motorGroups } from "../model/motors";
 import { slotPath } from "../model/slots";
 import { camMotion, camReport, camTypes, followerOf, isPlate, pressLimit, ribRange } from "./cam";
@@ -12,7 +12,7 @@ import { buildSystem, jacobian, rank } from "./system";
 
 export interface Issue { level: "error" | "warning"; text: string; ids: string[] }
 export interface Analysis {
-  /** gradi di libertà senza i motori; gli alberi mossi dallo stesso motore contano come uno */
+  /** gradi di libertà senza i motori; gli alberi trascinati da un motore con le trasmissioni contano come uno */
   dof: number;
   /** azionamenti: motori e cilindri */
   drivers: number;
@@ -21,7 +21,8 @@ export interface Analysis {
   ok: boolean;
 }
 
-export function analyse(doc: MechDoc): Analysis {
+export function analyse(whole: MechDoc): Analysis {
+  const doc = working(whole);
   const issues: Issue[] = [];
   const err = (text: string, ids: string[] = []) => issues.push({ level: "error", text, ids });
   const warn = (text: string, ids: string[] = []) => issues.push({ level: "warning", text, ids });
@@ -32,7 +33,7 @@ export function analyse(doc: MechDoc): Analysis {
     else if (pts.every((p) => pts.every((o) => dist(p, o) < 1e-6))) err(`I punti del corpo ${l.name} coincidono.`, [l.id]);
   }
   const used = usedPoints(doc);
-  for (const p of doc.points) if (!used.has(p.id) && !beltsAt(doc, p.id).length) warn(`Il punto ${p.name} non è collegato a nessuna asta e a nessun cilindro.`, [p.id]);
+  for (const p of doc.points) if (!used.has(p.id) && !beltsAt(doc, p.id).length) warn(`${p.kind === "ground" ? "Il supporto" : guideOf(doc, p.id) ? "Il corsoio" : "Il punto"} ${p.name} non è collegato a nessuna asta e a nessun cilindro.`, [p.id]);
   for (const g of doc.guides) {
     const p = pointOf(doc, g.point)!;
     if (p.kind === "ground") err(`Il punto ${p.name} è a telaio e non può scorrere su una guida.`, [p.id]);
@@ -65,8 +66,10 @@ export function analyse(doc: MechDoc): Analysis {
     } else closes(w.law, `Il movimento voluto di ${name}`, ids, w.on.type === "turn");
   }
   for (const s of doc.slides) if (!motionOf(doc, s.id)) closes(s.axis.law, `L'attuatore ${s.name}`, [s.point], false);
-  // il comando di un motore in comune si controlla una volta sola
-  for (const [m] of motorGroups(doc) as [MMotor][]) {
+  for (const m of whole.motors) if (!m.belt && isIdle(whole, m) && !motorMates(whole, m.id).length) warn(`Il motore ${m.name ?? ""} è sull'albero ${shaftOf(whole, m.shaft)?.name ?? ""}, che non porta niente: caletta un'asta o una camma.`, [m.pivot]);
+  for (const s of whole.slides) if (isIdle(whole, s)) warn(`L'attuatore ${s.name} muove un corsoio vuoto: collegagli un'asta o un cilindro.`, [s.point]);
+  // il comando di un albero trascinato è quello del suo motore, e si controlla una volta sola
+  for (const [m] of motorGroups(whole) as [MMotor][]) {
     const name = pointOf(doc, m.pivot)!.name;
     if (motionOf(doc, m.id)) continue;
     if (m.law) closes(m.law, `Il motore in ${name}`, [m.pivot], true);
@@ -77,21 +80,21 @@ export function analyse(doc: MechDoc): Analysis {
   }
   const loops = new Set(beltLoops(doc));
   for (const b of doc.belts) {
-    const run = beltRun(doc, b), shafts = b.wheels.filter((w) => w.link), ids = [b.id];
+    const run = beltRun(doc, b), shafts = b.wheels.flatMap((w) => { const s = wheelShaft(whole, w); return s ? [s] : []; }), ids = [b.id];
     if (typeof run === "string") { err(`Trasmissione ${b.name}: ${run}.`, ids); continue; }
     if (loops.has(b)) err(`La trasmissione ${b.name} collega alberi già collegati tra loro: chiude un anello. Toglila, o usa un rinvio.`, ids);
     else if (shafts.length < 2) warn(`La trasmissione ${b.name} muove meno di due alberi: attacca un'asta o una camma ai suoi centri.`, ids);
-    else if (!shafts.every((w) => motorAt(doc, w.link!))) {
-      const led = doc.motors.find((m) => shafts.some((w) => beltNet(doc, w.link!).has(shaftLinks(doc, m.link)[0]!.id)));
+    else if (!shafts.every((s) => motorOn(whole, s))) {
+      const led = whole.motors.find((m) => shafts.some((s) => beltNet(whole, s).has(m.shaft!)));
       // un motore in più su un albero che si muove già bloccherebbe il meccanismo
-      const moved = shafts.find((w) => isMoved(doc, w.link!));
+      const moved = shafts.map((s) => shaftOf(whole, s)!).find((s) => isMoved(whole, s.id));
       err(led ? `La trasmissione ${b.name} non gira: il motore ${led.name ?? ""} segue un movimento voluto. Fissalo come legge propria.`
-        : moved ? `La trasmissione ${b.name} non gira: l'albero ${linkOf(doc, moved.link!)!.shaft ?? ""} in ${pointOf(doc, moved.point)!.name} lo muove già il meccanismo, ma una trasmissione prende il moto solo da un albero con il motore. Falla partire da quello.`
+        : moved ? `La trasmissione ${b.name} non gira: l'albero ${moved.name} in ${pointOf(doc, moved.at)!.name} lo muove già il meccanismo, ma una trasmissione prende il moto solo da un albero con il motore. Falla partire da quello.`
         : `La trasmissione ${b.name} non ha un motore: mettilo su uno dei suoi alberi.`, ids);
     }
   }
   if (doc.belts.length) {
-    const t = beltTurns(doc), ids = doc.belts.map((b) => b.id);
+    const t = beltTurns(whole), ids = doc.belts.map((b) => b.id);
     if (!t) warn("Con questi rapporti gli alberi non tornano insieme alla partenza in un numero ragionevole di giri: la simulazione ne mostra una parte, e alla ripetizione c'è un salto. Prova diametri, o denti, con un rapporto più semplice.", ids);
     else if (t.turns > 16) warn(`Con questi rapporti il ciclo completo dura ${t.turns} ${t.law ? "ripetizioni del moto" : "giri"} del motore: il calcolo è meno fitto. Un rapporto più semplice lo accorcia.`, ids);
   }
@@ -164,6 +167,7 @@ export interface Family {
 export const describe = (doc: MechDoc) => family(doc)?.name ?? null;
 
 export function family(doc: MechDoc): Family | null {
+  doc = working(doc);
   if (doc.motors.length !== 1 || doc.cylinders.length || doc.cams.length || doc.guides.some((g) => g.on.type === "slot")) return null;
   const len = (id: string) => { const l = corePoints(doc, linkOf(doc, id)!); return dist(pointOf(doc, l[0]!)!, pointOf(doc, l[1]!)!); };
   const crank = linkOf(doc, doc.motors[0]!.link)!, o = pointOf(doc, doc.motors[0]!.pivot)!;

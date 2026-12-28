@@ -3,7 +3,7 @@ import { fourBar } from "../src/examples";
 import { addCam, addCamBody, addGroundGuide, addLink, addPoint, defaultLaw, linkOf, type MechDoc, mergeDoc, parseDoc, pointOf, removeItems, setLoad } from "../src/model/doc";
 import { disconnect } from "../src/model/joints";
 import { nameMotors } from "../src/model/motors";
-import { alignShafts, coaxialLinks, joinShaft, motorAt, nameShafts, renameShaft, shaftGroups, shaftLinks, splitShaft } from "../src/model/shafts";
+import { alignShafts, addShaft, coaxialLinks, joinShaft, linksOn, motorAt, motorOn, removeShaft, renameShaft, shaftGroups, shaftLinks, shaftOf, splitShaft } from "../src/model/shafts";
 import { analyse } from "../src/sim/analysis";
 import { camDir } from "../src/sim/cam";
 import { computeCycle, withPose } from "../src/sim/cycle";
@@ -18,15 +18,16 @@ function twoLevers(rigid = false) {
   const lever = rigid ? rocker : addLink(d, [D.id, e.id]).id;
   if (rigid) linkOf(d, rocker)!.points.push(e.id);
   setLoad(d, e.id, { fx: 30, fy: -50, mass: 2 });
-  nameMotors(d); alignShafts(d); nameShafts(d);
+  nameMotors(d); alignShafts(d);
   return { d, crank, rocker, lever, D: D.id, e: e.id };
 }
+const nameOf = (d: MechDoc, link: string) => shaftOf(d, linkOf(d, link)!.shaft)?.name;
 const angle = (d: MechDoc, a: string, b: string, q: ArrayLike<number>) => { const i = (id: string) => 2 * d.points.findIndex((p) => p.id === id); return Math.atan2(q[i(b) + 1]! - q[i(a) + 1]!, q[i(b)]! - q[i(a)]!); };
 
 describe("alberi", () => {
   it("due leve sulla stessa cerniera sono folli finché non si calettano; poi si comportano come un corpo solo", () => {
     const { d, rocker, lever, D, e } = twoLevers();
-    expect(d.links.map((l) => l.shaft)).toEqual(["AL1", undefined, "AL2", "AL3"]);
+    expect(d.links.map((l) => nameOf(d, l.id))).toEqual(["AL1", undefined, "AL2", "AL3"]);
     expect(analyse(d)).toMatchObject({ dof: 2, ok: false });
     expect(joinShaft(d, lever, rocker)).toBeNull();
     expect(shaftLinks(d, lever).map((l) => l.id)).toEqual([rocker, lever]);
@@ -52,7 +53,7 @@ describe("alberi", () => {
   });
   it("cerniere sovrapposte diventano una sola", () => {
     const { d, rocker } = twoLevers(), o = addPoint(d, 100, 0, "ground"), p = addPoint(d, 100, 70), l = addLink(d, [o.id, p.id]).id;
-    nameShafts(d);
+   
     expect(coaxialLinks(d, l)).toHaveLength(3);
     expect(joinShaft(d, l, rocker)).toBeNull();
     expect(pointOf(d, o.id)).toBeUndefined();
@@ -99,10 +100,10 @@ describe("alberi", () => {
   it("il nome si cambia per tutto l'albero; uno già usato non caletta", () => {
     const { d, rocker, lever } = twoLevers();
     joinShaft(d, lever, rocker);
-    expect(renameShaft(d, lever, "Uscita")).toBe(true);
-    expect(linkOf(d, rocker)!.shaft).toBe("Uscita");
-    expect(renameShaft(d, lever, "uscita")).toBe(true);
-    expect(renameShaft(d, lever, "al1")).toBe(false);
+    expect(renameShaft(d, linkOf(d, lever)!.shaft!, "Uscita")).toBe(true);
+    expect(nameOf(d, rocker)).toBe("Uscita");
+    expect(renameShaft(d, linkOf(d, lever)!.shaft!, "uscita")).toBe(true);
+    expect(renameShaft(d, linkOf(d, lever)!.shaft!, "al1")).toBe(false);
     expect(shaftGroups(d).map((g) => g.length)).toEqual([1, 2]);
   });
   it("salvataggio e copia: gli elementi restano calettati, la copia su un albero nuovo", () => {
@@ -114,14 +115,43 @@ describe("alberi", () => {
     expect(new Set(shaftGroups(d).map((g) => g[0]!.shaft)).size).toBe(4);
     expect(analyse(d)).toMatchObject({ dof: 2, ok: true });
   });
-  it("nel file lo stesso nome su centri diversi non vale; senza nomi gli elementi sono folli", () => {
+  it("nei file di prima lo stesso nome su centri diversi non vale; senza nomi gli elementi sono folli", () => {
     const { d, crank, rocker, lever } = twoLevers();
     for (const l of [crank, rocker, lever]) linkOf(d, l)!.shaft = "AL1";
     d.links[1]!.shaft = "X";
-    const r = parseDoc(JSON.stringify(d));
-    expect(r.links.map((l) => l.shaft)).toEqual(["AL2", undefined, "AL1", "AL1"]);
+    const old = () => { const { shafts: _, ...x } = structuredClone(d); return JSON.stringify({ ...x, version: 1 }); };
+    const r = parseDoc(old());
+    expect(r.links.map((l) => nameOf(r, l.id))).toEqual(["AL2", undefined, "AL1", "AL1"]);
     for (const l of d.links) delete l.shaft;
-    expect(shaftGroups(parseDoc(JSON.stringify(d))).map((g) => g.length)).toEqual([1, 1, 1]);
+    expect(shaftGroups(parseDoc(old())).map((g) => g.length)).toEqual([1, 1, 1]);
+  });
+  it("tolta la manovella restano supporto, albero e motore; l'asta nuova li ritrova", () => {
+    const { d, crank } = twoLevers(), A = linkOf(d, crank)!.points[0]!, [m] = structuredClone(d.motors);
+    removeItems(d, new Set([crank]));
+    expect(d.shafts.find((s) => s.at === A)).toMatchObject({ name: "AL1" });
+    expect(d.motors).toEqual([{ ...m, link: "" }]);
+    expect(parseDoc(JSON.stringify(d))).toEqual(d);
+    // un motore che non muove niente non entra nel calcolo, ma si dice
+    expect(analyse(d).drivers).toBe(0);
+    expect(analyse(d).issues.map((i) => i.text).join()).toMatch(/M1 è sull'albero AL1, che non porta niente/);
+    expect(computeCycle(d)).toBeNull();
+    const l = addLink(d, [A, addPoint(d, 0, 30).id]); alignShafts(d);
+    expect(motorAt(d, l.id)).toMatchObject({ id: "m1", link: l.id });
+    expect(d.shafts.filter((s) => s.at === A)).toHaveLength(1);
+  });
+  it("un albero vuoto messo a mano resta; quello di un'asta folle se ne va con lei", () => {
+    const { d, lever, D } = twoLevers(), s = addShaft(d, D, true);
+    removeItems(d, new Set([lever]));
+    expect(d.shafts.filter((x) => x.at === D).map((x) => x.id)).toEqual([linkOf(d, d.links[2]!.id)!.shaft, s.id]);
+    expect(joinShaft(d, d.links[2]!.id, s.id)).toBeNull();
+    expect(linksOn(d, s.id)).toHaveLength(1);
+    splitShaft(d, d.links[2]!.id);
+    expect(linksOn(d, s.id)).toHaveLength(0);
+    removeShaft(d, s.id);
+    expect(motorOn(d, s.id)).toBeUndefined(); expect(shaftOf(d, s.id)).toBeUndefined();
+    // senza supporto l'albero non sta in piedi
+    const t = addShaft(d, D, true); pointOf(d, D)!.kind = "free"; alignShafts(d);
+    expect(shaftOf(d, t.id)).toBeUndefined();
   });
   it("l'angolo tra due elementi calettati si può cambiare", () => {
     const { d, rocker, lever, D, e } = twoLevers();
@@ -132,7 +162,7 @@ describe("alberi", () => {
   });
   it("due camme calettate hanno un motore solo e lo stesso verso", () => {
     const d = twoLevers().d;
-    d.points = []; d.links = []; d.motors = []; d.guides = []; d.loads = [];
+    d.points = []; d.links = []; d.shafts = []; d.motors = []; d.guides = []; d.loads = [];
     const o = addPoint(d, 0, 0, "ground"), bodies = [90, 210].map((deg) => {
       const a = (deg * Math.PI) / 180, body = addCamBody(d, o.id, 20), q = addPoint(d, 60 * Math.cos(a), 60 * Math.sin(a)), t = addPoint(d, 130 * Math.cos(a), 130 * Math.sin(a));
       addLink(d, [q.id, t.id]); addGroundGuide(d, q.id, deg); addGroundGuide(d, t.id, deg);
@@ -140,7 +170,7 @@ describe("alberi", () => {
       return body.id;
     }) as [string, string];
     d.motors = [{ id: "m1", name: "M1", pivot: o.id, link: bodies[0], rpm: -40 }];
-    nameShafts(d);
+   
     expect(joinShaft(d, bodies[1], bodies[0])).toBeNull();
     expect(d.cams.map((c) => camDir(d, c))).toEqual([-1, -1]);
     expect(analyse(d)).toMatchObject({ dof: 1, drivers: 1, ok: true, issues: [] });

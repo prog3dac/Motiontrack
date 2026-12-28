@@ -1,5 +1,5 @@
 /** Grandezze ricavate dal ciclo: corse, punti morti, massimi, tabella dei dati. */
-import { camMarks, corePoints, driverName, motionOf, isCamBody, type MechDoc, guideOf, linkOf, pointOf, slotEnds, slotOf } from "../model/doc";
+import { camMarks, corePoints, driverName, motionOf, isCamBody, type MechDoc, guideOf, linkOf, pointOf, slotEnds, slotOf, working } from "../model/doc";
 import { slotPath } from "../model/slots";
 import { camSeries } from "./cam";
 import { type Cycle, linkValue, pointValue, type Sample, unwrap } from "./cycle";
@@ -93,7 +93,7 @@ export function csv(doc: MechDoc, c: Cycle, forces: Forces | null = null): strin
   const q = (s: string) => (/[;"\n]/.test(s) || /^[=+\-@]/.test(s) ? `"${(/^[=+\-@]/.test(s) ? "'" : "") + s.replace(/"/g, '""')}"` : s);
   const ends = slotEnds(doc), marks = camMarks(doc), pts = movingPoints(doc).filter((p) => !ends.has(p.id) && !marks.has(p.id)), links = movingLinks(doc).filter((l) => !isCamBody(doc, l)), cams = doc.cams.map((k) => camSeries(doc, c, k));
   // legge di ogni asse e di ogni azionamento ricavato: è quella da dare al suo controllo
-  const laws = [...doc.motors.filter((m) => m.law || motionOf(doc, m.id)), ...doc.cylinders.filter((y) => y.axis || motionOf(doc, y.id)), ...doc.slides].map((x) => driveSeries(doc, c, x.id));
+  const laws = [...working(doc).motors.filter((m) => m.law || motionOf(doc, m.id)), ...doc.cylinders.filter((y) => y.axis || motionOf(doc, y.id)), ...working(doc).slides].map((x) => driveSeries(doc, c, x.id));
   const totals = forces ? driverTotals(doc, forces).filter((d) => d.shafts.length > 1) : [];
   const head = ["t [s]", ...(main ? ["manovella [°]"] : []),
     ...pts.flatMap((p) => ["x [mm]", "y [mm]", "vx [m/s]", "vy [m/s]", "v [m/s]", "a [m/s²]"].map((h) => `${p.name} ${h}`)),

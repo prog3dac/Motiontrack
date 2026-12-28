@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EXAMPLES, fourBar, sliderCrank } from "../src/examples";
 import { addLink, addMotion, addPoint, addSlide, emptyDoc, type MechDoc, mergeDoc, type MotionStep, parseDoc, removeItems, setLoad } from "../src/model/doc";
+import { alignShafts } from "../src/model/shafts";
 import { analyse } from "../src/sim/analysis";
 import { computeCycle, type Cycle, withMeasure } from "../src/sim/cycle";
 import { lawTime, runLaw } from "../src/sim/drive";
@@ -143,7 +144,7 @@ describe("cilindri e attuatori", () => {
 });
 
 describe("modifiche al foglio", () => {
-  const both = () => { const d = sliderCrank(40, 120, 0, 60); addMotion(d, { type: "slide", point: d.points[2]!.id }); addSlide(d, d.points[2]!.id).axis.speed = 200; return d; };
+  const both = () => { const d = sliderCrank(40, 120, 0, 60); addMotion(d, { type: "slide", point: d.points[2]!.id }); addSlide(d, d.points[2]!.id).axis.speed = 200; alignShafts(d); return d; };
   it("file e copia conservano attuatori, limiti e movimenti", () => {
     const d = both();
     d.motors[0]!.law = steps([1, 90], [1, 0]);
