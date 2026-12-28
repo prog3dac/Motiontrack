@@ -3,6 +3,14 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.30.1 · 2026-12-28
+
+- **Supporto a telaio** e **Corsoio su guida**, usati su un punto che lo è già, lo selezionano soltanto. Prima lo toglievano, con motore, camme e attuatore.
+- Se una modifica toglie un supporto, l'avviso nomina anche le **camme** che vanno via con lui.
+- Una **camma** disegnata sul supporto di una manovella non la fa più sparire dal foglio: ha un corpo suo, calettato sullo stesso albero.
+- Se il supporto porta più alberi, scegli **su quale va la camma**, o un albero nuovo. Un messaggio dice con che cosa gira e se è stato aggiunto un motore.
+- Nei progetti in cui la manovella era già sparita, ridisegnala dal supporto e calettala sull'albero della camma.
+
 ## 0.30.0 · 2026-12-28
 
 - **Trasmissioni e ingranaggi prendono il moto anche dal meccanismo**: da un bilanciere, da una leva spinta da un cilindro, da un elemento con un movimento voluto. Prima serviva sempre un motore su uno degli alberi.
