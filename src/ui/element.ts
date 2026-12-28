@@ -1,7 +1,7 @@
 /** Editor: quote e vincoli di un solo elemento, oppure lo scheletro di riferimento del foglio. */
 import { type ConstraintType, emptyDoc, letter, type MBelt, type MConstraint, type MechDoc } from "../model/doc";
 import { beltRun } from "../model/belts";
-import { MAX_TEETH, meshSpan, MIN_TEETH, teethAt } from "../model/gears";
+import { MAX_TEETH, meshSpan, MIN_TEETH, NEW_TEETH, ringFault } from "../model/gears";
 import { curves, nearestOnArc, onArc, type SkelArc } from "../model/skeleton";
 import { nearestInSlot, slotPath } from "../model/slots";
 import { type Anchor, arc as arcFigure, circle, circumcenter, freeId as free, line, type Made, mark, polygon, rectangle } from "../sim/figures";
@@ -55,8 +55,8 @@ export const openSkeleton = (doc: MechDoc, backdrop: (k: number) => string, done
 /** centri di una trasmissione, con il diametro e il lato di ognuno. `backdrop` disegna il meccanismo, con l'origine nel primo centro */
 export const openBelt = (doc: MechDoc, belt: MBelt, backdrop: (k: number) => string, done: (s: Shape) => string | null) => openEditor(doc, null, done, backdrop, belt);
 
-const CENTER = { name: "Centro", hint: "Centro: fai clic dove serve un'altra puleggia. Su una cerniera a telaio del meccanismo ne prende l'albero." };
-const WHEEL = { name: "Ruota", hint: "Ruota: fai clic dove serve un altro centro, e ingrana con l'ultima. Su una cerniera a telaio del meccanismo ne prende l'albero." };
+const CENTER = { name: "Centro", hint: "Centro: fai clic su un supporto del meccanismo per aggiungerlo alla trasmissione, con una puleggia sul suo albero." };
+const WHEEL = { name: "Ruota", hint: "Ruota: fai clic su un supporto del meccanismo per montarci una ruota che ingrana con l'ultima. Il supporto si sposta a contatto." };
 
 function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => string | null, backdrop?: (k: number) => string, belt?: MBelt): void {
   const world = link === null && !belt, here = world ? "skeleton" : "element", tools0 = TOOLS.filter((t) => (!t.only || t.only === here) && !(belt && t.id === "slot")).map((t) => (belt && t.id === "hole" ? { ...t, ...(belt.module ? WHEEL : CENTER) } : t)), rules0 = RULES.filter((r) => !r.only || r.only === here);
@@ -112,19 +112,20 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
   }
   const NO_MESH = "Con questi valori le ruote non possono restare a contatto: controlla quote e vincoli";
   /** cambia modulo o denti: le ruote si spostano per restare a contatto */
-  const regear = (fn: (s: Shape) => void) => { const n = structuredClone(S); fn(n); return commit(meshShape(n), NO_MESH); };
-  /** nuovo centro: su una cerniera a telaio che c'è già ne prende il posto. Diametro e lato sono i primi con cui la cinghia passa */
+  const regear = (fn: (s: Shape) => void) => { const n = structuredClone(S); fn(n); return mesh(n); };
+  const mesh = (n: Shape) => { const no = ringFault(n.points as { d: number }[], (i) => n.points[i]!.name); return commit(no ? null : meshShape(n), no ? no.replace(/^./, (c) => c.toUpperCase()) : NO_MESH); };
+  /** nuovo centro, su un supporto che c'è già. Diametro e lato sono i primi con cui la cinghia passa */
   function addCenter(a: Anchor) {
     const o = doc.points.find((p) => p.id === S.points[0]!.id)!, there = doc.points.find((p) => p.kind === "ground" && !S.points.some((x) => x.id === p.id) && dist({ x: p.x - o.x, y: p.y - o.y }, a.p) < 1e-9);
     if (S.points.some((p) => dist(p, a.p) < 1e-9)) { toast("Qui c'è già un centro"); return; }
-    const r = place(S, a, there?.name ?? freeName()), id = there?.id ?? r.id, last = S.points[S.points.length - 1]!.d!;
-    if (there) r.s = JSON.parse(JSON.stringify(r.s).replaceAll(`"${r.id}"`, `"${id}"`)) as Shape;
+    if (!there) { toast("Qui non c'è un supporto: mettilo prima sul foglio, con Supporto a telaio"); return; }
+    const r = place(S, a, there.name), id = there.id, last = S.points[S.points.length - 1]!.d!;
+    r.s = JSON.parse(JSON.stringify(r.s).replaceAll(`"${r.id}"`, `"${id}"`)) as Shape;
     const wheel = r.s.points[r.s.points.length - 1]!;
     wheel.d = last;
     if (S.module) {
-      const mate = S.points[S.points.length - 1] as { d: number; z?: number };
-      wheel.z = Math.min(MAX_TEETH, teethAt(S.module, mate, dist(S.points[S.points.length - 1]!, a.p)));
-      if (commit(meshShape(r.s), NO_MESH)) { sel = new Set([id]); refresh(); }
+      wheel.z = NEW_TEETH;
+      if (mesh(r.s)) { sel = new Set([id]); refresh(); }
       return;
     }
     for (const k of [1, 0.7, 0.5, 0.35]) for (const out of [false, true]) {
@@ -217,7 +218,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     if (ref) { const { x, y } = pointAt(ref)!; return { ref, p: { x, y }, on: [] }; }
     const g = grid(), r = (v: number) => (e.altKey ? Math.round(v * 1000) / 1000 : Math.round(v / g) * g);
     if (world && !e.altKey) { const q = doc.points.find((x) => dist(x, w) < 9 / view.k); if (q) return { p: { x: q.x, y: q.y }, on: [] }; }
-    if (belt && !e.altKey && tool === "hole") { const o = doc.points.find((x) => x.id === S.points[0]!.id)!, q = doc.points.find((x) => x.kind === "ground" && dist({ x: x.x - o.x, y: x.y - o.y }, w) < 11 / view.k); if (q) return { p: { x: q.x - o.x, y: q.y - o.y }, on: [] }; }
+    if (belt && tool === "hole") { const o = doc.points.find((x) => x.id === S.points[0]!.id)!, q = doc.points.find((x) => x.kind === "ground" && dist({ x: x.x - o.x, y: x.y - o.y }, w) < 11 / view.k); if (q) return { p: { x: q.x - o.x, y: q.y - o.y }, on: [] }; }
     const on = e.altKey ? [] : nearCurves(w, world).slice(0, 2);
     if (on.length) return { p: on.every((x) => x === "X" || x === "Y") ? { x: on.includes("Y") ? 0 : r(w.x), y: on.includes("X") ? 0 : r(w.y) } : w, on };
     const p = { x: r(w.x), y: r(w.y) };
@@ -452,9 +453,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     const i = S.points.indexOf(p), near = [S.points[i - 1], S.points[i + 1]].filter((x) => x !== undefined), s = el("select", {}, el("option", { value: "", textContent: "Esterna" }), el("option", { value: "1", textContent: "Interna (corona)" }));
     s.value = p.ring ? "1" : ""; s.setAttribute("aria-label", "Dentatura");
     s.onchange = () => {
-      if (s.value && near.some((x) => x.ring)) { toast("Due corone interne non possono ingranare tra loro"); refresh(); return; }
-      const mate = near[0]!;
-      regear((n) => { const x = n.points[i]!; if (s.value) x.ring = true; else delete x.ring; x.z = teethAt(n.module!, mate as { d: number }, dist(mate, p), !!s.value); });
+      if (!regear((n) => { const x = n.points[i]!; if (s.value) x.ring = true; else delete x.ring; })) refresh();
     };
     return [field("Denti", String(p.z), "", (t) => { const z = whole1(t); return z === null ? false : regear((n) => { n.points[i]!.z = z; }); }),
       el("label", { className: "field" }, el("span", { textContent: "Dentatura" }), s), note(`Diametro primitivo ${show(p.d!)} mm. Interasse ${near.map((x) => `con ${x.name} ${show(meshSpan(p as { d: number }, x as { d: number }))} mm`).join(", ")}.`)];

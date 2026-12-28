@@ -195,7 +195,7 @@ i = ω₂ / ω₁ = − z₁ / z₂, con diametri primitivi d = m·z e interasse
 Con una corona interna i = + z₁ / z₂ e a = m·|z₁ − z₂| / 2. La circonferenza di testa disegnata ha diametro d + 2m, o d − 2m per una corona.
 
 Gli interassi sono vincoli del disegno, risolti insieme alle quote tra i centri spostando il meno possibile. Poi le cerniere vanno al loro posto a piccoli passi, con i corpi rigidi: se in un passo il meccanismo non si chiude, la modifica si rifiuta.
-Il modulo proposto è quello della serie principale ISO 54 che cambia meno l'interasse con ruote uguali da 17 a 40 denti; a parità, quello con i denti più vicini a 24.
+Modulo e denti non si ricavano mai dalla posizione dei supporti: sono dati, e l'interasse ne segue. Tra due supporti fissi a una distanza diversa da a non c'è soluzione e la modifica si rifiuta.
 
 ## Ciclo
 

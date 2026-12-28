@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.33.0**.
+Aggiornato alla versione **0.34.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -34,8 +34,8 @@ La sezione **Disegna** contiene gli elementi:
 | Supporto a telaio | T | Incerniera un punto al telaio. Se è già un supporto lo seleziona e basta: si toglie dal suo pannello. Nel vuoto mette un supporto nuovo, che resta anche senza elementi. Vedi [Supporti, guide e corsoi](#supporti-guide-e-corsoi) |
 | Corsoio su guida | G | Il punto scorre nell'asola o lungo l'asta che ha sotto, altrimenti su una guida fissa. Se è già un corsoio lo seleziona e basta. Nel vuoto mette una guida con un corsoio nuovo |
 | Motore | M | Fa girare un'asta attorno al suo supporto. Su un supporto vuoto mette un albero con il motore, pronto per quello che ci disegnerai |
-| Trasmissione flessibile | B | Cinghia o catena tra due o più alberi: un clic sul centro che muove, uno su quello mosso. Vedi [Trasmissione flessibile](#trasmissione-flessibile) |
-| Ingranaggi | I | Ruote dentate tra due o più alberi: un clic sul centro che muove, uno su quello mosso. Vedi [Ingranaggi](#ingranaggi) |
+| Trasmissione flessibile | B | Cinghia o catena tra due o più alberi: un clic sul supporto che muove, uno su quello mosso. Vedi [Trasmissione flessibile](#trasmissione-flessibile) |
+| Ingranaggi | I | Ruote dentate tra due o più alberi: un clic sul supporto che muove, uno su quello mosso, poi modulo e denti. Vedi [Ingranaggi](#ingranaggi) |
 | Punto e traiettoria | P | Aggiunge un punto a un'asta e ne mostra la traiettoria |
 
 - Con più alberi sullo stesso supporto gli strumenti Motore, Camma, Trasmissione e Ingranaggi chiedono su quale andare. Indicando una voce l'albero si evidenzia sul foglio. Un motore che c'è già non si toglie con lo strumento, ma dal suo pannello.
@@ -390,7 +390,7 @@ Un collegamento non ammesso si rifiuta con un messaggio che dice che cosa hai sc
 | Asta che gira sul telaio | albero, con moto o folle | un albero solo, angolo bloccato | due alberi insieme |
 | Camma a disco | albero | un albero solo, angolo bloccato | cerniere mobili |
 | Camma lineare | corsoio a guida fissa | | supporti, cerniere mobili |
-| Puleggia, ruota dentata | albero | un albero solo | cerniere mobili |
+| Puleggia, ruota dentata | albero o supporto che c'è già | un albero solo | cerniere mobili, posti vuoti |
 | Trasmissione, ingranaggi | alberi su supporti diversi | niente anelli chiusi | due alberi dello stesso supporto |
 | Cerniera mobile | due o più aste | nessun motore | |
 | Attuatore lineare su guida | corsoio a guida fissa | uno per corsoio | supporti, cerniere mobili |
@@ -454,25 +454,26 @@ Ogni motore conta come un azionamento: tre alberi separati con tre motori che si
 
 Collega due o più alberi con una cinghia o una catena: il tipo non si sceglie, contano solo i diametri. Un motore solo muove così più camme e cinematismi, ognuno alla sua velocità. Il moto può arrivare anche dal resto del meccanismo, per esempio da un bilanciere.
 
-1. Con lo strumento **Trasmissione flessibile** (B) fai clic sul centro che muove, poi su quello mosso. Su una cerniera a telaio, o su un elemento che ci gira attorno, la puleggia sta su quell'**albero** e fa girare tutto quello che vi è calettato. Nel vuoto nasce un centro nuovo.
+1. Con lo strumento **Trasmissione flessibile** (B) fai clic sul supporto che muove, poi su quello mosso, o su un elemento che ci gira attorno. La puleggia sta su quell'**albero** e fa girare tutto quello che vi è calettato. Se il supporto è vuoto nasce lì il suo albero. Una puleggia non porta con sé un supporto: se manca, mettilo prima con **Supporto a telaio** (T).
 2. Scrivi i **diametri** nel pannello: da 40 a 80 mm il secondo albero gira a metà velocità. Per una catena vale il diametro primitivo.
-3. **Aggiungi un centro** mette nella stessa trasmissione un altro albero, con un clic sul foglio.
+3. **Aggiungi un centro** mette nella stessa trasmissione un altro albero, con un clic sul suo supporto.
 
 Pulegge e cinghia sono disegnate in scala. Il pannello dà la lunghezza della cinghia e, per ogni centro, velocità, giri per ogni giro della motrice e angolo di avvolgimento.
 
+- **Montata su**: nel pannello, per ogni ruota, elenca tutti gli alberi del disegno e i supporti senza alberi. Scegliendone uno la ruota ci passa e l'albero scelto resta dov'è; il supporto di prima resta sul foglio con il suo albero. Mancano i supporti che la trasmissione usa già. Se un motore va via, il programma lo dice prima. Con delle quote tra i centri che il nuovo posto non rispetta la modifica è rifiutata.
 - **Cinghia**: *Dentro* è il lato normale, e l'albero gira nello stesso verso; *Fuori* vuol dire che la cinghia preme dall'esterno, e l'albero gira al contrario. Con due soli centri *Fuori* dà la cinghia incrociata.
-- **Rullo folle, o tenditore**: un centro nel vuoto riceve un **albero folle** suo, che la trasmissione non muove. Cambia il percorso, non i rapporti né la durata del ciclo. Se da lì disegni un'asta o una camma, metti un motore o parte un'altra trasmissione, il rullo gira con l'albero. *Un albero folle suo*, alla voce Albero, rende folle una puleggia. Per eliminarlo togli il centro dalla trasmissione.
+- **Rullo folle, o tenditore**: una puleggia su un supporto vuoto riceve un **albero folle** suo, che la trasmissione non muove. Cambia il percorso, non i rapporti né la durata del ciclo. Se da lì disegni un'asta o una camma, metti un motore o parte un'altra trasmissione, il rullo gira con l'albero. *Un albero folle suo*, alla voce Montata su, rende folle una puleggia. Per eliminarlo togli il centro dalla trasmissione.
 - **Da dove arriva il moto**: da un motore, oppure da un albero che il meccanismo fa già muovere, come un bilanciere o una leva spinta da un cilindro. Lì non serve un motore: se l'albero mosso ne aveva uno va via, e un messaggio lo dice. La catena del moto comincia allora con «Meccanismo».
 - **Movimento voluto**: si può chiedere a un albero condotto e ricavare il motore che sta a monte, o il cilindro che lo muove.
 - **Motrice**: con un motore, è il centro da cui arriva il moto. Cambiandola il motore si sposta su quell'albero e tutte le velocità restano uguali. Se quel motore ne seguiva un altro, o era seguito, il legame si scioglie e un messaggio lo dice.
 - **Un motore solo**: un albero trascinato non ne ha uno suo. Se lo aveva, un messaggio dice quale va via. Il suo pannello rimanda alla trasmissione.
 - **Più stadi**: un albero trascinato può muoverne altri con una seconda trasmissione, e i rapporti si moltiplicano. Un anello chiuso tra alberi già collegati non si può fare.
 - **Moto a posizioni e avanti e indietro**: angoli e corse si moltiplicano per il rapporto.
-- Eliminando la trasmissione ogni albero con degli elementi tiene la sua velocità, con un motore suo. Se il moto arrivava dal meccanismo, o da un motore che segue un movimento voluto, gli alberi condotti restano senza moto.
+- Eliminando la trasmissione, o togliendone un centro, supporti e alberi restano sul foglio, anche vuoti. Ogni albero con degli elementi tiene la sua velocità, con un motore suo. Se il moto arrivava dal meccanismo, o da un motore che segue un movimento voluto, gli alberi condotti restano senza moto.
 - In Disegna ogni albero si orienta da solo: girare un elemento a mano non gira quelli collegati. Il rapporto vale dalla posizione disegnata in poi.
 
 **Editor.** Un doppio clic sulla cinghia, o **Apri Editor**, mostra i centri con il meccanismo in trasparenza. Si trascinano e si quotano come i punti di un elemento; gli assi sono quelli del foglio e l'origine è il primo centro.
-Lo strumento **Centro** (F) aggiunge una puleggia, anche su una cerniera a telaio che c'è già. Con *Fine* le cerniere vanno al loro posto e quello che c'è montato le segue senza cambiare misura:
+Lo strumento **Centro** (F) aggiunge una puleggia, solo su un supporto che c'è già. Con *Fine* le cerniere vanno al loro posto e quello che c'è montato le segue senza cambiare misura:
 se il meccanismo non si chiude la modifica viene rifiutata, con il motivo. Le quote valgono anche sul foglio.
 
 **Avvisi.** Un errore segnala pulegge che si toccano, una cinghia che non può passare o che non tocca una puleggia, una trasmissione che non ha niente che la muova, e un meccanismo che si blocca perché la trasmissione collega alberi che si muovono già in un altro modo. Un avviso compare quando i rapporti allungano molto il ciclo:
@@ -486,18 +487,19 @@ con 17 e 43 mm servono 43 giri del motore perché tutto torni alla partenza, e i
 
 Collegano due o più alberi con ruote dentate. Motrice, ruote folli, stadi in cascata e moto a posizioni funzionano come nella [trasmissione flessibile](#trasmissione-flessibile), e le due si possono combinare. Cambia l'**interasse**: lo fissano modulo e denti.
 
-1. Con lo strumento **Ingranaggi** (I) fai clic sul centro della ruota che muove, poi su quello della ruota mossa. Nascono due ruote uguali con il **modulo unificato** che cambia meno l'interasse: se il secondo centro si sposta un po', un messaggio dice di quanto. Se non si può spostare si adatta il modulo, che allora può essere fuori serie.
-2. Scrivi i **denti** nel pannello: con 20 e 40 il secondo albero gira a metà velocità.
-3. **Aggiungi una ruota** ne mette un'altra in fondo al treno: ogni ruota ingrana con la successiva. Per muovere due alberi dalla stessa ruota crea altri ingranaggi che partono dal suo centro.
+1. Con lo strumento **Ingranaggi** (I) fai clic sul supporto della ruota che muove, poi su quello della ruota mossa. Come le pulegge, le ruote si montano su alberi e supporti che ci sono già.
+2. Scrivi **modulo** e **denti** nel riquadro: con 20 e 40 denti il secondo albero gira a metà velocità. Il riquadro dice l'interasse che ne risulta e quale supporto si sposta, e di quanto, prima di premere **Crea**. Esc rinuncia. I valori proposti sono 25 denti e il modulo degli ultimi ingranaggi, o 2 mm: non dipendono da dove sono i supporti.
+3. **Aggiungi una ruota** ne mette un'altra in fondo al treno, su un supporto che c'è già, e ne chiede i denti: ogni ruota ingrana con la successiva. Per muovere due alberi dalla stessa ruota crea altri ingranaggi che partono dal suo centro.
 
-**Chi si sposta.** Cambiando modulo o denti le ruote si allontanano o si avvicinano, e il pannello dice prima quali. Resta ferma la motrice; una ruota folle si sposta per prima, così gli alberi restano al loro posto se è possibile.
-Le altre ruote si muovono nella direzione che avevano, con quello che c'è montato e con gli stadi successivi, senza cambiare misure. Un centro con il vincolo **Fisso** non si muove mai: se sono ferme tutte e due le ruote, un messaggio dice quanti denti servono in tutto.
+**Chi si sposta.** Sono i supporti ad andare all'interasse delle ruote, mai i denti o il modulo ad adattarsi ai supporti. Cambiando modulo o denti le ruote si allontanano o si avvicinano, e il pannello dice prima quali. Resta ferma la motrice; una ruota folle si sposta per prima, così gli alberi restano al loro posto se è possibile.
+Le altre ruote si muovono nella direzione che avevano, con quello che c'è montato e con gli stadi successivi, senza cambiare misure. Un centro con il vincolo **Fisso** non si muove mai: se sono ferme tutte e due le ruote, la modifica è rifiutata e un messaggio dice quale interasse serve. Con **Cambia modulo e denti insieme** si può avere un altro rapporto lasciando lo stesso interasse.
+Con **Montata su** resta ferma la ruota spostata, sull'albero scelto, e vanno a contatto le vicine: un riquadro dice prima di quanto.
 Se il meccanismo non si chiude, o una quota non lo permette, non cambia niente.
 
 - **Verso**: due ruote esterne girano al contrario. Una ruota folle in mezzo rimette lo stesso verso e non cambia il rapporto.
-- **Dentatura interna (corona)**: la ruota vicina ci gira dentro, nello stesso verso. Scegliendola i denti si adattano perché i centri restino dove sono. La corona deve avere più denti dell'altra, e due corone non ingranano tra loro.
+- **Dentatura interna (corona)**: la ruota vicina ci gira dentro, nello stesso verso. Scegliendola i denti restano quelli scritti e cambia l'interasse. La corona deve avere più denti dell'altra, altrimenti la modifica è rifiutata, e due corone non ingranano tra loro.
 - **Sul foglio** una ruota trascinata gira attorno a quella vicina, restando a contatto. Se ne ha due vicine sta ferma: trascina una di quelle in fondo, o tutte insieme.
-- **Editor**: come per la cinghia. Lo strumento **Ruota** (F) aggiunge una ruota in fondo; dell'interasse resta da quotare solo la direzione. Si tolgono solo le ruote in fondo.
+- **Editor**: come per la cinghia. Lo strumento **Ruota** (F) aggiunge in fondo una ruota da 25 denti, su un supporto che c'è già; dell'interasse resta da quotare solo la direzione. Si tolgono solo le ruote in fondo.
 - Se elimini il centro di una ruota in mezzo il treno si interrompe: resta il tratto più lungo, se ha almeno due ruote.
 - I denti disegnati sono schematici, senza il profilo a evolvente: servono a riconoscere le ruote e a vederle girare. La circonferenza a tratto e punto è la primitiva.
 - Un errore segnala due ruote dello stesso treno che si toccano senza ingranare. Tra ingranaggi diversi non si controlla, perché possono stare su piani diversi.

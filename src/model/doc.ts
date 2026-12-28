@@ -8,7 +8,7 @@ import { nextColor, seatBelts, settleLayers } from "./layers";
 import { alignBelts, beltNet } from "./belts";
 import { longestTrain, MIN_TEETH } from "./gears";
 import { motorsFromNames, nameMotors } from "./motors";
-import { alignShafts, nextShaftName, removeShaft, shaftNamed, shaftsFromNames } from "./shafts";
+import { alignShafts, leaveShafts, nextShaftName, removeShaft, shaftNamed, shaftsFromNames } from "./shafts";
 
 export type PointKind = "free" | "ground";
 
@@ -572,6 +572,7 @@ export function removeItems(d: MechDoc, ids: ReadonlySet<string>): void {
   const wasLink = new Set([...d.links.filter((l) => ids.has(l.id)).flatMap((l) => l.points),
     ...d.cylinders.filter((c) => ids.has(c.id)).flatMap((c) => [c.a, c.b]), ...d.cams.filter((c) => ids.has(c.id)).map((c) => c.point)]);
   const frames = new Map(d.links.filter((l) => l.sketch).map((l) => [l.id, l.points.slice(0, 2).map((p) => ({ ...pointOf(d, p)! })) as [MPoint, MPoint]]));
+  leaveShafts(d, d.belts.filter((b) => ids.has(b.id)).flatMap((b) => b.wheels.filter((w) => !w.shaft || !ids.has(w.shaft))));
   d.belts = d.belts.filter((b) => !ids.has(b.id));
   d.points = d.points.filter((p) => !ids.has(p.id));
   const has = new Set(d.points.map((p) => p.id));

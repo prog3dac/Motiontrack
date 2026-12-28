@@ -1,8 +1,8 @@
 /** Riporta nel meccanismo la forma definita nell'editor di un elemento. */
-import { addWheel, alignBelts, beltBar, beltOf } from "../model/belts";
-import { tuneGears } from "../model/gears";
+import { addWheel, alignBelts, beltBar, beltOf, mountWheel } from "../model/belts";
+import { meshSpan, ringFault, tuneGears } from "../model/gears";
 import { leadWheel } from "../model/chain";
-import { alignShafts } from "../model/shafts";
+import { alignShafts, leaveShafts, shaftOf } from "../model/shafts";
 import { degrees, isEmptySketch, linkOf, type MBelt, type MMotor, type MBeltWheel, type MechDoc, pointOf, slotEnds } from "../model/doc";
 import { slotPath } from "../model/slots";
 import { withGrounds, withMeasure } from "./cycle";
@@ -108,6 +108,7 @@ export function applyBelt(doc: MechDoc, id: string, s: Shape): Moved | string {
   const d = structuredClone(doc), b = beltOf(d, id)!, o = { ...pointOf(d, b.wheels[0]!.point)! }, lost: MMotor[] = [], moved: Moved["moved"] = [];
   const wheel = (p: Shape["points"][number]): MBeltWheel => { const { out: _, z: _z, ring: _r, ...w } = b.wheels.find((x) => x.point === p.id) ?? { point: p.id, d: 0 }; return { ...w, d: p.d!, ...(p.out ? { out: true } : {}), ...(p.z ? { z: p.z } : {}), ...(p.ring ? { ring: true } : {}) }; };
   const fresh = s.points.filter((p) => !b.wheels.some((w) => w.point === p.id)), to = new Map<string, XY>();
+  leaveShafts(d, b.wheels.filter((w) => !s.points.some((p) => p.id === w.point)));
   b.wheels = s.points.filter((p) => !fresh.includes(p)).map(wheel);
   if (s.module) b.module = s.module;
   for (const p of s.points) {
@@ -127,17 +128,29 @@ export function applyBelt(doc: MechDoc, id: string, s: Shape): Moved | string {
   return broken(d, id) ?? { doc: d, lost, moved };
 }
 
+const mm = (v: number) => `${String(+v.toFixed(2)).replace(".", ",")} mm`, up = (t: string) => t.replace(/^./, (c) => c.toUpperCase());
+/** l'interasse lo danno i dati delle ruote: con due supporti fissi che ne hanno un altro non c'è niente da spostare */
+function pinned(d: MechDoc, b: MBelt): string | null {
+  for (const [i, w] of b.wheels.entries()) {
+    const v = b.wheels[i - 1], p = v && pointOf(d, v.point)!, q = pointOf(d, w.point)!, L = v && meshSpan(v, w);
+    if (p?.locked && q.locked && Math.abs(gap(p, q) - L!) > 1e-5 * Math.max(1, L!)) return `Con questi dati l'interasse tra ${p.name} e ${q.name} è ${mm(L!)}, ma i due supporti hanno il vincolo Fisso a ${mm(gap(p, q))}. Togli Fisso a uno dei due, o cambia i dati delle ruote`;
+  }
+  return null;
+}
 /**
- * Cambia modulo, denti o ruote di un treno di ingranaggi e rimette i centri a contatto. Restano fermi i centri in `keep`; altrimenti si spostano
- * prima i rinvii, poi le ruote dopo la motrice. Quelli con il vincolo Fisso non si muovono mai. Restituisce il motivo se non si può.
+ * Cambia modulo, denti o ruote di un treno di ingranaggi e sposta i supporti all'interasse che ne risulta. `change` può restituire il motivo per cui non si può.
+ * Restano fermi, se si può, i centri della prima lista di `keep`, poi quelli delle altre; altrimenti si spostano prima i rinvii, poi le ruote dopo la motrice.
+ * Quelli con il vincolo Fisso non si muovono mai. Restituisce il motivo se non si può.
  */
-export function applyGears(doc: MechDoc, id: string, change: (b: MBelt) => void, keep?: string[]): Moved | string {
-  const next = structuredClone(doc), b = beltOf(next, id)!;
-  change(b);
+export function applyGears(doc: MechDoc, id: string, change: (b: MBelt, d: MechDoc) => string | void, keep: string[][] = []): Moved | string {
+  const next = structuredClone(doc), b = beltOf(next, id)!, no = change(b, next);
+  if (no) return no;
   tuneGears(b.module!, b.wheels);
+  const bad = ringFault(b.wheels, (i) => pointOf(next, b.wheels[i]!.point)!.name), stop = bad ? up(bad) : pinned(next, b);
+  if (stop) return stop;
   const all = b.wheels.map((w) => w.point), locked = all.filter((p) => pointOf(next, p)!.locked), live = b.wheels.filter((w) => w.link).map((w) => w.point);
   const lead = leadWheel(next, b)?.point ?? all[0]!;
-  const tries = [...(keep ? [keep] : []), ...(live.length > 1 && live.length < all.length ? [live] : []), [lead], [all[0]!], [all[all.length - 1]!], []];
+  const tries = [...keep, ...(live.length > 1 && live.length < all.length ? [live] : []), [lead], [all[0]!], [all[all.length - 1]!], []];
   let why: string | null = null;
   for (const t of tries) {
     const d = structuredClone(next), x = beltOf(d, id)!, moved: Moved["moved"] = [];
@@ -149,10 +162,20 @@ export function applyGears(doc: MechDoc, id: string, change: (b: MBelt) => void,
     if (!bad) return { doc: d, lost: [], moved };
     why ??= bad;
   }
-  if (why) return why;
-  if (locked.length === 2 && all.length === 2) {
-    const [p, q] = locked.map((x) => pointOf(next, x)!) as unknown as [XY & { name: string }, XY & { name: string }], ring = b.wheels.some((w) => w.ring), sum = (2 * gap(p, q)) / b.module!, n = (v: number) => String(+v.toFixed(3)).replace(".", ",");
-    return `${p.name} e ${q.name} hanno il vincolo Fisso, a ${n(gap(p, q))} mm: con modulo ${n(b.module!)} ${ring ? "la differenza" : "la somma"} dei denti deve essere ${n(sum)}`;
+  return why ?? "Con questi valori le ruote non possono restare a contatto: controlla le quote tra i centri e le cerniere con il vincolo Fisso";
+}
+/**
+ * Monta la ruota di `point` su un altro albero, o su un supporto vuoto (`to`), che resta dov'è: per gli ingranaggi si spostano a contatto le ruote vicine,
+ * e solo se non basta le altre. Restituisce il motivo se non si può.
+ */
+export function applyMount(doc: MechDoc, id: string, point: string, to: string): Moved | string {
+  const b = beltOf(doc, id)!, i = b.wheels.findIndex((w) => w.point === point), at = shaftOf(doc, to)?.at ?? to;
+  let lost: MMotor[] = [];
+  const mount = (d: MechDoc) => { const r = mountWheel(d, id, point, to); if (typeof r === "string") return r; lost = r; };
+  if (b.module && at !== point) {
+    const r = applyGears(doc, id, (_, d) => mount(d), [[at, ...b.wheels.filter((_, j) => Math.abs(j - i) > 1).map((w) => w.point)], [at]]);
+    return typeof r === "string" ? r : { ...r, lost };
   }
-  return "Con questi valori le ruote non possono restare a contatto: controlla le quote tra i centri e le cerniere con il vincolo Fisso";
+  const d = structuredClone(doc), no = mount(d);
+  return no ?? { doc: d, lost, moved: [] };
 }

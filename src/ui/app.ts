@@ -8,10 +8,10 @@ import {
 } from "../model/doc";
 import { toDxf } from "../model/dxf";
 import { addBelt, addWheel, alignBelts, beltBar, beltOf, beltRatio, beltRun, leadFrom, rootMotor, wheelShaft } from "../model/belts";
-import { gearsFor, MAX_TEETH, MIN_TEETH, meshSpan, orbit, teethAt } from "../model/gears";
+import { MAX_TEETH, MIN_TEETH, meshSpan, NEW_MODULE, NEW_TEETH, orbit } from "../model/gears";
 import { byKind, filterKinds, type Kind, KINDS, newKinds } from "../model/kinds";
 import { flipShaft, followers, joinMotor, leadOf, linkBar, motorGroups, motorNamed, nameMotors, nextMotorName, sameCommand, splitMotor, syncMotors } from "../model/motors";
-import { addShaft, alignShafts, coaxialShafts, isRoller, joinShaft, linksOn, motorAt, motorOn, renameShaft, setWheel, shaftOf, shaftsAt, splitShaft } from "../model/shafts";
+import { addShaft, alignShafts, coaxialShafts, isRoller, joinShaft, linksOn, motorAt, motorOn, leaveShafts, renameShaft, setWheel, shaftOf, shaftsAt, splitShaft } from "../model/shafts";
 import { disconnect, type Joint, jointsOf, sharedPoints, splitAll } from "../model/joints";
 import { addLayer, carriers, LAYER_COLORS, layerIds, layersOf, layerTints, ownersOf, putInLayer, removeLayer, settleLayers, splitLayer, taggedOf, visibleIds } from "../model/layers";
 import { lineAngleAt, skeletonExtent, type Snap, snapTo } from "../model/skeleton";
@@ -26,7 +26,8 @@ import { computeForces, driverTotals, type Forces, hasLoads } from "../sim/force
 import { crankAngle, csv, cylinderLength, extremes, movingLinks, movingPoints, peak, slotUse, swingOf, travelOf } from "../sim/results";
 import { type GuideRail, rails, ranges } from "../sim/rails";
 import { keyedHold, nudge, shapeChange, settle, turnKeyed } from "../sim/settle";
-import { applyBelt, applyGears, applyShape, type Moved } from "../sim/apply";
+import { applyBelt, applyGears, applyMount, applyShape, type Moved } from "../sim/apply";
+import { type AskField, openAsk } from "./ask";
 import { beltHolds, follow, freedom, turnBelt, holds, isDefined, isSet, missing, resize, type Shape, shapeOf } from "../sim/sketch";
 import { resample, type Solution, solutionCurve, synthesize } from "../sim/synthesis";
 import { basePair, localOf } from "../sim/system";
@@ -77,9 +78,9 @@ const TOOLS: { id: Tool; name: string; key: string; icon: string; hint: string }
   { id: "motor", name: "Motore", key: "m", icon: `<circle cx="18" cy="16" r="3"/><path d="M27 21 A10 10 0 1 0 9 21 M9 21l-3.5-3.5M9 21l3.5-4"/>`,
     hint: "Motore: fai clic su un supporto, anche vuoto, o sull'asta da far girare." },
   { id: "belt", name: "Trasmissione flessibile", key: "b", icon: `<circle cx="10" cy="19" r="6"/><circle cx="27" cy="12" r="3.5"/><path d="M7.9 13.4 L25.8 8.7 M12.6 24.4 L28.6 15.1"/><circle cx="10" cy="19" r="1.3"/><circle cx="27" cy="12" r="1.3"/>`,
-    hint: "Trasmissione flessibile: fai clic sul centro che muove, poi su quello mosso. Una cerniera a telaio tiene il suo albero; nel vuoto nasce un centro nuovo." },
+    hint: "Trasmissione flessibile: fai clic sul supporto che muove, poi su quello mosso, o su un'asta che ci gira attorno. Le pulegge si montano sugli alberi che ci sono già." },
   { id: "gear", name: "Ingranaggi", key: "i", icon: `<circle cx="12" cy="18" r="8.6" stroke-width="2.6" stroke-linecap="butt" stroke-dasharray="2.7 2.7"/><circle cx="12" cy="18" r="6.6"/><circle cx="12" cy="18" r="1.4"/><circle cx="26.5" cy="10" r="6" stroke-width="2.4" stroke-linecap="butt" stroke-dasharray="2.35 2.36"/><circle cx="26.5" cy="10" r="4.2"/><circle cx="26.5" cy="10" r="1.2"/>`,
-    hint: "Ingranaggi: fai clic sul centro della ruota che muove, poi su quello della ruota mossa. Una cerniera a telaio tiene il suo albero; nel vuoto nasce un centro nuovo." },
+    hint: "Ingranaggi: fai clic sul supporto della ruota che muove, poi su quello della ruota mossa, o su un'asta che ci gira attorno. Modulo e denti danno l'interasse." },
   { id: "trace", name: "Punto e traiettoria", key: "p", icon: `<path d="M6 22 C8 4 28 4 30 18" stroke-dasharray="3 3"/><circle cx="17.5" cy="8.5" r="3" fill="var(--accent)" stroke="none"/>`,
     hint: "Punto: fai clic su un'asta per aggiungerle un punto con traiettoria, o su un punto per mostrarla o nasconderla." },
 ];
@@ -646,7 +647,7 @@ export function start() {
   function table(rows: [string, string][]) {
     return el("table", { className: "res" }, ...rows.map(([a, b]) => el("tr", {}, el("td", { textContent: a }), el("td", { textContent: b }))));
   }
-  function button(text: string, run: () => void, cls = "") { const b = el("button", { textContent: text, className: cls }); b.onclick = run; return b; }
+  function button(text: string, run: (e: MouseEvent) => void, cls = "") { const b = el("button", { textContent: text, className: cls }); b.onclick = run; return b; }
 
   /** toglie il rumore di calcolo */
   const tidy = (a: number) => Math.round(a * 1e6) / 1e6;
@@ -1556,22 +1557,25 @@ export function start() {
   }
   /** denti e dentatura di una ruota */
   function gearFields(b: MBelt, w: MBeltWheel): Node[] {
-    const i = b.wheels.indexOf(w), p = pointOf(doc, w.point)!, near = [b.wheels[i - 1], b.wheels[i + 1]].filter((x) => x !== undefined);
-    return [field("Denti", w.z!, "", (n) => gearEdit(b.id, (g) => { g.wheels[i]!.z = n; }), (n) => Number.isInteger(n) && n >= MIN_TEETH && n <= MAX_TEETH, `Denti in ${p.name}`, now),
-      choice(`Dentatura in ${p.name}`, w.ring ? "ring" : "", [["", "Esterna"], ["ring", "Interna (corona)"]], (v) => {
-        const mate = near[0]!, L = dist(pointOf(doc, mate.point)!, p);
-        gearEdit(b.id, (g) => {
-          const x = g.wheels[i]!;
-          if (v && near.some((n) => n.ring)) return "Due corone interne non possono ingranare tra loro";
-          if (v) x.ring = true; else delete x.ring;
-          // i denti si adattano perché i centri restino dove sono
-          x.z = teethAt(g.module!, mate, L, !!v);
-        }, `${p.name}: denti adattati all'interasse`);
-      }, now), ...(!w.ring && w.z! < 17 ? [note("Con meno di 17 denti il profilo normale a 20° è indebolito alla base (sottotaglio).")] : [])];
+    const i = b.wheels.indexOf(w), p = pointOf(doc, w.point)!;
+    return [field("Denti", w.z!, "", (n) => { gearEdit(b.id, (g) => { g.wheels[i]!.z = n; }); }, isTeeth, `Denti in ${p.name}`, now),
+      choice(`Dentatura in ${p.name}`, w.ring ? "ring" : "", [["", "Esterna"], ["ring", "Interna (corona)"]], (v) => { gearEdit(b.id, (g) => { const x = g.wheels[i]!; if (v) x.ring = true; else delete x.ring; }); }, now),
+      ...(!w.ring && w.z! < 17 ? [note("Con meno di 17 denti il profilo normale a 20° è indebolito alla base (sottotaglio).")] : [])];
   }
   function gearRows(b: MBelt, w: MBeltWheel): [string, string][] {
     const i = b.wheels.indexOf(w), next = b.wheels[i + 1];
     return b.module ? [["Diametro primitivo", `${show(w.d)} mm`], ...(next ? [[`Interasse ${pointOf(doc, w.point)!.name}–${pointOf(doc, next.point)!.name}`, `${show(meshSpan(w, next))} mm`] as [string, string]] : [])] : [];
+  }
+  /** albero su cui è montata una ruota: si può scegliere ogni albero del disegno, e i supporti ancora vuoti */
+  function mountField(b: MBelt, w: MBeltWheel): Node {
+    const p = pointOf(doc, w.point)!, taken = new Set(b.wheels.filter((x) => x !== w).map((x) => x.point)), free = doc.points.filter((q) => q.kind === "ground" && !taken.has(q.id));
+    const text = (s: MShaft) => { const [name, ...more] = shaftText(s).split(", "); return `${name} in ${pointOf(doc, s.at)!.name}, ${isRoller(doc, s.id) ? "folle" : more.join(", ")}`; };
+    const on = [p, ...free.filter((q) => q !== p)].flatMap((q) => shaftsAt(doc, q.id)), bare = free.filter((q) => q !== p && !shaftsAt(doc, q.id).length);
+    const f = choice(`Montata su, in ${p.name}`, w.shaft ?? "", [...on.map((s): [string, string] => [s.id, text(s)]), ...(w.idle ? [] : [["", `Un albero folle suo in ${p.name}`] as [string, string]]), ...bare.map((q): [string, string] => [q.id, `Supporto ${q.name}, senza alberi`])], (v) => {
+      if (v) mount(b, w.point, v, f); else edit(() => { setWheel(doc, beltOf(doc, b.id)!.wheels.find((x) => x.point === w.point)!, null); });
+    }, now);
+    f.querySelector("span")!.textContent = "Montata su";
+    return f;
   }
   /** pannello di una trasmissione: centri, diametri, lato della cinghia e rapporti */
   function beltPanel(b: MBelt): Node[] {
@@ -1590,22 +1594,20 @@ export function start() {
     } else if (lead) out.push(note(`Il moto arriva dal meccanismo, attraverso ${shaftOf(doc, wheelShaft(doc, lead)!)!.name} in ${nameAt(lead)}. Non serve un motore.`));
     else if (shafts.length) out.push(el("div", { className: "actions" }, button(`Metti un motore in ${nameAt(shafts[0]!)}`, () => edit(() => putMotor(wheelShaft(doc, shafts[0]!)!)))));
     out.push(typeof run === "string" ? note(run.replace(/^./, (c) => c.toUpperCase()) + ".") : b.module ? gearNote(b, lead) : table([["Lunghezza della cinghia", `${fmt(run.length, 1)} mm`]]));
-    if (b.module) out.push(field("Modulo", b.module, "mm", (n) => gearEdit(b.id, (g) => { g.module = n; }), (n) => n > 0 && n <= 1000, "Modulo", now));
+    if (b.module) out.push(field("Modulo", b.module, "mm", (n) => { gearEdit(b.id, (g) => { g.module = n; }); }, isModule, "Modulo", now),
+      button("Cambia modulo e denti insieme…", (e) => {
+        const box = (e.currentTarget as HTMLElement).getBoundingClientRect(), change = (m: number, z: number[]) => applyGears(doc, b.id, (g) => { g.module = m; g.wheels.forEach((w, i) => { w.z = z[i]!; }); });
+        askGears({ x: box.left - 340, y: box.top }, `Dati delle ruote di ${b.name}`, "Applica", b.module!, b.wheels.map((w): [string, number] => [`Denti in ${nameAt(w)}`, w.z!]), (m, z) => ({ id: b.id, r: change(m, z) }), (m, z) => { gearApply(() => change(m, z)); });
+      }, "link"));
     for (const w of b.wheels) {
       const at = () => get().wheels.find((x) => x.point === w.point)!, p = pointOf(doc, w.point)!, m = motorOf(w), stop = typeof run === "string" ? null : run.stops.find((s) => s.point === w.point)!;
-      const here = shaftsAt(doc, w.point), shaft = wheelShaft(doc, w), r = lead && shaft && w !== lead ? beltRatio(lead, w) : null;
+      const shaft = wheelShaft(doc, w), r = lead && shaft && w !== lead ? beltRatio(lead, w) : null;
       out.push(h3(`Centro ${p.name}${w === lead ? ", motrice" : shaft ? "" : ", folle"}`),
         ...(b.module ? gearFields(b, w) : [field("Diametro", w.d, "mm", (n) => { at().d = n; }, (n) => n > 0 && n <= 1e5, `Diametro in ${p.name}`),
           choice(`Cinghia in ${p.name}`, w.out ? "out" : "", [["", "Dentro"], ["out", "Fuori, al contrario"]], (v) => { if (v) at().out = true; else delete at().out; })]),
-        ...(here.length ? [choice(`Albero in ${p.name}`, w.shaft ?? "", [...here.filter((s) => s.id === w.shaft || !isRoller(doc, s.id)).map((s): [string, string] => [s.id, isRoller(doc, s.id) ? `${s.name}, folle` : shaftText(s)]), ...(w.idle ? [] : [["", "Un albero folle suo"] as [string, string]])], (v) => {
-          const x = at();
-          if (!v) { setWheel(doc, x, null); return; }
-          const probe = { ...get(), wheels: get().wheels.filter((y) => y !== x) }, no = beltBar({ ...doc, belts: doc.belts.map((y) => (y.id === b.id ? probe : y)) }, [{ point: x.point, shaft: v }], probe);
-          if (no) { toast(no); return false; }
-          setWheel(doc, x, v);
-        })] : []),
+        mountField(b, w),
         table([...gearRows(b, w), ...(m && !m.law && !m.swing ? [["Velocità", turnText(m.rpm)] as [string, string]] : []), ...(r ? [["Giri per ogni giro della motrice", `${show(Math.abs(r))}${r < 0 ? ", al contrario" : ""}`] as [string, string]] : []), ...(stop ? [["Avvolgimento", `${fmt((stop.wrap * 180) / Math.PI, 0)}°`] as [string, string]] : [])]),
-        ...(b.wheels.length > 2 && (!b.module || w === b.wheels[0] || w === b.wheels[b.wheels.length - 1]) ? [button(`Togli il centro ${p.name}`, () => { edit(() => { const g = get(); g.wheels = g.wheels.filter((x) => x.point !== w.point); }); toast(`${p.name} non è più nella trasmissione. La cerniera resta sul foglio`); }, "link")] : []));
+        ...(b.wheels.length > 2 && (!b.module || w === b.wheels[0] || w === b.wheels[b.wheels.length - 1]) ? [button(`Togli il centro ${p.name}`, () => { edit(() => { const g = get(); leaveShafts(doc, g.wheels.filter((x) => x.point === w.point)); g.wheels = g.wheels.filter((x) => x.point !== w.point); }); toast(`${p.name} non è più nella trasmissione. Supporto e albero restano sul foglio`); }, "link")] : []));
     }
     out.push(note(b.module ? "I denti disegnati sono schematici, la primitiva è a tratto e punto. Gioco, rendimento e spinta dei denti sui perni non sono calcolati." : "Per una catena il diametro è quello primitivo. La cinghia non slitta e il suo tiro sui perni non è calcolato."),
       el("div", { className: "actions" }, button(b.module ? "Aggiungi una ruota" : "Aggiungi un centro", () => { setTool(b.module ? "gear" : "belt"); growing = b.id; if (rail !== "draw") { rail = "draw"; } renderPalette(); refresh(); }), button("Apri Editor", () => editBelt(b.id), "primary"), button("Elimina", () => runCommand("delete"), "danger")));
@@ -2285,35 +2287,34 @@ export function start() {
   /** trasmissione a cui lo strumento sta aggiungendo un centro */
   let growing: string | null = null;
   /** `shaft` è l'albero scelto quando il supporto ne porta più di uno, "" per uno nuovo */
-  type Center = { point?: string; link?: string; shaft?: string; at: Pt };
-  /** centro sotto il puntatore: una cerniera a telaio, quella di un elemento che gira, o un posto vuoto. Testo se non va bene */
-  function centerAt(w: Pt, e: { altKey: boolean }): Center | string {
+  type Center = { point: string; link?: string; shaft?: string; at: Pt };
+  /** centro sotto il puntatore: un supporto, o quello di un elemento che gira. Testo se non va bene: una ruota non porta con sé il suo supporto */
+  function centerAt(w: Pt): Center | string {
     const h = asLink(hit(w)), rule: Rule = tool === "gear" ? "gear" : "pulley";
     if (h?.type === "point") return h.p.kind === "ground" ? { point: h.p.id, at: { x: h.p.x, y: h.p.y } } : refuse(doc, rule, h.p.id);
     if (h?.type === "link") {
       const p = shaftOf(doc, h.l.shaft)?.at;
       return p ? { point: p, link: h.l.id, at: { x: pointOf(doc, p)!.x, y: pointOf(doc, p)!.y } } : refuse(doc, rule, h.l.id);
     }
-    const at = snapPt(w, e);
-    return { at };
+    return refuse(doc, rule);
   }
   /** su quale albero va la ruota, se il supporto ne porta più di uno: true se lo sta chiedendo, e poi riparte da `go` */
   function askWheel(c: Center, go: (c: Center) => void): boolean {
-    const here = c.point && !c.link && c.shaft === undefined ? shaftsAt(doc, c.point).filter((s) => !isRoller(doc, s.id)) : [];
+    const here = !c.link && c.shaft === undefined ? shaftsAt(doc, c.point).filter((s) => !isRoller(doc, s.id)) : [];
     if (here.length < 2) return false;
     const box = canvas.getBoundingClientRect();
-    openMenu(box.left + view.x + c.at.x * view.k + 16, box.top + view.y - c.at.y * view.k + 16, `Su quale albero va la ruota in ${pointOf(doc, c.point!)!.name}?`,
+    openMenu(box.left + view.x + c.at.x * view.k + 16, box.top + view.y - c.at.y * view.k + 16, `Su quale albero va la ruota in ${pointOf(doc, c.point)!.name}?`,
       [here.map((s) => shaftItem(s, () => go({ ...c, shaft: s.id }))), [{ label: "Un albero nuovo", run: () => go({ ...c, shaft: "" }) }]]);
     render();
     return true;
   }
   /** centro da controllare con `beltBar` */
-  const barOf = (c: Center) => (c.point ? [{ point: c.point, ...(c.link ? { link: c.link } : {}), ...(c.shaft !== undefined ? { shaft: c.shaft } : {}) }] : []);
+  const barOf = (c: Center) => ({ point: c.point, ...(c.link ? { link: c.link } : {}), ...(c.shaft !== undefined ? { shaft: c.shaft } : {}) });
   /** un albero nuovo nasce prima della sua ruota: `keep` lo tiene finché la ruota non c'è */
   const settled = () => { for (const b of doc.belts) for (const w of b.wheels) { const s = shaftOf(doc, w.shaft); if (s && newShafts.has(s.id)) delete s.keep; } newShafts.clear(); };
   const newShafts = new Set<string>();
-  const shaftFor = (c: Center) => { if (c.shaft !== "") return c.shaft; const s = addShaft(doc, c.point!, true); newShafts.add(s.id); return s.id; };
-  const wheelOf = (c: Center, d: number, out = false, z?: number): MBeltWheel => ({ point: c.point ?? addPoint(doc, c.at.x, c.at.y, "ground").id, ...(c.link ? { link: c.link } : {}), ...(c.shaft !== undefined ? { shaft: shaftFor(c)! } : {}), d, ...(out ? { out: true } : {}), ...(z ? { z } : {}) });
+  const shaftFor = (c: Center) => { if (c.shaft !== "") return c.shaft; const s = addShaft(doc, c.point, true); newShafts.add(s.id); return s.id; };
+  const wheelOf = (c: Center, d: number, out = false, z?: number): MBeltWheel => ({ point: c.point, ...(c.link ? { link: c.link } : {}), ...(c.shaft !== undefined ? { shaft: shaftFor(c)! } : {}), d, ...(out ? { out: true } : {}), ...(z ? { z } : {}) });
   /** il motore che il condotto aveva non serve più: va detto */
   const yielded = (lost: MMotor[]) => (lost.length ? `. ${lost.length > 1 ? "Tolti i motori" : "Tolto il motore"} ${listing(lost.map((m) => m.name!))}: ora il moto arriva dalla trasmissione` : "");
   const tidyD = (n: number) => { const s = n >= 20 ? 5 : n >= 4 ? 1 : 0.1; return Math.max(0.1, Math.round((Math.floor(n / s + 1e-9) * s) * 10) / 10); };
@@ -2321,36 +2322,66 @@ export function start() {
   const movedText = (m: Moved["moved"]) => (m.length ? `${m.slice(0, 3).map((x) => `${x.name} di ${fmt(x.by, x.by < 1 ? 2 : 1)} mm`).join(", ")}${m.length > 3 ? "…" : ""}` : "");
   /** per i campi che fanno da sé la loro modifica annullabile */
   const now = (fn: () => boolean | void) => { fn(); };
-  /** cambia un treno di ingranaggi rimettendo le ruote a contatto; senza riuscirci non cambia niente e dice perché */
-  function gearEdit(id: string, change: (b: MBelt) => string | void, note?: string) {
-    let why: string | void, done = false;
+  /** cambia un treno di ingranaggi spostando i supporti all'interasse che ne risulta; senza riuscirci non cambia niente e dice perché */
+  const gearEdit = (id: string, change: (b: MBelt) => string | void) => gearApply(() => applyGears(doc, id, change));
+  /** modifica già calcolata: `said` è quello che c'è da dire oltre ai supporti spostati */
+  function gearApply(make: () => Moved | string, said: (r: Moved) => string = () => ""): boolean {
+    let done = false;
     edit(() => {
-      const r = applyGears(doc, id, (b) => { why = change(b); });
-      if (why || typeof r === "string") { toast(why || (r as string)); return false; }
+      const r = make();
+      if (typeof r === "string") { toast(r); return false; }
+      const m = movedText(r.moved), text = [said(r), m && `Si ${r.moved.length > 1 ? "spostano" : "sposta"} ${m}`].filter(Boolean).join(". ");
       doc = r.doc; done = true;
-      const m = movedText(r.moved);
-      if (m || note) toast([note, m && `Si ${r.moved.length > 1 ? "spostano" : "sposta"} ${m}`].filter(Boolean).join(". "));
+      if (text) toast(`${text}${yielded(r.lost)}`);
     }, true);
-    // una corona può uscire dalla vista
-    if (note && done) fit();
+    return done;
   }
+  /** prova una costruzione su una copia del meccanismo */
+  function onCopy<T>(fn: () => T): T {
+    const now = doc;
+    doc = structuredClone(now);
+    try { return fn(); } finally { doc = now; newShafts.clear(); }
+  }
+  /** interassi del treno, supporti che si spostano e motori che vanno via, da dire prima */
+  function gearPreview(r: Moved | string, id: string): { text: string; ok: boolean } {
+    if (typeof r === "string") return { text: `${r}.`, ok: false };
+    const b = beltOf(r.doc, id)!, m = movedText(r.moved), name = (w: MBeltWheel) => pointOf(r.doc, w.point)!.name;
+    const spans = b.module ? b.wheels.slice(1).map((w, i) => `Interasse ${name(b.wheels[i]!)}–${name(w)} ${show(meshSpan(b.wheels[i]!, w))} mm.`) : [];
+    return { ok: true, text: [...spans, m ? `Si ${r.moved.length > 1 ? "spostano" : "sposta"} ${m}, con quello che c'è montato.` : b.module ? "Nessun supporto si sposta." : "",
+      r.lost.length ? `${r.lost.length > 1 ? "Vanno via i motori" : "Va via il motore"} ${listing(r.lost.map((x) => x.name!))}: il moto arriva dalla trasmissione.` : ""].filter(Boolean).join(" ") };
+  }
+  const isTeeth = (n: number) => Number.isInteger(n) && n >= MIN_TEETH && n <= MAX_TEETH, isModule = (n: number) => n > 0 && n <= 1000;
+  /** chiede modulo e denti, o solo i denti, dicendo l'interasse che danno; `make` costruisce il risultato sul meccanismo di adesso */
+  function askGears(at: { x: number; y: number }, title: string, verb: string, module: number | null, teeth: [string, number][], make: (module: number, z: number[]) => { r: Moved | string; id: string }, run: (module: number, z: number[]) => void, cancel = () => {}) {
+    const fields: AskField[] = [...(module === null ? [] : [{ label: "Modulo", value: show(module), unit: "mm" }]), ...teeth.map(([label, z]) => ({ label, value: String(z) }))];
+    const read = (v: string[]) => { const n = v.map(parseNum); return module === null ? { m: 0, z: n } : { m: n[0]!, z: n.slice(1) }; };
+    openAsk(at.x, at.y, title, fields, verb, (v) => {
+      const { m, z } = read(v);
+      if (module !== null && !isModule(m)) return { text: "Il modulo deve essere maggiore di zero.", ok: false };
+      if (!z.every(isTeeth)) return { text: `I denti sono un numero intero, almeno ${MIN_TEETH}.`, ok: false };
+      return onCopy(() => { const { r, id } = make(m, z); return gearPreview(r, id); });
+    }, (v) => { const { m, z } = read(v); run(m, z); }, cancel);
+  }
+  const besides = (p: Pt) => { const box = canvas.getBoundingClientRect(); return { x: box.left + view.x + p.x * view.k + 24, y: box.top + view.y - p.y * view.k + 24 }; };
+  /** due ruote nuove: modulo e denti si scrivono prima, perché sono loro a dare l'interasse e non il posto dei supporti */
   function finishGears(from: Center, to: Center) {
     let made = "";
-    edit(() => {
-      const L = dist(from.at, to.at), { module, z } = gearsFor(L), a = wheelOf(from, module * z, false, z), { belt, lost } = addBelt(doc, [a, wheelOf(to, module * z, false, z)], module);
-      const r = applyGears(doc, belt.id, () => {}, [a.point]);
-      let m = "";
-      // se il secondo centro non si può spostare è il modulo ad adattarsi, anche fuori serie
-      if (typeof r === "string") { belt.module = L / z; alignBelts(doc); } else { doc = r.doc; m = movedText(r.moved); }
+    const build = (module: number, z: number[]) => {
+      const { belt, lost } = addBelt(doc, [wheelOf(from, module * z[0]!, false, z[0]), wheelOf(to, module * z[1]!, false, z[1])], module);
       settled();
+      const r = applyGears(doc, belt.id, () => {}, [[from.point]]);
       made = belt.id;
-      toast(`Ingranaggi ${belt.name}: i denti nel pannello danno il rapporto${m ? `. Si sposta ${m} per avere un modulo unificato` : ""}${yielded(lost)}`);
-    }, true);
-    if (made) { setTool("select"); sel = new Set([made]); refresh(); }
+      return { id: belt.id, r: typeof r === "string" ? r : { ...r, lost } };
+    };
+    const name = (c: Center) => pointOf(doc, c.point)!.name, last = [...doc.belts].reverse().find((b) => b.module);
+    render();
+    askGears(besides(to.at), `Ingranaggi tra ${name(from)} e ${name(to)}`, "Crea", last?.module ?? NEW_MODULE, [[`Denti in ${name(from)}`, NEW_TEETH], [`Denti in ${name(to)}`, NEW_TEETH]], build, (m, z) => {
+      if (gearApply(() => build(m, z).r, (r) => `Ingranaggi ${beltOf(r.doc, made)!.name}`)) { setTool("select"); sel = new Set([made]); refresh(); }
+    });
   }
   function finishBelt(from: Center, to: Center) {
     if (askWheel(from, (c) => finishBelt(c, to)) || askWheel(to, (c) => finishBelt(from, c))) return;
-    const no = beltBar(doc, [from, to].flatMap(barOf));
+    const no = beltBar(doc, [from, to].map(barOf));
     if (no) { toast(no); render(); return; }
     if (tool === "gear") { finishGears(from, to); return; }
     let made = "";
@@ -2366,7 +2397,7 @@ export function start() {
   function growBelt(id: string, c: Center) {
     const b = beltOf(doc, id)!;
     if (!b.wheels.some((w) => w.point === c.point) && askWheel(c, (x) => growBelt(id, x))) return;
-    const no = c.point ? beltBar(doc, barOf(c), b) : null;
+    const no = beltBar(doc, [barOf(c)], b);
     if (no) { toast(no); return; }
     if (b.module) { growGears(b, c); return; }
     edit(() => {
@@ -2379,17 +2410,30 @@ export function start() {
     setTool("select"); sel = new Set([id]); refresh();
   }
 
-  /** aggiunge in fondo al treno una ruota con i denti che servono per arrivare al centro scelto */
+  /** aggiunge in fondo al treno una ruota: i suoi denti dicono dove va il suo supporto */
   function growGears(b: MBelt, c: Center) {
-    const last = b.wheels[b.wheels.length - 1]!, z = Math.min(MAX_TEETH, teethAt(b.module!, last, dist(pointOf(doc, last.point)!, c.at)));
-    edit(() => {
-      const w = wheelOf(c, b.module! * z, false, z), lost = addWheel(doc, b.id, w), r = applyGears(doc, b.id, () => {}, b.wheels.filter((x) => x !== w).map((x) => x.point));
-      if (typeof r === "string") { toast(r); return false; }
-      doc = r.doc; settled();
-      const m = movedText(r.moved);
-      toast(`${pointOf(doc, w.point)!.name} ingrana con ${pointOf(doc, last.point)!.name}, con ${z} denti${m ? `. Si sposta ${m}` : ""}${yielded(lost)}`);
-    }, true);
-    setTool("select"); sel = new Set([b.id]); refresh();
+    const last = b.wheels[b.wheels.length - 1]!, name = pointOf(doc, c.point)!.name, stay = b.wheels.map((w) => w.point);
+    const build = (z: number) => {
+      const lost = addWheel(doc, b.id, wheelOf(c, b.module! * z, false, z));
+      settled();
+      const r = applyGears(doc, b.id, () => {}, [stay]);
+      return typeof r === "string" ? r : { ...r, lost };
+    };
+    askGears(besides(c.at), `Ruota in ${name}, che ingrana con ${pointOf(doc, last.point)!.name}`, "Aggiungi", null, [[`Denti in ${name}`, NEW_TEETH]], (_, z) => ({ id: b.id, r: build(z[0]!) }), (_, z) => {
+      if (gearApply(() => build(z[0]!), () => `${name} ingrana con ${pointOf(doc, last.point)!.name}, con ${z[0]} denti`)) { setTool("select"); sel = new Set([b.id]); refresh(); }
+    });
+  }
+  /** monta la ruota di `point` su un altro albero o su un supporto vuoto. Se per il contatto si spostano dei supporti lo dice prima */
+  function mount(b: MBelt, point: string, to: string, near: HTMLElement) {
+    const r = applyMount(doc, b.id, point, to), s = shaftOf(doc, to), where = `${s ? `${s.name} in ` : ""}${pointOf(doc, s?.at ?? to)!.name}`;
+    if (typeof r === "string") { toast(r); refresh(); return; }
+    const go = () => {
+      if (b.module) gearApply(() => applyMount(doc, b.id, point, to), () => `La ruota ora è su ${where}`);
+      else edit(() => { doc = r.doc; toast(`La puleggia ora è su ${where}${yielded(r.lost)}`); });
+    };
+    if (!r.moved.length && !r.lost.length) { go(); return; }
+    const box = near.getBoundingClientRect();
+    openAsk(box.left - 340, box.top, `Monta la ruota di ${b.name} su ${where}`, [], "Monta", () => gearPreview(r, b.id), go, refresh);
   }
 
   // --- azioni degli strumenti --------------------------------------------------------------
@@ -2477,11 +2521,11 @@ export function start() {
   function finishLink(e: PointerEvent) {
     const s = pending!, w = toWorld(e);
     if (tool === "belt" || tool === "gear") {
-      const to = centerAt(w, e);
+      const to = centerAt(w);
       if (typeof to === "string") { toast(to); return; }
       if (dist(s.from, to.at) * view.k < 6) return;
       pending = null;
-      finishBelt({ at: s.from, ...(s.id ? { point: s.id } : {}), ...(s.link ? { link: s.link } : {}) }, to);
+      finishBelt({ at: s.from, point: s.id!, ...(s.link ? { link: s.link } : {}) }, to);
       return;
     }
     pending = null;
@@ -2701,10 +2745,10 @@ export function start() {
     }
     if (tool === "belt" || tool === "gear") {
       if (pending) return;
-      const c = centerAt(w, e);
+      const c = centerAt(w);
       if (typeof c === "string") { toast(c); return; }
       if (growing) { growBelt(growing, c); return; }
-      pending = { from: c.at, id: c.point ?? null, link: c.link ?? null, to: c.at, downAt: { x: e.clientX, y: e.clientY } };
+      pending = { from: c.at, id: c.point, link: c.link ?? null, to: c.at, downAt: { x: e.clientX, y: e.clientY } };
       render();
       return;
     }
