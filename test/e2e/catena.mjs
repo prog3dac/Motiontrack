@@ -51,7 +51,11 @@ await page.keyboard.press("Escape"); await click(...(await at("A")));
 assert.match((await rows()).at(-1), /^A telaio \(toglie motore M1 e centro A di T1\)$/, "lo dice prima");
 await shot("catena-perdite");
 await page.keyboard.press("Delete");
-assert.match(await toast(), /Tolta la cerniera a telaio da A.*vanno via anche il motore M1 e il centro A della trasmissione T1/);
+assert.match(await page.textContent("#context-menu"), /Togliendo il supporto A vanno via anche: motore M1, centro A di T1/);
+assert.equal((await draft()).motors.length > 0, true, "prima elenca, senza togliere");
+await page.keyboard.press("Delete");
+assert.match(await toast(), /Tolta la cerniera a telaio da A/);
+assert.equal((await draft()).points.find((p) => p.name === "A")?.kind ?? "free", "free");
 await page.keyboard.press("Control+z");
 assert.equal((await draft()).motors.length > 0, true);
 

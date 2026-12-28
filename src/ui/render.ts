@@ -2,7 +2,8 @@
 import { camMarks, corePoints, isDriving, linkOf, isCamBody, type MBelt, type MCam, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf } from "../model/doc";
 import { beltRatio, beltRun } from "../model/belts";
 import { leadOf } from "../model/motors";
-import { isRoller, linksOn, motorOn, pivotOf } from "../model/shafts";
+import { isLoose } from "../model/chain";
+import { isRoller, linksOn } from "../model/shafts";
 import { lawTime, targetLaw } from "../sim/drive";
 import { camAngle, type CamMotion, camMotion, camPlace, camShape, turnOf } from "../sim/cam";
 import { features, onArc } from "../model/skeleton";
@@ -243,16 +244,16 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const ticks = m.law && !m.belt ? [-1, 0, 1].map((n) => { const t = -Math.PI / 2 + n * 0.6, c = Math.cos(t), s = Math.sin(t); return `M${f(c * (r - 4))} ${f(s * (r - 4))}L${f(c * (r + 4))} ${f(s * (r + 4))}`; }).join("") : "";
     out.push(`<g${m.belt ? ' class="m-driven"' : ""} transform="translate(${f(q.x)} ${f(-q.y)}) scale(${f(k * ccw)} ${f(k)})"><path class="m-motor" stroke-width="${m.belt ? 1.4 : 2.6}" d="M${f(x)} ${f(y)}A${r} ${r} 0 0 0 ${f(-x)} ${f(y)}${ticks}"/>${tip(-1)}${m.swing || m.law ? tip(1) : ""}</g>`);
   }
-  // un albero che porta qualcosa ha il perno pieno, con una tacca verso ogni elemento calettato
-  const axles = shown(doc.shafts).map((s) => ({ s, on: linksOn(doc, s.id) })).filter(({ s, on }) => (on.length !== 1 && !isRoller(doc, s.id)) || motorOn(doc, s.id) ||
-    doc.cams.some((c) => c.link === on[0]?.id) || doc.belts.some((b) => b.wheels.some((w) => !w.idle && w.shaft === s.id)));
-  const hubs = new Set<string>(), chosen = new Set<string>();
-  for (const { s, on } of axles) {
+  // perno pieno per un albero con moto, bianco per uno folle: insieme sullo stesso centro fanno un anello bianco attorno al perno pieno.
+  // Ha un nome e una tacca verso ogni elemento calettato l'albero che porta più di un'asta sola; il nome serve anche quando il supporto ne porta altri
+  const stack = shown(doc.shafts).filter((s) => !isRoller(doc, s.id)).map((s) => { const on = linksOn(doc, s.id), live = !isLoose(doc, s.id); return { s, on, live, full: on.length !== 1 || live || doc.cams.some((c) => c.link === on[0]!.id) }; });
+  const axles = stack.filter((a) => a.full || stack.some((b) => b !== a && b.s.at === a.s.at));
+  const hubs = new Set(stack.filter((a) => a.live).map((a) => a.s.at)), ringed = new Set<string>(), chosen = new Set<string>();
+  for (const { s, on, live, full } of axles) {
     const at = s.at, q = pos(at);
-    if (!hubs.has(at) && doc.links.some((l) => !on.includes(l) && pivotOf(doc, l) === at && (!o.show || o.show.has(l.id)))) out.push(`<circle class="m-ring" cx="${f(q.x)}" cy="${f(-q.y)}" r="${f(9 * k)}" stroke-width="${f(1.4 * k)}"/>`);
-    hubs.add(at);
+    if (!live && hubs.has(at) && !ringed.has(at)) { ringed.add(at); out.push(`<circle class="m-ring" cx="${f(q.x)}" cy="${f(-q.y)}" r="${f(9 * k)}" stroke-width="${f(1.4 * k)}"/>`); }
     if (sel.has(s.id)) chosen.add(at);
-    for (const l of on) {
+    if (full) for (const l of on) {
       const far = pos(l.points.find((p) => p !== at)!), L = Math.hypot(far.x - q.x, far.y - q.y) || 1;
       out.push(`<path class="m-key" stroke-width="${f(4.4 * k)}" d="M${f(q.x)} ${f(-q.y)}l${f(((far.x - q.x) / L) * 14 * k)} ${f((-(far.y - q.y) / L) * 14 * k)}"/>`);
     }
@@ -267,7 +268,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
       continue;
     }
     const tracer = color && p.kind !== "ground" && !guideOf(doc, p.id) && linksAt(doc, p.id).length + doc.cylinders.filter((c) => c.a === p.id || c.b === p.id).length < 2;
-    (color && p.kind !== "ground" ? front : out).push(`<circle class="m-pin${sel.has(p.id) ? " sel" : ""}${o.bad?.has(p.id) ? " m-bad" : ""}" cx="${f(q.x)}" cy="${f(-q.y)}" r="${f(4.2 * k)}" stroke-width="${f(1.6 * k)}"${tracer && !sel.has(p.id) ? ` style="fill:${color}"` : paint(tintOf(p.id)[0])}/>`);
+    (color && p.kind !== "ground" ? front : out).push(`<circle class="m-pin${sel.has(p.id) || chosen.has(p.id) ? " sel" : ""}${o.bad?.has(p.id) ? " m-bad" : ""}" cx="${f(q.x)}" cy="${f(-q.y)}" r="${f(4.2 * k)}" stroke-width="${f(1.6 * k)}"${tracer && !sel.has(p.id) ? ` style="fill:${color}"` : paint(tintOf(p.id)[0])}/>`);
   }
   if (o.loads) for (const l of doc.loads) if (!o.show || o.show.has(l.point)) {
     const q = pos(l.point), F = Math.hypot(l.fx, l.fy);
@@ -310,7 +311,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     // i posti si scelgono sul disegno fermo: in simulazione le sigle non saltano da un lato all'altro
     const still = (id: string): Pt => pointOf(doc, id)!, spots = (c: Pt, ...d: [number, number][]) => d.map(([x, y]) => ({ x: c.x + x * k, y: c.y + y * k }));
     for (const m of shown(doc.motors)) if (!m.belt) { const lead = leadOf(doc, m); tag(`${m.name}${lead ? ` = ${m.rev ? "−" : ""}${lead.name}` : ""}`, lead ? "motor follows" : "motor", spots(still(m.pivot), [-37, 21], [37, 21], [0, 36], [-44, 0], [44, 0], [-52, 41], [52, 41], [0, 56], [-84, 21], [84, 21])); }
-    for (const { s } of axles) tag(s.name, "", spots(still(s.at), [0, -34], [-42, -14], [42, -14], [0, -54], [-42, 6], [42, 6]));
+    for (const { s, live } of axles) tag(s.name, `${live ? "" : "loose"}${sel.has(s.id) ? " sel" : ""}`.trim(), spots(still(s.at), [0, -34], [-42, -14], [42, -14], [0, -54], [-42, 6], [42, 6]));
     for (const c of shown(doc.cams)) {
       const m = camMotion(doc, c), O = still(c.pivot);
       if (m && m.base > 0) tag(c.name, "elem", m.linear ? spots(O, [-30, -24], [30, -24]) : [[-0.62, -0.58], [0.62, -0.58], [-0.62, 0.58], [0.62, 0.58]].map(([x, y]) => ({ x: O.x + x! * Math.max(m.base, 50 * k), y: O.y + y! * Math.max(m.base, 50 * k) })));

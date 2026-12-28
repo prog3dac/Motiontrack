@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { addBelt, beltOf } from "../src/model/belts";
 import { chainTo, isMoved, leadWheel, shaftInfos } from "../src/model/chain";
 import { addCylinder, addLink, addPoint, addSlide, emptyDoc, letter, type MechDoc, nextPointName, retagCylinder } from "../src/model/doc";
-import { alignShafts } from "../src/model/shafts";
+import { refuse } from "../src/model/rules";
+import { addShaft, alignShafts, joinShaft } from "../src/model/shafts";
 import { EXAMPLES } from "../src/examples";
 import { analyse } from "../src/sim/analysis";
 import { drawMechanism } from "../src/ui/render";
@@ -72,6 +73,20 @@ describe("simboli", () => {
     const svg = draw(example(/^Quadrilatero/));
     expect([count(svg, "m-shaft"), count(svg, "m-key"), count(svg, "m-ring")]).toEqual([1, 1, 0]);
   });
+  it("un albero folle ha il perno bianco, e i nomi compaiono quando il supporto ne porta più di uno", () => {
+    const d = emptyDoc(), A = addPoint(d, 0, 0, "ground"), rod = (x: number, y: number) => { const l = addLink(d, [A.id, addPoint(d, x, y).id]); alignShafts(d); return l; }, look = () => { const s = draw(d); return ["m-shaft", "m-ring", "m-key", "m-tag loose"].map((c) => count(s, c)); };
+    const a = rod(50, 0);
+    expect(look()).toEqual([0, 0, 0, 0]);
+    const b = rod(0, 50);
+    expect(look()).toEqual([0, 0, 0, 2]);
+    // due elementi calettati su un albero folle: tacche, ma perno bianco
+    joinShaft(d, b.id, a.id);
+    expect(look()).toEqual([0, 0, 2, 1]);
+    d.motors.push({ id: "m1", name: "M1", shaft: a.shaft!, pivot: A.id, link: a.id, rpm: 30 });
+    expect(look()).toEqual([1, 0, 2, 0]);
+    addShaft(d, A.id, true);
+    expect(look()).toEqual([1, 1, 2, 1]);
+  });
   it("le sigle si nascondono da sole", () => {
     const d = example(/Trasmissione flessibile|Biella e camma/), all = draw(d);
     for (const t of ["M1", "AL1", "AL2", "T1", "K1"]) expect(all).toContain(`>${t}</text>`);
@@ -99,5 +114,17 @@ describe("simboli", () => {
       const gap = ring ? phase[1]! - phase[0]! : phase[0]! + phase[1]!;
       expect(Math.abs(gap - Math.floor(gap) - 0.5)).toBeLessThan(0.01);
     }
+  });
+});
+
+describe("rifiuti", () => {
+  it("dicono che cosa si è scelto e dove va l'elemento", () => {
+    const d = emptyDoc(), A = addPoint(d, 0, 0, "ground"), B = addPoint(d, 50, 0), C = addPoint(d, 90, 0, "ground");
+    addLink(d, [A.id, B.id]); const l = addLink(d, [B.id, addPoint(d, 50, 60).id]), still = addLink(d, [A.id, C.id]);
+    expect(refuse(d, "motor", B.id)).toBe("B è una cerniera mobile. Un motore sta su un albero: scegli un supporto o un elemento che gira attorno a uno");
+    expect(refuse(d, "pulley", l.id)).toMatch(/^Questo elemento non gira attorno a un supporto\. Una puleggia/);
+    expect(refuse(d, "motor", still.id)).toMatch(/due supporti, quindi è fermo/);
+    expect(refuse(d, "slide", A.id)).toMatch(/^A è un supporto\. Un attuatore lineare muove un corsoio a guida fissa/);
+    expect(refuse(d, "motor")).toMatch(/^Un motore sta su un albero/);
   });
 });

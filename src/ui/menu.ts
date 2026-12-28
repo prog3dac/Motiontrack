@@ -14,6 +14,8 @@ export interface MenuItem {
   /** perché ora non si può usare; la voce resta visibile ma spenta */
   off?: string | false;
   danger?: boolean;
+  /** fa vedere sul foglio di che cosa parla la voce, mentre è indicata */
+  show?: (on: boolean) => void;
 }
 /** gruppi di voci, divisi da una riga; le voci vuote non compaiono */
 export type MenuGroups = (MenuItem | false | null | undefined)[][];
@@ -29,7 +31,9 @@ export function openMenu(x: number, y: number, title: string, groups: MenuGroups
   const head = document.createElement("div");
   head.className = "cm-title"; head.textContent = title;
   box.append(head);
-  close = () => { close = null; stop.abort(); box.remove(); };
+  let lit: MenuItem | null = null;
+  const light = (i: MenuItem | null) => { if (i === lit) return; lit?.show?.(false); lit = i; i?.show?.(true); };
+  close = () => { close = null; stop.abort(); light(null); box.remove(); };
   for (const g of groups) {
     const items = g.filter((i): i is MenuItem => !!i);
     if (!items.length) continue;
@@ -47,6 +51,7 @@ export function openMenu(x: number, y: number, title: string, groups: MenuGroups
       b.append(mark, text);
       if (i.key) { const k = document.createElement("kbd"); k.textContent = i.key; b.append(k); }
       b.onclick = () => { closeMenu(); i.run(); };
+      b.onfocus = () => light(i);
       b.onpointerenter = () => b.focus({ preventScroll: true });
       group.append(b);
     }
@@ -57,6 +62,8 @@ export function openMenu(x: number, y: number, title: string, groups: MenuGroups
   box.style.left = `${Math.max(4, x + box.offsetWidth + 4 > innerWidth ? Math.min(x, innerWidth - 4) - box.offsetWidth : x)}px`;
   box.style.top = `${Math.max(4, Math.min(y, innerHeight - box.offsetHeight - 4))}px`;
   box.focus({ preventScroll: true });
+  // aperto premendo sul foglio, il browser toglie subito dopo il fuoco: va ripreso
+  requestAnimationFrame(() => { if (box.isConnected && !box.contains(document.activeElement)) box.focus({ preventScroll: true }); });
 
   box.addEventListener("contextmenu", (e) => e.preventDefault());
   box.addEventListener("keydown", (e) => {
@@ -74,6 +81,7 @@ export function openMenu(x: number, y: number, title: string, groups: MenuGroups
     closeMenu();
     if (e.button === 0 && (e.target as Element).closest?.("#canvas, .el-canvas")) { e.preventDefault(); e.stopPropagation(); }
   }, { capture: true, signal });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !box.contains(e.target as Node)) { e.preventDefault(); e.stopPropagation(); closeMenu(); } }, { capture: true, signal });
   document.addEventListener("wheel", (e) => { if (!box.contains(e.target as Node)) closeMenu(); }, { capture: true, passive: true, signal });
   window.addEventListener("resize", closeMenu, { signal });
   window.addEventListener("blur", closeMenu, { signal });

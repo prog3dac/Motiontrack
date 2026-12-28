@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.31.1**.
+Aggiornato alla versione **0.32.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -38,7 +38,9 @@ La sezione **Disegna** contiene gli elementi:
 | Ingranaggi | I | Ruote dentate tra due o più alberi: un clic sul centro che muove, uno su quello mosso. Vedi [Ingranaggi](#ingranaggi) |
 | Punto e traiettoria | P | Aggiunge un punto a un'asta e ne mostra la traiettoria |
 
-- Con più alberi sullo stesso supporto, lo strumento Motore chiede quale albero deve muovere.
+- Con più alberi sullo stesso supporto gli strumenti Motore, Camma, Trasmissione e Ingranaggi chiedono su quale andare. Indicando una voce l'albero si evidenzia sul foglio. Un motore che c'è già non si toglie con lo strumento, ma dal suo pannello.
+- Un'asta disegnata da un supporto che porta già altri alberi nasce su un **albero nuovo**, folle. Accanto compare la scelta **Albero nuovo** o **Calettata su AL1**: puoi ignorarla, e cambiare dopo dal pannello o con il tasto destro.
+- Prima di togliere un supporto o una guida il programma elenca tutto quello che va via. **Togli tutto**, o un secondo Canc, conferma.
 - Un **corpo** con più di due punti si ottiene selezionando aste e punti e premendo Unisci (U). Se l'asta è semplice, basta aggiungerle un punto e poi spostarlo.
 - Spostare un punto cambia le lunghezze delle aste collegate, se non sono quotate.
 - I punti si agganciano alle righe della griglia. Alt sospende l'aggancio.
@@ -87,9 +89,11 @@ La **forma** dice che elemento è, il **colore** che ruolo ha. Con più livelli 
 
 | Simbolo | Significato |
 |---|---|
-| Perno bianco | L'elemento gira libero |
-| Perno pieno, con una tacca | Un **albero** che porta un motore, una camma, una trasmissione o più elementi, oppure è vuoto. C'è una tacca verso ogni elemento calettato |
-| Anello bianco attorno al perno pieno | Sullo stesso centro c'è anche un elemento **folle** |
+| Perno bianco | Gira libero: una cerniera mobile, o un albero **folle** |
+| Perno pieno | Un albero **con moto**, cioè mosso da un motore o da una trasmissione |
+| Tacca sul perno | Punta verso ogni elemento calettato. Manca su un albero folle con un'asta sola |
+| Anello bianco attorno al perno pieno | Sullo stesso supporto ci sono anche alberi **folli** |
+| Nome dell'albero, con il bordo a trattini | L'albero è folle |
 | Spilla accanto al telaio | Cerniera con il vincolo **Fisso** |
 | Arco blu con una freccia | Motore a rotazione continua, nel suo verso |
 | Arco blu con due frecce | Motore avanti e indietro; con tre tacche è a posizioni |
@@ -372,12 +376,30 @@ Un elemento poggia sul telaio in due modi, e la catena è la stessa per tutti e 
 - Una cerniera **mobile** tra due aste è un collegamento, non un sostegno: resta un punto. Lo stesso vale per un corsoio lungo un'asta e per un perno in un'asola, che si muovono con l'asta.
 - Su un corsoio l'asta è incernierata. Fissarla rigida, come su un albero, per ora non si può: lo si ottiene con due corsoi sulla stessa guida.
 
+### Chi si collega con chi
+
+Un collegamento non ammesso si rifiuta con un messaggio che dice che cosa hai scelto e dove va l'elemento.
+
+| Elemento | Si collega a | Limite | Non si collega a |
+|---|---|---|---|
+| Supporto | telaio | uno per centro | |
+| Albero | supporto | un supporto; sullo stesso supporto più alberi | cerniere mobili, corsoi |
+| Motore | albero | uno per albero | cerniere mobili, corsoi |
+| Asta che gira sul telaio | albero, con moto o folle | un albero solo, angolo bloccato | due alberi insieme |
+| Camma a disco | albero | un albero solo, angolo bloccato | cerniere mobili |
+| Camma lineare | corsoio a guida fissa | | supporti, cerniere mobili |
+| Puleggia, ruota dentata | albero | un albero solo | cerniere mobili |
+| Trasmissione, ingranaggi | alberi su supporti diversi | niente anelli chiusi | due alberi dello stesso supporto |
+| Cerniera mobile | due o più aste | nessun motore | |
+| Attuatore lineare su guida | corsoio a guida fissa | uno per corsoio | supporti, cerniere mobili |
+| Cilindro | due punti, fissi o mobili | uno per coppia di punti | |
+
 ### Alberi
 
 Ogni asta o camma che gira attorno a **un** supporto sta su un **albero** con un nome: AL1, AL2 e così via. Gli elementi sullo stesso albero sono
 **calettati**: girano insieme e tengono l'angolo che hanno sul foglio, anche senza motore.
 Un albero è **folle** quando non lo muove né un motore né una trasmissione: gira per conto suo, o lo muove il resto del meccanismo. Un supporto porta quanti alberi servono.
-Il nome compare sul foglio dove l'albero porta un motore, una camma, una trasmissione o più elementi, e dove è vuoto.
+Il nome compare sul foglio dove l'albero ha moto, porta una camma o più elementi, o è vuoto. Se il supporto porta più alberi si vedono i nomi di tutti; un'asta folle da sola non lo mostra.
 
 L'albero ha un **pannello** suo: nome, catena del moto, supporto, elementi, ruote e motore. Si apre dall'elenco senza niente di selezionato, dal supporto, o con il tasto destro.
 Può stare sul foglio anche **vuoto**, con il suo motore e le sue ruote: un'asta o una camma disegnata dal suo supporto si caletta lì da sola. Il motore di un albero vuoto non entra nel calcolo e un avviso lo dice;
