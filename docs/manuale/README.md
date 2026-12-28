@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.34.0**.
+Aggiornato alla versione **0.35.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -72,6 +72,7 @@ Il clic destro sceglie l'elemento sotto il puntatore e apre i suoi comandi. Se f
 | Cilindro, asola, camma | Inverti attacchi per il cilindro, Editor per l'asola, motore e albero per la camma; elimina |
 | Trasmissione, ingranaggi | Editor, aggiungi un centro o una ruota, elimina |
 | Più elementi | Unisci, duplica, ruota, specchia, sposta in un livello nuovo, elimina |
+| Riga della **Gerarchia** | I comandi dell'elemento, più isola, livello, nascondi o mostra: vedi [Gerarchia](#gerarchia) |
 | Foglio vuoto | Asta, cilindro o supporto o corsoio in quel punto; Annulla, Ripeti, seleziona tutto, adatta la vista, Simula |
 | Simula | Avvia o pausa, riparti dall'inizio, adatta la vista, torna a Disegna |
 | Editor e scheletro | Quota, i vincoli possibili tra gli elementi scelti, cambia valore, elimina |
@@ -200,6 +201,13 @@ Ogni riga ha i suoi pulsanti. Isola e occhio compaiono passando sopra la riga o 
 | **Isola** | Restano solo il ramo e ciò su cui poggia, il resto va in trasparenza. Un secondo clic riporta la vista di prima. Manca su motori, ruote e attuatori |
 | **Livello**, il quadratino colorato | Sposta tutti gli elementi del ramo in un livello solo, anche nuovo. Due quadratini: il ramo sta in più livelli. Supporti, alberi e motori non hanno un livello proprio: si spostano gli elementi che l'albero porta. Una trasmissione unisce più rami, quindi non segue nessuno di loro: si sposta tutta intera dalla riga di una sua ruota |
 | **Occhio** | Nasconde il ramo o lo mostra di nuovo. Una trasmissione sparisce quando sono nascoste tutte le sue ruote |
+
+**Tasto destro** su una riga: sceglie l'elemento e apre gli stessi comandi del [menu sul foglio](#menu-del-tasto-destro), seguiti da quelli della tabella qui sopra. Se la riga fa parte di una selezione di più elementi, la selezione resta e i comandi valgono per tutti.
+
+- **Albero**: mette o toglie il motore; si elimina solo se è vuoto. **Motore** e **attuatore** si tolgono. **Ruota**: i comandi sono quelli di tutta la trasmissione; con più di due centri si toglie anche solo il suo, negli ingranaggi solo se è in fondo al treno.
+- **Elimina** toglie solo l'elemento della riga, non il ramo che porta.
+- Aggiungere un punto, o disegnare da metà di un'asta, si fa solo dal foglio, perché serve la posizione.
+- Su una riga nascosta il menu ha solo i comandi di vista.
 
 **Mostra tutto** compare quando qualcosa è nascosto da qui. Isola e occhio si sommano ai livelli e al filtro per tipo, valgono anche in Simula e nei file SVG e DXF, e il menu **Tipi** lo ricorda con «vista parziale».
 Il calcolo comprende sempre tutto. Non si salvano nel progetto e si azzerano quando ne apri un altro. Un elemento appena disegnato si vede sempre.

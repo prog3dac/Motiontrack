@@ -58,6 +58,36 @@ await tool("AL2", "Livello di"); await page.getByText("Livello nuovo…").click(
 { const d = await draft(), y = d.layers.at(-1).id; assert.equal(d.layers.length, 2); assert.equal(d.links.filter((l) => l.layers.join() === y).length, 2); }
 await page.keyboard.press("Control+z"); assert.equal((await draft()).layers, undefined, "un solo Annulla");
 
+// tasto destro: sceglie la riga e apre i comandi dell'elemento, con quelli della riga
+const box = page.locator("#context-menu"), title = () => box.locator(".cm-title").textContent(), items = () => box.locator("button > span:nth-child(2)").allTextContents();
+const right = (text) => row(text).locator(".tree-name").click({ button: "right" }), item = (t) => box.locator("button", { hasText: t }).first(), undoAll = JSON.stringify(await draft());
+const undone = async () => { await page.keyboard.press("Control+z"); assert.equal(JSON.stringify(await draft()), undoAll, "un solo Annulla"); };
+await right("Asta B–C"); assert.equal(await title(), "Asta B–C"); assert.match(await props(), /^Asta B–C/);
+assert.ok(!(await items()).some((t) => /da qui|punto qui|sta sotto/.test(t)), (await items()).join(" | ")); await shot("gerarchia-menu");
+await item("Elimina asta B–C").click(); assert.equal((await draft()).links.length, JSON.parse(undoAll).links.length - 1); await undone();
+await right("Supporto D"); assert.equal(await title(), "Supporto D"); assert.ok((await items()).includes("Asta da D")); await page.keyboard.press("Escape");
+await right("AL2"); assert.equal(await title(), "Albero AL2"); assert.ok(await item("Elimina albero AL2").isDisabled()); await page.keyboard.press("Escape");
+await right("Motore M1"); await item("Togli motore M1").click(); assert.equal((await draft()).motors.some((m) => !m.belt), false); await undone();
+await right("Tenditore di T1"); await item("Togli il centro H").click(); assert.equal((await draft()).belts[0].wheels.length, 2); await undone();
+await right("Puleggia di T1"); await item("Nascondi questa ruota").click(); assert.equal((await dim()).length, 1);
+await right("Puleggia di T1"); assert.match(await title(), /nascosto$/); assert.ok(!(await items()).some((t) => /Elimina|Togli/.test(t))); await item("Mostra").click(); assert.deepEqual(await dim(), []);
+await right("AL2"); await item("Isola il ramo").click(); assert.ok((await dim()).includes("Supporto A")); await right("AL2"); await item("Mostra di nuovo il resto").click(); assert.deepEqual(await dim(), []);
+await right("Asta A–B"); await item("Livello di tutto il ramo").click(); assert.match(await title(), /^Livello di Asta A–B/); await item("Livello nuovo").click(); assert.equal((await draft()).layers.length, 2); await undone();
+await pick("Asta A–B"); await row("Asta B–C").locator(".tree-name").click({ modifiers: ["Shift"] });
+await right("Asta A–B"); assert.equal(await title(), "2 elementi selezionati"); await page.keyboard.press("Escape"); assert.equal(await page.locator(".tree-row.on").count(), 2, "la selezione resta");
+await right("Camma K1"); assert.equal(await title(), "Camma K1"); await page.keyboard.press("Escape"); assert.equal(await page.locator(".tree-row.on").count(), 1);
+// ogni esempio: il menu si apre su ogni riga, richiami compresi, e non cambia il disegno
+for (const id of await page.$$eval("#examples option", (l) => l.map((o) => o.value).filter(Boolean))) {
+  await page.selectOption("#examples", id); const was = await draft(), n = await page.locator(".tree-name").count(); assert.ok(n, id);
+  for (let i = 0; i < n; i++) {
+    await page.locator(".tree-name").nth(i).click({ button: "right" }); const r = await box.boundingBox();
+    assert.ok(r && r.y >= 0 && r.y + r.height <= 860, `${id}: menu nella finestra`); assert.ok((await items()).length && !/undefined|\bnull\b/.test(`${await title()} ${await items()}`), `${id}: ${await items()}`);
+    await page.keyboard.press("Escape"); assert.equal(await box.count(), 0);
+  }
+  assert.deepEqual(await draft(), was, `${id}: aprire il menu non cambia niente`);
+}
+await page.selectOption("#examples", "trasmissione");
+
 // ricerca
 await page.getByLabel("Cerca nella gerarchia").fill("k1"); assert.deepEqual(await rows(), ["Supporto D", "AL2 con moto, da T1", "Camma K1"]);
 await page.getByLabel("Cerca nella gerarchia").fill("");

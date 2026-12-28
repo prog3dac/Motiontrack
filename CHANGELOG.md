@@ -3,6 +3,13 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.35.0 · 2026-12-28
+
+- **Tasto destro nella Gerarchia**: su una riga apre gli stessi comandi che l'elemento ha sul foglio. Con più elementi scelti la selezione resta, e i comandi valgono per tutti.
+- Ci sono anche i comandi della riga: isola, livello, nascondi o mostra.
+- Righe che sul foglio non hanno un menu loro: l'**albero** mette o toglie il motore, il **motore** e l'**attuatore** si tolgono, da una **ruota** si toglie il suo centro.
+- **Elimina** toglie solo l'elemento della riga, non il ramo che porta. Se va via anche altro, la voce lo dice prima.
+
 ## 0.34.0 · 2026-12-28
 
 - **Pulegge e ruote dentate si montano su alberi e supporti che ci sono già**: non ne portano più uno con sé. Nel vuoto un messaggio dice di mettere prima il supporto; su un supporto vuoto nasce l'albero.
