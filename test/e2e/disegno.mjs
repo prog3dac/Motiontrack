@@ -99,6 +99,24 @@ assert.equal((await draft()).points.find((p) => p.id === "p1").kind, "ground");
 await page.keyboard.press("Delete"); await page.locator("#context-menu button", { hasText: "Togli tutto" }).click();
 { const d = await draft(); assert.equal(d.points.find((p) => p.id === "p1").kind, "free"); assert.equal(d.motors.some((m) => m.pivot === "p1"), false); assert.equal(d.belts.length, 0); }
 
+// due supporti sovrapposti con il vincolo Fisso: calettare li unisce, senza spostare niente, e Fisso resta
+const over = { ...base, name: "Sovrapposti", points: [{ ...P("p1", "A", 0, 0, "ground"), locked: true }, P("p2", "B", 60, 40), { ...P("p3", "A", 0, 0, "ground"), locked: true }, P("p4", "C", -60, 40)], links: [{ id: "l1", name: "1", points: ["p1", "p2"] }, { id: "l2", name: "2", points: ["p3", "p4"] }] };
+// la seconda asta è anche quotata del tutto
+over.links[1].sketch = { turn: 0, nodes: [], lines: [{ id: "r1", a: "p3", b: "p4" }], circles: [], arcs: [], cons: [{ id: "q1", type: "distance", a: "p3", b: "p4", value: Math.hypot(60, 40) }] };
+const joined = async () => { const d = await draft(), g = d.points.filter((p) => p.kind === "ground"); assert.deepEqual([g.length, g[0].locked, g[0].x, g[0].y], [1, true, 0, 0]); assert.equal(new Set(d.links.map((l) => l.shaft)).size, 1); assert.deepEqual(d.links.map((l) => l.points.length), [2, 2]); };
+await page.keyboard.press("Escape"); await load(over);
+await click(-40, 26.7);
+await page.getByLabel("Calettato su").selectOption({ index: 1 });
+assert.match(await toast(), /girano insieme/); await joined();
+await page.keyboard.press("Control+z"); assert.equal((await draft()).points.length, 4);
+await page.keyboard.press("Escape"); await page.waitForTimeout(450); await page.mouse.click(...(await px(-40, 26.7)), { button: "right" });
+await page.locator("#context-menu button", { hasText: "Caletta su AL1" }).click(); await joined();
+// togliere davvero una cerniera fissa resta vietato, anche se sotto ce n'è un'altra
+await page.keyboard.press("Control+z"); await page.keyboard.press("Escape"); await click(0, 0); await page.keyboard.press("Delete");
+assert.match(await toast(), /ha il vincolo Fisso/); assert.equal((await draft()).points.filter((p) => p.locked).length, 2);
+await page.keyboard.press("Escape"); await page.keyboard.press("Control+a"); await page.keyboard.press("Delete");
+assert.equal((await draft()).points.filter((p) => p.locked).length, 2);
+
 assert.deepEqual(errors, []);
 await browser.close();
 console.log("disegno: ok");

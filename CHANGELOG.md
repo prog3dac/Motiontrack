@@ -11,6 +11,10 @@ La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 - Se una modifica cambia o toglie una trasmissione nascosta, un avviso dice quale.
 - I progetti di prima si aprono con la stessa vista: ogni trasmissione riceve i livelli degli elementi che collega.
 
+## 0.32.1 · 2026-12-28
+
+- Corretto: due elementi su supporti **sovrapposti** con il vincolo **Fisso** non si potevano calettare, perché il programma credeva che una cerniera si spostasse. Ora i due supporti diventano uno solo, nello stesso posto e ancora fisso. Vale anche per gli elementi quotati del tutto.
+
 ## 0.32.0 · 2026-12-28
 
 - **Scelta dell'albero mentre disegni**: se il supporto porta già altri alberi, accanto all'asta nuova compare **Albero nuovo** o **Calettata su AL1**. Si può ignorare: l'asta resta su un albero folle suo.

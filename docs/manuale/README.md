@@ -414,7 +414,7 @@ una trasmissione invece passa anche da un albero intermedio senza elementi. **Ag
 | alberi diversi hanno lo stesso comando, senza un collegamento meccanico | un motore che ne [**segue**](#motori-che-ne-seguono-un-altro) un altro |
 
 - **Calettato su**, nel pannello di un'asta o di una camma, elenca gli alberi con lo stesso centro. **Niente: rendi folle** stacca l'elemento e gli dà un albero suo, senza motore.
-- **Un solo albero** compare scegliendo il supporto, o più elementi con lo stesso centro: quello che scegli resta, gli altri si calettano lì. Le cerniere sovrapposte diventano una sola.
+- **Un solo albero** compare scegliendo il supporto, o più elementi con lo stesso centro: quello che scegli resta, gli altri si calettano lì. Le cerniere sovrapposte diventano una sola, e se una era **Fisso** lo resta.
 - **Nome dell'albero** cambia il nome per tutti. Un nome già usato non si accetta: scriverlo non caletta niente.
 - Una **camma** disegnata da un supporto va sul suo albero, calettata con quello che c'è già. Se gli alberi sono più di uno scegli quale, o **Un albero nuovo**. Più camme sullo stesso albero possono essere un corpo solo. Nei file fino alla 0.30.0 anche una camma e la sua asta possono esserlo: girano sempre insieme, e il pannello lo dice.
 - L'**angolo tra elementi calettati è bloccato**. Trascinando la punta di uno gira tutto l'albero, e cambia lunghezza solo quello che trascini; lo stesso con le frecce, scrivendo X e Y o spostando il supporto.

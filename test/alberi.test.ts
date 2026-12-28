@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fourBar } from "../src/examples";
-import { addCam, addCamBody, addGroundGuide, addLink, addPoint, defaultLaw, linkOf, type MechDoc, mergeDoc, parseDoc, pointOf, removeItems, setLoad } from "../src/model/doc";
+import { addCam, addCamBody, addGroundGuide, addLink, addPoint, defaultLaw, emptyDoc, linkOf, type MechDoc, mergeDoc, mergedInto, parseDoc, pointOf, removeItems, setLoad } from "../src/model/doc";
 import { disconnect } from "../src/model/joints";
 import { nameMotors } from "../src/model/motors";
 import { alignShafts, addShaft, coaxialLinks, joinShaft, linksOn, motorAt, motorOn, removeShaft, renameShaft, shaftGroups, shaftLinks, shaftOf, splitShaft } from "../src/model/shafts";
@@ -9,6 +9,7 @@ import { camDir } from "../src/sim/cam";
 import { computeCycle, withPose } from "../src/sim/cycle";
 import { computeForces } from "../src/sim/forces";
 import { applyShape } from "../src/sim/apply";
+import { shapeChange } from "../src/sim/settle";
 import { shapeOf } from "../src/sim/sketch";
 
 /** quadrilatero con una seconda leva D–E sulla cerniera del bilanciere, carica in punta */
@@ -175,5 +176,20 @@ describe("alberi", () => {
     expect(d.cams.map((c) => camDir(d, c))).toEqual([-1, -1]);
     expect(analyse(d)).toMatchObject({ dof: 1, drivers: 1, ok: true, issues: [] });
     expect(computeCycle(d)!.period).toBeCloseTo(1.5, 9);
+  });
+});
+
+describe("supporti sovrapposti", () => {
+  it("calettare li unisce: la cerniera confluita si riconosce, quella eliminata no", () => {
+    const d = emptyDoc(), A = addPoint(d, 0, 0, "ground"), B = addPoint(d, 0, 0, "ground");
+    A.locked = B.locked = true;
+    const a = addLink(d, [A.id, addPoint(d, 50, 0).id]), b = addLink(d, [B.id, addPoint(d, 0, 50).id]);
+    alignShafts(d);
+    const before = structuredClone(d), cut = structuredClone(d);
+    expect(joinShaft(d, b.id, a.id)).toBeNull();
+    expect(mergedInto(before, d, B.id)).toMatchObject({ id: A.id, locked: true });
+    expect(shapeChange(before, d, b.id)).toBeLessThan(1e-9);
+    removeItems(cut, new Set([B.id, b.id]));
+    expect(mergedInto(before, cut, B.id)).toBeUndefined();
   });
 });

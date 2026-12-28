@@ -589,6 +589,14 @@ export function removeItems(d: MechDoc, ids: ReadonlySet<string>): void {
   prune(d);
 }
 
+/** punto in cui `id` è confluito unendo due cerniere, o undefined se è stato eliminato: un punto che adesso porta un'asta o un albero che prima stava su `id` */
+export function mergedInto(before: MechDoc, now: MechDoc, id: string): MPoint | undefined {
+  if (pointOf(now, id)) return undefined;
+  const at = [...before.shafts.filter((s) => s.at === id).map((s) => now.shafts.find((x) => x.id === s.id)?.at),
+    ...before.links.filter((l) => l.points.includes(id)).flatMap((l) => linkOf(now, l.id)?.points.filter((p) => !l.points.includes(p)) ?? [])];
+  const old = pointOf(before, id)!;
+  return at.map((p) => p && pointOf(now, p)).find((p): p is MPoint => !!p && Math.hypot(p.x - old.x, p.y - old.y) < 1e-6);
+}
 /** due punti sovrapposti diventano uno solo, `into`. Se non si può non cambia nulla e restituisce il motivo */
 export function mergePoints(d: MechDoc, from: string, into: string): string | null {
   const both = (ids: (string | undefined)[]) => ids.includes(from) && ids.includes(into), ends = slotEnds(d);
