@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.30.0**.
+Aggiornato alla versione **0.30.1**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -31,8 +31,8 @@ La sezione **Disegna** contiene gli elementi:
 | Cilindro | C | Si trascina dall'attacco della camicia a quello dello stelo |
 | Attuatore lineare | X | Un clic su un corsoio a guida fissa lo motorizza (un altro clic toglie l'attuatore). Trascinando tra due punti si disegna un elettrocilindro |
 | Camma | E | Si trascina dal centro di rotazione al cedente; il tipo si sceglie nella palette |
-| Supporto a telaio | T | Incerniera un punto al telaio o lo libera. Nel vuoto mette un supporto nuovo, che resta anche senza elementi. Vedi [Supporti, guide e corsoi](#supporti-guide-e-corsoi) |
-| Corsoio su guida | G | Il punto scorre nell'asola o lungo l'asta che ha sotto, altrimenti su una guida fissa. Nel vuoto mette una guida con un corsoio nuovo |
+| Supporto a telaio | T | Incerniera un punto al telaio. Se è già un supporto lo seleziona e basta: si toglie dal suo pannello. Nel vuoto mette un supporto nuovo, che resta anche senza elementi. Vedi [Supporti, guide e corsoi](#supporti-guide-e-corsoi) |
+| Corsoio su guida | G | Il punto scorre nell'asola o lungo l'asta che ha sotto, altrimenti su una guida fissa. Se è già un corsoio lo seleziona e basta. Nel vuoto mette una guida con un corsoio nuovo |
 | Motore | M | Fa girare un'asta attorno al suo supporto. Su un supporto vuoto mette un albero con il motore, pronto per quello che ci disegnerai |
 | Trasmissione flessibile | B | Cinghia o catena tra due o più alberi: un clic sul centro che muove, uno su quello mosso. Vedi [Trasmissione flessibile](#trasmissione-flessibile) |
 | Ingranaggi | I | Ruote dentate tra due o più alberi: un clic sul centro che muove, uno su quello mosso. Vedi [Ingranaggi](#ingranaggi) |
@@ -370,7 +370,7 @@ una trasmissione invece passa anche da un albero intermedio senza elementi. **Ag
 - **Calettato su**, nel pannello di un'asta o di una camma, elenca gli alberi con lo stesso centro. **Niente: rendi folle** stacca l'elemento e gli dà un albero suo, senza motore.
 - **Un solo albero** compare scegliendo il supporto, o più elementi con lo stesso centro: quello che scegli resta, gli altri si calettano lì. Le cerniere sovrapposte diventano una sola.
 - **Nome dell'albero** cambia il nome per tutti. Un nome già usato non si accetta: scriverlo non caletta niente.
-- Una camma disegnata dove c'è già un'asta sta nello **stesso corpo** dell'asta: girano sempre insieme, e il pannello lo dice.
+- Una **camma** disegnata da un supporto va sul suo albero, calettata con quello che c'è già. Se gli alberi sono più di uno scegli quale, o **Un albero nuovo**. Più camme sullo stesso albero possono essere un corpo solo. Nei file fino alla 0.30.0 anche una camma e la sua asta possono esserlo: girano sempre insieme, e il pannello lo dice.
 - Per cambiare l'angolo tra due elementi calettati trascina la punta di uno solo, o selezionali e scrivi l'angolo.
 
 Un albero ha **un centro solo**: elementi con cerniere in posizioni diverse non si calettano. Ha anche **al massimo un motore**: se ne incontrano due resta quello dell'albero scelto, e un messaggio

@@ -142,6 +142,41 @@ assert.match(await props(), /Corsoio G.*il corsoio è vuoto/);
 assert.equal((await draft()).guides.length, 1);
 await shot("supporto-e-corsoio");
 
+// Supporto e Corsoio su un punto che lo è già lo selezionano e basta
+{ const before = await draft();
+  await page.keyboard.press("Escape"); await page.keyboard.press("g"); await click(60, -60); assert.match(await toast(), /G è già un corsoio/);
+  await page.keyboard.press("Escape"); await page.keyboard.press("t"); await click(0, 0); assert.match(await toast(), /A è già un supporto/); assert.match(await props(), /^Supporto A/);
+  const now = await draft(); assert.deepEqual([now.points, now.guides, now.motors, now.shafts], [before.points, before.guides, before.motors, before.shafts]); }
+
+// una camma sul supporto di una manovella: la manovella resta sul foglio, calettata con lei
+const pull = async (a, b) => { await page.waitForTimeout(450); await page.mouse.move(...(await px(...a))); await page.mouse.down(); await page.mouse.move(...(await px(...b)), { steps: 5 }); await page.mouse.up(); };
+const open = async (name, links) => {
+  const f = { ...old, name, points: [P("p1", "A", 0, 0, "ground"), P("p2", "B", 60, 0), P("p3", "C", 0, 60)], links, motors: [], loads: [] };
+  if (links.length < 2) f.points.pop();
+  await page.setInputFiles("#file-input", { name: "c.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(f)) });
+  await page.waitForFunction((n) => localStorage.getItem("motiontrack.draft")?.includes(n), name);
+};
+await open("Manovella con camma", [L(1, "p1", "p2")]);
+await page.keyboard.press("Escape"); await page.keyboard.press("e"); await pull([0, 0], [0, -70]);
+assert.match(await toast(), /Camma K1 sull'albero AL1, con asta A–B\. Aggiunto il motore M1/);
+{ const d = await draft(), k = d.cams[0], body = d.links.find((l) => l.id === k.link); assert.notEqual(k.link, "l1"); assert.equal(body.shaft, d.links[0].shaft); assert.equal(d.shafts.length, 1); }
+await page.keyboard.press("Escape"); assert.match(await props(), /Asta A–B/); assert.match(await status(), /Si muove · 1 GDL/);
+await shot("camma-e-manovella");
+// togliendo il supporto l'avviso nomina anche la camma
+await click(0, 0); await page.getByLabel("Vincolo").selectOption("free");
+assert.match(await toast(), /vanno via anche il motore M1 e la camma K1/);
+
+// con più alberi sullo stesso supporto si sceglie su quale va
+await open("Due alberi", [L(1, "p1", "p2"), L(2, "p1", "p3")]);
+await page.keyboard.press("Escape"); await page.keyboard.press("e"); await pull([0, 0], [0, -70]);
+assert.match(await page.textContent("#context-menu"), /Su quale albero va la camma in A\?.*AL1, con asta A–B.*AL2, con asta A–C.*Un albero nuovo/);
+assert.equal((await draft()).cams.length, 0);
+await page.locator("#context-menu button", { hasText: "AL2" }).click();
+{ const d = await draft(); assert.equal(d.links.find((l) => l.id === d.cams[0].link).shaft, d.links[1].shaft); assert.equal(d.shafts.length, 2); }
+await page.keyboard.press("Control+z"); await page.keyboard.press("e"); await pull([0, 0], [0, -70]);
+await page.locator("#context-menu button", { hasText: "Un albero nuovo" }).click();
+{ const d = await draft(), h = d.links.find((l) => l.id === d.cams[0].link).shaft; assert.equal(d.shafts.length, 3); assert.equal(d.motors[0].shaft, h); }
+
 assert.deepEqual(errors, []);
 await browser.close();
 console.log("alberi: ok");
