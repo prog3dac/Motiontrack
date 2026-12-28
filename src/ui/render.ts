@@ -14,6 +14,8 @@ export interface RenderOptions {
   k: number;
   /** id di quello che si disegna; senza, tutto */
   show?: ReadonlySet<string> | null;
+  /** alberi da disegnare, indicati dal primo elemento; senza, quelli degli elementi che si vedono */
+  shafts?: ReadonlySet<string> | null;
   sel?: ReadonlySet<string>;
   bad?: ReadonlySet<string>;
   names?: boolean;
@@ -241,7 +243,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
   // un albero che porta qualcosa ha il perno pieno, con una tacca verso ogni elemento calettato
   const axles = shaftGroups(doc).filter((g) => {
     const ids = new Set(g.map((l) => l.id));
-    return (!o.show || g.some((l) => o.show!.has(l.id))) && (g.length > 1 || doc.motors.some((m) => ids.has(m.link)) || doc.cams.some((c) => ids.has(c.link)) || doc.belts.some((b) => b.wheels.some((w) => w.link && ids.has(w.link))));
+    return (o.shafts ? o.shafts.has(g[0]!.id) : !o.show || g.some((l) => o.show!.has(l.id))) && (g.length > 1 || doc.motors.some((m) => ids.has(m.link)) || doc.cams.some((c) => ids.has(c.link)) || doc.belts.some((b) => b.wheels.some((w) => w.link && ids.has(w.link))));
   });
   const hubs = new Set<string>();
   for (const g of axles) {

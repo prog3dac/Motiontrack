@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.27.0**.
+Aggiornato alla versione **0.28.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -158,10 +158,22 @@ Cambiano solo la vista. **Il calcolo comprende sempre tutto il foglio**, anche i
 - Un punto segue gli elementi che unisce: resta visibile finché ne resta visibile uno. Asole e camme seguono l'elemento che le porta, i motori l'asta che muovono.
 - Gli elementi nuovi, comprese le copie fatte con **Duplica**, vanno nel livello evidenziato, che si cambia con la matita. Deve essere visibile: se lo nascondi, passa a un altro.
 - Quello che è nascosto non si seleziona, non si aggancia e non compare in misure, risultati, grafici, SVG e DXF. Il CSV contiene tutto.
-- Con **Livelli nascosti in trasparenza** il resto del foglio si vede appena, senza poterlo toccare.
+- Con **Elementi nascosti in trasparenza** il resto del foglio si vede appena, senza poterlo toccare.
 - Se sposti un punto in comune con un elemento nascosto, cambia anche quello: un avviso dice quale. Per proteggerlo, vincolalo nell'Editor.
 - La **✕** in fondo alla riga elimina il livello, non gli elementi: quelli che stavano solo lì passano a un altro livello.
 - Nomi e colori si annullano con Ctrl+Z, mostrare e nascondere no. I livelli si salvano nel progetto e valgono per tutte le varianti.
+
+## Filtro per tipo
+
+Il menu **Tipi**, in basso a destra, elenca i tipi di elemento che ci sono sul foglio: aste e corpi, alberi, motori, cilindri, attuatori, camme, trasmissioni, ingranaggi, guide, movimenti voluti.
+
+- La spunta mostra o nasconde un tipo, **Solo** nasconde tutti gli altri, **Mostra tutti** toglie il filtro. Con un filtro attivo il menu è blu e dice quanti tipi si vedono, per esempio «Tipi 2 di 6».
+- Il numero è un pulsante: seleziona tutti gli elementi di quel tipo, e se il tipo è nascosto lo mostra. Per motori e guide sceglie la loro cerniera o il loro punto, per gli alberi gli elementi calettati. In Simula è spento.
+- Il filtro si somma ai livelli: si vede quello che sta in un livello visibile ed è di un tipo visibile. Come i livelli, vale per misure, risultati, grafici, SVG e DXF, e **non cambia il calcolo**.
+- I punti seguono gli elementi che uniscono, le asole il loro corpo, i carichi il loro punto.
+- Un elemento appena disegnato riaccende il suo tipo. **Duplica** copia anche i tipi nascosti, altrimenti la copia sarebbe un meccanismo a metà.
+- Se modifichi o elimini qualcosa e cambiano anche elementi nascosti, un avviso dice quali.
+- È solo una scelta di vista: non si salva nel progetto e si azzera quando ne apri un altro.
 
 ## Asole nelle leve
 

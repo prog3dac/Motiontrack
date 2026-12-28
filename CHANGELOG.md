@@ -3,6 +3,13 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.28.0 · 2026-12-28
+
+- **Filtro per tipo**: il menu **Tipi**, in basso a destra, mostra o nasconde aste, alberi, motori, cilindri, attuatori, camme, trasmissioni, ingranaggi, guide e movimenti voluti. **Solo** lascia un tipo soltanto.
+- Il numero accanto a ogni tipo **seleziona** tutti i suoi elementi.
+- Il filtro si somma ai livelli e vale anche in Simula, nei risultati, nei grafici, in SVG e DXF. Il calcolo comprende sempre tutto.
+- Se una modifica cambia o toglie elementi nascosti dal filtro, un avviso dice quali.
+
 ## 0.27.0 · 2026-12-28
 
 - **Collegamenti completi**: ogni pannello elenca anche albero, trasmissioni e rinvii. Senza niente di selezionato c'è l'elenco degli **alberi**.
