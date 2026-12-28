@@ -3,6 +3,7 @@
  * Se il meccanismo arriva a fine corsa il motore inverte, e il ciclo va avanti e indietro.
  */
 import { activeMotions, cylinderOf, linkOf, type MCam, type MechDoc, type MotionStep, motionOf, type MPoint, pointOf } from "../model/doc";
+import { shaftLinks } from "../model/shafts";
 import { camDir, camPath } from "./cam";
 import { derivedCurve } from "./camlaw";
 import { isSteady, lawTime, mainMotor, moveTime, programTime } from "./drive";
@@ -281,7 +282,9 @@ export function withRotation(doc: MechDoc, link: string, pivot: string, deg: num
  * corpo (gradi), oppure la distanza tra due punti (mm). Null se il meccanismo non ci arriva.
  */
 export function withPose(doc: MechDoc, m: { type: "angle"; a: string; b: string } | { type: "distance"; a: string; b: string }, value: number): Float64Array | null {
-  const s = buildSystem(undriven(doc)), at = (id: string) => s.index.get(id)! * 2;
+  // tra due elementi calettati si cambia l'angolo di calettamento
+  const loose = m.type === "angle" && shaftLinks(doc, m.a).some((l) => l.id === m.b) ? { ...doc, links: doc.links.map((l) => { const c = { ...l }; if (l.id === m.b) delete c.shaft; return c; }) } : doc;
+  const s = buildSystem(undriven(loose)), at = (id: string) => s.index.get(id)! * 2;
   if (m.type === "distance") return withDistance(s, m.a, m.b, value);
   const [a, b] = basePair(doc, m.a).map(at) as [number, number], [c, d] = basePair(doc, m.b).map(at) as [number, number];
   const now = between(s.q0, a, b, c, d);

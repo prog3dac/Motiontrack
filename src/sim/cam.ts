@@ -4,6 +4,7 @@
  * della coordinata di legge φ: radianti per una camma che gira, mm per una lineare. Togliendo il moto della camma si ha il profilo.
  */
 import { type CamType, corePoints, dist, guideOf, linkOf, type MCam, type MechDoc, type MLink, pointOf } from "../model/doc";
+import { motorAt } from "../model/shafts";
 import { camLaw, type CamLaw } from "./camlaw";
 export { lawAt } from "./camlaw";
 import type { Cycle } from "./cycle";
@@ -39,7 +40,7 @@ function followerBody(doc: MechDoc, c: MCam, f: Follower): { link: string; point
 }
 /** verso in cui si legge la legge: quello del motore, +1 antiorario; per una lineare +1 è la direzione della sua guida */
 export function camDir(doc: MechDoc, c: MCam): 1 | -1 {
-  const m = c.linear ? undefined : doc.motors.find((x) => x.link === c.link);
+  const m = c.linear ? undefined : motorAt(doc, c.link);
   return (m ? (m.law ? m.law.find((s) => s.to)?.to ?? 1 : m.swing ? m.swing.angle : m.rpm) < 0 : c.cw) ? -1 : 1;
 }
 

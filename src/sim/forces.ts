@@ -108,6 +108,7 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
 
     s.rows.forEach((r, i) => {
       if (r.owner === null) return;
+      if (r.parts) { for (const p of r.parts) { const F = f[ownerIndex.get(p.owner)!]!; p.jac(q, k.drive, (co, val) => { F[co]! += val * lam[i]!; }); } return; }
       const F = f[ownerIndex.get(r.owner)!]!;
       // sul perno del primo rullo la spinta arriva dalla camma; quella del secondo passa dal corpo del cedente
       const apart = swap.includes(i), B = apart ? f[ownerIndex.get(r.body!)!]! : F;

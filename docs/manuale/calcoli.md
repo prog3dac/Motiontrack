@@ -13,6 +13,7 @@ Le incognite sono le coordinate dei punti mobili. Ogni elemento scrive le sue eq
 | Asola diritta | distanza del perno dall'asse dell'asola = 0 |
 | Asola ad arco | distanza del perno dal centro dell'arco = raggio |
 | Camma | distanza del punto di contatto del cedente dalla posizione data dalla legge, lungo la normale = 0 |
+| Elementi calettati sullo stesso albero | angolo tra le direzioni u e w dei due corpi uguale a quello disegnato θ: [(u × w)·cos θ − (u · w)·sin θ] / S = 0, con S la più lunga delle due basi. Un'equazione per ogni elemento dopo il primo |
 | Motore | direzione dell'asta data dall'angolo iniziale più la rotazione al tempo t |
 | Cilindro | distanza tra gli attacchi = lunghezza disegnata ± corsa · s(t) |
 | Attuatore tra due punti | distanza tra gli attacchi = lunghezza disegnata + s(t) |
@@ -139,6 +140,7 @@ rispetta tutti e tre i valori ai due estremi. Da qui il profilo segue le formule
 Noti il moto e i carichi, le forze dei vincoli λ risolvono Jᵀ·λ = M·a − F (dinamica inversa). Da λ si ricavano:
 
 - coppia del motore: forza del vincolo per il braccio; potenza: coppia per velocità angolare. Per un motore che muove più alberi si sommano a ogni passo, e la coppia di un albero al contrario cambia segno;
+- su un albero con più elementi calettati la coppia del motore comprende il carico di tutti, e ognuno riceve la sua parte attraverso il vincolo di calettamento;
 - spinta di cilindri e attuatori tra due punti, positiva quando lo stelo spinge; per l'attuatore su guida è positiva nel verso della guida;
 - reazione in una cerniera a telaio: risultante sul telaio. Nelle altre cerniere: la più grande tra le forze che le aste collegate esercitano sul perno.
 

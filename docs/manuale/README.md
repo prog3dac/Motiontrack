@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.23.0**.
+Aggiornato alla versione **0.24.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -59,9 +59,9 @@ Il clic destro sceglie l'elemento sotto il puntatore e apre i suoi comandi. Se f
 
 | Dove | Comandi |
 |---|---|
-| Punto | Asta o cilindro da lì; Mobile, Cerniera a telaio o Corsoio; motore, attuatore lineare, Fisso, traiettoria; separa gli elementi uniti; elimina |
-| Asta | Editor, asta o cilindro da lì, aggiungi un punto lì, motore, duplica, elimina |
-| Cilindro, asola, camma | Inverti attacchi per il cilindro, Editor per l'asola, motore per la camma; elimina |
+| Punto | Asta o cilindro da lì; Mobile, Cerniera a telaio o Corsoio; motore (uno per albero), attuatore lineare, Fisso, traiettoria; separa gli elementi uniti; elimina |
+| Asta | Editor, asta o cilindro da lì, aggiungi un punto lì, motore, caletta o rendi folle, duplica, elimina |
+| Cilindro, asola, camma | Inverti attacchi per il cilindro, Editor per l'asola, motore e albero per la camma; elimina |
 | Più elementi | Unisci, duplica, ruota, specchia, sposta in un livello nuovo, elimina |
 | Foglio vuoto | Asta, cilindro o cerniera a telaio in quel punto; Annulla, Ripeti, seleziona tutto, adatta la vista, Simula |
 | Simula | Avvia o pausa, riparti dall'inizio, adatta la vista, torna a Disegna |
@@ -147,7 +147,7 @@ vuoto che lo diventa.
 - Se finisci **nel vuoto** nasce il cedente scelto nella palette: una **punteria**, con lo stelo e le sue guide, o una **leva oscillante**, con il rullo in punta e la cerniera a telaio.
 - Se finisci su un **corsoio** a guida fissa, o su un'**asta incernierata a telaio**, la camma muove quello. Nel secondo caso il cedente è una leva oscillante.
 - Se nel centro c'è già un'asta, la camma si cala su quella: più camme sullo stesso centro girano insieme.
-- Se invece le camme hanno centri solo sovrapposti e motori diversi, ognuna segue il suo: si fanno muovere insieme con un [motore in comune](#motore-in-comune).
+- Se invece le camme hanno centri solo sovrapposti, ognuna gira per conto suo: per farle girare insieme si calettano sullo stesso [albero](#alberi).
 
 Punteria e leva si scambiano anche dal pannello della camma, voce **Cedente**: rullo e raggio base restano uguali, l'alzata si converte tra mm e gradi e il carico
 passa al rullo. Se il cedente muove altri elementi o ha quote il cambio non si fa: prima vanno scollegati, o tolte nell'Editor.
@@ -287,12 +287,36 @@ cinque tempi: attesa, andata, sosta, ritorno, sosta finale. La legge di moto dic
 Per mettere in sequenza più cilindri si usano le attese, con cicli della stessa durata. L'esempio «Cilindri in sequenza» fa A+ B+ B− A−, e il
 grafico «Corsa cilindri e attuatori» mostra le fasi.
 
+### Alberi
+
+Ogni asta o camma che gira attorno a **una** cerniera a telaio sta su un **albero** con un nome: AL1, AL2 e così via. Gli elementi sullo stesso albero sono
+**calettati**: girano insieme e tengono l'angolo che hanno sul foglio, anche senza motore. Gli altri sono **folli**, cioè girano ognuno per conto suo anche se hanno la stessa cerniera.
+Il nome compare sul foglio solo dove ci sono elementi calettati.
+
+| Per dire che | Si usa |
+|---|---|
+| più elementi girano insieme sullo stesso centro | lo stesso **albero** |
+| alberi diversi hanno lo stesso comando, senza un collegamento meccanico | lo stesso [**motore**](#motore-in-comune) |
+
+- **Calettato su**, nel pannello di un'asta o di una camma, elenca gli alberi con lo stesso centro. **Niente: rendi folle** stacca l'elemento e gli dà un albero suo, senza motore.
+- **Un solo albero** compare scegliendo la cerniera, o più elementi con lo stesso centro: quello che scegli resta, gli altri si calettano lì. Le cerniere sovrapposte diventano una sola.
+- **Nome dell'albero** cambia il nome per tutti. Un nome già usato non si accetta: scriverlo non caletta niente.
+- Per cambiare l'angolo tra due elementi calettati trascina la punta di uno solo, o selezionali e scrivi l'angolo.
+
+Un albero ha **un centro solo**: elementi con cerniere in posizioni diverse non si calettano. Ha anche **al massimo un motore**: se ne incontrano due resta quello dell'albero scelto, e un messaggio
+dice quale va via. Un motore ricavato da un movimento voluto non si toglie così: prima fissalo come legge propria. Il motore si mette e si toglie da uno qualsiasi degli elementi;
+se elimini quello a cui l'avevi dato, passa a un altro calettato con lui.
+
+- Un'asta con due cerniere a telaio è ferma e non ha un albero.
+- **Duplica** crea un albero nuovo: gli elementi copiati insieme restano calettati tra loro.
+- Se in un file lo stesso nome sta su centri diversi, resta a quello con più elementi. Nei progetti senza alberi gli elementi restano folli.
+
 ### Motore in comune
 
 Ogni motore ha un **nome**: M1, M2 e così via. Alberi con lo stesso nome hanno lo stesso motore, anche se stanno su assi diversi o in meccanismi separati:
 moto, velocità, verso e tabella delle posizioni si cambiano da uno qualsiasi e valgono per tutti. Con più motori il nome compare anche sul foglio.
 
-- **Un solo motore**: compare se non c'è niente di selezionato, se selezioni elementi con motori diversi e nel pannello di una camma con altri motori sullo stesso asse. L'elenco riporta il comando di ogni motore: quello che scegli resta, gli altri lo prendono.
+- **Un solo motore**: compare se non c'è niente di selezionato e se selezioni elementi con motori diversi. L'elenco riporta il comando di ogni motore: quello che scegli resta, gli altri lo prendono.
 - **Motore**, nel pannello di una camma o di un'asta, sposta solo quell'elemento su un altro motore. **Un motore suo, separato** lo stacca e gli lascia il comando che aveva.
 - **Nome del motore** cambia il nome per tutti gli alberi. Se scrivi il nome di un motore che c'è già, i due diventano uno e vale il comando di quello che c'era.
 - **Gira al contrario del motore** inverte solo quell'albero, a parità di giri: nella realtà servono due ruote dentate uguali. Altri rapporti tra gli alberi non sono previsti.
