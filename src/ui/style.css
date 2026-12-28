@@ -362,3 +362,19 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
 .ask-title { margin-bottom: 6px; font-weight: 600; font-size: 13.5px; overflow-wrap: anywhere; }
 .ask-text { margin: 8px 0 10px; font-size: 12.5px; color: var(--muted); }
 .ask-text.bad { color: var(--error); }
+
+/* frecce aumenta e diminuisci nei campi dei valori */
+.step { position: relative; display: block; min-width: 0; }
+.step > input { width: 100%; }
+.field .step > input, .el-list .step > input, .el-input .step > input { padding-right: 23px; }
+.step > button.step-up, .step > button.step-down { position: absolute; right: 1px; width: 19px; height: calc(50% - 1px); display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--muted); touch-action: none; user-select: none; -webkit-user-select: none; }
+.step > button.step-up { top: 1px; border-radius: 0 5px 0 0; }
+.step > button.step-down { bottom: 1px; border-radius: 0 0 5px 0; }
+.step > button.step-up:hover, .step > button.step-down:hover { background: var(--accent-soft); color: var(--accent); }
+.step > button svg { width: 9px; height: 6px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+/* nelle tabelle dei tratti i campi sono stretti: le frecce compaiono a sinistra, sul campo in uso */
+.cam-law .step > button.step-up, .cam-law .step > button.step-down { left: 1px; right: auto; width: 13px; }
+.cam-law .step:not(:hover, :focus-within) > button { display: none; }
+.cam-law .step:hover > input, .cam-law .step:focus-within > input { padding-left: 14px; }
+.el-input .step { width: 96px; }
+@media (pointer: coarse) { .field .step > button.step-up, .field .step > button.step-down { width: 28px; } .field .step > input { padding-right: 32px; } }

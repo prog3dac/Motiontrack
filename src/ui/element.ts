@@ -9,6 +9,7 @@ import { addConstraint, beltShape, dimAnchor, entity, freedom, isDim, newDimensi
 import { ICON } from "./commands";
 import { closeMenu, isRight, listing, type MenuItem, openMenu } from "./menu";
 import { bounds, drawMechanism, fmt } from "./render";
+import { MODULE_STEP, type StepOptions, stepSeries, withSteps } from "./steps";
 
 type Tool = "select" | "hole" | "slot" | "point" | "line" | "poly" | "axis" | "circle" | "arc" | "rect" | "polygon" | "dim" | "angle";
 type RuleId = ConstraintType | "concentric";
@@ -89,10 +90,17 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
   function toast(t: string) { const b = q(".el-toast"); b.textContent = t; b.classList.add("show"); clearTimeout(timer); timer = window.setTimeout(() => b.classList.remove("show"), 4200); }
 
   // --- modifiche ---------------------------------------------------------------------------
+  let run: { undo: string; sel: string } | null = null;
   function commit(next: Shape | null, fail = "Con questa modifica le quote non si possono rispettare"): boolean {
     if (!next) { toast(fail); refresh(); return false; }
     const before = JSON.stringify(S);
-    if (JSON.stringify(next) !== before) { undo.push(before); redo = []; S = next; }
+    if (JSON.stringify(next) !== before) {
+      // i passi di seguito con le frecce di un campo si annullano in una volta sola
+      const steps = stepSeries();
+      if (!steps || run?.sel !== steps || undo[undo.length - 1] !== run.undo) undo.push(before);
+      run = steps ? { undo: undo[undo.length - 1]!, sel: steps } : null;
+      redo = []; S = next;
+    }
     refresh();
     return true;
   }
@@ -341,7 +349,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     how.setAttribute("aria-label", "Raggio o diametro");
     how.value = c.dia ? "1" : "";
     how.onchange = () => { closeInput(); if (commit({ ...S, sketch: { ...S.sketch, cons: S.sketch.cons.map((x) => { if (x.id !== id) return x; const { dia: _, ...y } = x; return how.value ? { ...y, dia: true } : y; }) } })) openInput(id); };
-    box.replaceChildren(input, el("span", { textContent: c.type === "angle" ? "°" : "mm" }), ...(plain ? [pickAxis] : []), ...(c.type === "radius" ? [how] : []));
+    box.replaceChildren(withSteps(input, { exact: shown(c), test: (n) => n >= 0, draft: true }), el("span", { textContent: c.type === "angle" ? "°" : "mm" }), ...(plain ? [pickAxis] : []), ...(c.type === "radius" ? [how] : []));
     box.onsubmit = (e) => { e.preventDefault(); if (changeValue(id, input.value)) { closeInput(); if (tool === "select") sel = new Set([id]); refresh(); } else input.select(); };
     input.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Escape") { closeInput(); refresh(); } };
     box.hidden = false;
@@ -428,12 +436,13 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     : `${RULES.find((r) => r.type === c.type)!.name}: ${nameOf(c.a)}${c.b ? `, ${nameOf(c.b)}` : ""}${c.c ? ` rispetto a ${nameOf(c.c)}` : ""}`;
   function button(text: string, run: () => void, cls = "", off = false) { const b = el("button", { type: "button", textContent: text, className: cls, disabled: off }); b.onclick = run; return b; }
   const note = (t: string) => el("p", { className: "panel-note", textContent: t }), h3 = (t: string) => el("h3", { textContent: t });
-  function field(label: string, value: string, unit: string, apply: (s: string) => boolean | void) {
+  function field(label: string, value: string, unit: string, apply: (s: string) => boolean | void, steps?: StepOptions) {
     const input = el("input", { type: "text", value });
     input.setAttribute("aria-label", label);
     input.onchange = () => { if (apply(input.value) === false) refresh(); };
     input.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") input.blur(); };
-    return el("label", { className: "field" }, el("span", { textContent: label }), unit ? el("span", { className: "unit" }, input, el("span", { textContent: unit })) : input);
+    const cell = steps ? withSteps(input, steps) : input;
+    return el("label", { className: "field" }, el("span", { textContent: label }), unit ? el("span", { className: "unit" }, cell, el("span", { textContent: unit })) : cell);
   }
   function setAux(on: boolean) {
     const set = <T extends { id: string; aux?: boolean }>(l: T[]) => l.map((x) => { if (!sel.has(x.id)) return x; const { aux: _, ...y } = x; return (on ? { ...y, aux: true } : y) as T; });
@@ -455,7 +464,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     s.onchange = () => {
       if (!regear((n) => { const x = n.points[i]!; if (s.value) x.ring = true; else delete x.ring; })) refresh();
     };
-    return [field("Denti", String(p.z), "", (t) => { const z = whole1(t); return z === null ? false : regear((n) => { n.points[i]!.z = z; }); }),
+    return [field("Denti", String(p.z), "", (t) => { const z = whole1(t); return z === null ? false : regear((n) => { n.points[i]!.z = z; }); }, { whole: true }),
       el("label", { className: "field" }, el("span", { textContent: "Dentatura" }), s), note(`Diametro primitivo ${show(p.d!)} mm. Interasse ${near.map((x) => `con ${x.name} ${show(meshSpan(p as { d: number }, x as { d: number }))} mm`).join(", ")}.`)];
   }
   /** diametro e lato della puleggia di un centro */
@@ -465,7 +474,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     const s = el("select", {}, el("option", { value: "", textContent: "Dentro" }), el("option", { value: "1", textContent: "Fuori, al contrario" })), run = runOf(S), at = typeof run === "string" ? null : run.stops.find((x) => x.point === p.id)!;
     s.value = p.out ? "1" : ""; s.setAttribute("aria-label", "Cinghia");
     s.onchange = () => { set(({ out: _, ...x }) => (s.value ? { ...x, out: true } : x)); };
-    return [field("Diametro", show(p.d!), "mm", (t) => { const n = parseNum(t); if (!(n > 0 && n <= 1e5)) { toast("Valore non valido"); return false; } return set((x) => ({ ...x, d: n })); }),
+    return [field("Diametro", show(p.d!), "mm", (t) => { const n = parseNum(t); if (!(n > 0 && n <= 1e5)) { toast("Valore non valido"); return false; } return set((x) => ({ ...x, d: n })); }, { exact: p.d! }),
       el("label", { className: "field" }, el("span", { textContent: "Cinghia" }), s), ...(at ? [note(`Avvolgimento ${fmt((at.wrap * 180) / Math.PI, 0)}°`)] : [])];
   }
   function picked(): Node[] {
@@ -483,7 +492,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
         if (t.c) s.sketch.cons = s.sketch.cons.filter((x) => x.a !== id && x.b !== id);
         commit(solveShape(s), "Con questo centro le quote non si possono rispettare");
       };
-      out.push(field("Larghezza", show(k.width), "mm", (t) => { const n = parseNum(t); if (!(n > 0)) { toast("Valore non valido"); return false; } return commit({ ...S, slots: S.slots.map((x) => (x.id === id ? { ...x, width: n } : x)) }); }), el("label", { className: "field" }, el("span", { textContent: "Forma" }), c0));
+      out.push(field("Larghezza", show(k.width), "mm", (t) => { const n = parseNum(t); if (!(n > 0)) { toast("Valore non valido"); return false; } return commit({ ...S, slots: S.slots.map((x) => (x.id === id ? { ...x, width: n } : x)) }); }, { exact: k.width }), el("label", { className: "field" }, el("span", { textContent: "Forma" }), c0));
       const w = slotPath(pointAt(k.a)!, pointAt(k.b)!, k.c ? pointAt(k.c) : undefined);
       out.push(note(w.arc ? `Raggio ${show(w.radius)} mm, apertura ${show(((w.length / w.radius) * 180) / Math.PI)}°` : `Interasse ${show(w.length)} mm`));
     }
@@ -511,7 +520,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
       v.setAttribute("aria-label", conName(c));
       v.onchange = () => { if (!changeValue(c.id, v.value)) refresh(); };
       v.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") v.blur(); };
-      li.append(el("span", { className: "unit" }, v, el("span", { textContent: c.type === "angle" ? "°" : "mm" })));
+      li.append(el("span", { className: "unit" }, withSteps(v, { exact: shown(c) }), el("span", { textContent: c.type === "angle" ? "°" : "mm" })));
     }
     li.append(x);
     return li;
@@ -545,7 +554,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     count.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") count.blur(); };
     tools.replaceChildren(el("div", { className: "palette-title", textContent: "Strumenti" }), g, ...(tool === "polygon" ? [el("label", { className: "field" }, el("span", { textContent: "Lati" }), count)] : []), el("div", { className: "palette-title", textContent: "Vincoli" }), r, el("p", { className: "palette-note", textContent: "Per i vincoli scegli prima gli elementi. Maiusc + clic ne sceglie più di uno, trascinando dal vuoto si scelgono con un riquadro. Per la simmetria: due punti e un asse." }));
     const dims = S.sketch.cons.filter(isDim), rules = S.sketch.cons.filter((c) => !isDim(c)), top = side.scrollTop;
-    side.replaceChildren(...(S.module ? [...(typeof way === "string" ? [note(`Così ${way}.`)] : []), field("Modulo", show(S.module), "mm", (t) => { const m = parseNum(t); if (!(m > 0 && m <= 1000)) { toast("Valore non valido"); return false; } return regear((n) => { n.module = m; }); })] : way ? [note(typeof way === "string" ? `Così ${way}.` : `Lunghezza della cinghia ${fmt(way.length, 1)} mm.`)] : []), ...picked(), h3("Quote"), dims.length ? el("ul", { className: "el-list" }, ...dims.map((c) => row(c, true))) : note("Nessuna quota. Premi Quota e scegli due elementi."),
+    side.replaceChildren(...(S.module ? [...(typeof way === "string" ? [note(`Così ${way}.`)] : []), field("Modulo", show(S.module), "mm", (t) => { const m = parseNum(t); if (!(m > 0 && m <= 1000)) { toast("Valore non valido"); return false; } return regear((n) => { n.module = m; }); }, { step: MODULE_STEP })] : way ? [note(typeof way === "string" ? `Così ${way}.` : `Lunghezza della cinghia ${fmt(way.length, 1)} mm.`)] : []), ...picked(), h3("Quote"), dims.length ? el("ul", { className: "el-list" }, ...dims.map((c) => row(c, true))) : note("Nessuna quota. Premi Quota e scegli due elementi."),
       ...(rules.length ? [h3("Vincoli"), el("ul", { className: "el-list" }, ...rules.map((c) => row(c, false)))] : []),
       ...(blank ? [] : [note(state.dof ? "Quello che è in blu si può ancora muovere: trascinalo o quotalo." : "Ogni misura è determinata.")]),
       note(world ? "Quote e vincoli possono partire anche dagli assi X e Y del foglio. Fisso blocca un punto dov'è. Il meccanismo in trasparenza qui non si modifica."
