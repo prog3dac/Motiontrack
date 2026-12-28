@@ -13,7 +13,7 @@ page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
 const shot = async (n) => { if (shots) await page.screenshot({ path: `${shots}/${n}.png` }); };
 const status = () => page.textContent("#status");
-const pins = () => page.$$eval(".m-pin", (l) => l.map((c) => { const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }));
+const pins = () => page.$$eval(".m-pin, .m-shaft", (l) => l.map((c) => { const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }));
 const draft = () => page.evaluate(() => JSON.parse(localStorage.getItem("motiontrack.draft")).doc);
 const at = async (x, y) => { const b = await page.locator("#canvas").boundingBox(); return [b.x + x, b.y + y]; };
 const drag = async (a, b) => { await page.mouse.move(...a); await page.mouse.down(); await page.mouse.move((a[0] + b[0]) / 2, (a[1] + b[1]) / 2); await page.mouse.move(...b); await page.mouse.up(); };
@@ -43,7 +43,7 @@ await page.click("#btn-sim");
 const p0 = await pins();
 // la manovella gira: si aspetta il movimento, non un tempo fisso, perché con la macchina carica i fotogrammi sono pochi
 await page.waitForFunction(([x, y]) => {
-  const r = document.querySelectorAll(".m-pin")[1].getBoundingClientRect();
+  const r = document.querySelectorAll(".m-pin, .m-shaft")[1].getBoundingClientRect();
   return Math.hypot(r.x + r.width / 2 - x, r.y + r.height / 2 - y) > 5;
 }, p0[1], { timeout: 10000 });
 await shot("simula");

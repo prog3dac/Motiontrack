@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.26.0**.
+Aggiornato alla versione **0.27.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -38,6 +38,7 @@ La sezione **Disegna** contiene gli elementi:
 | Ingranaggi | I | Ruote dentate tra due o più alberi: un clic sul centro che muove, uno su quello mosso. Vedi [Ingranaggi](#ingranaggi) |
 | Punto e traiettoria | P | Aggiunge un punto a un'asta e ne mostra la traiettoria |
 
+- Con più elementi folli sulla stessa cerniera, lo strumento Motore chiede quale albero deve muovere.
 - Un **corpo** con più di due punti si ottiene selezionando aste e punti e premendo Unisci (U). Se l'asta è semplice, basta aggiungerle un punto e poi spostarlo.
 - Spostare un punto cambia le lunghezze delle aste collegate, se non sono quotate.
 - I punti si agganciano alle righe della griglia. Alt sospende l'aggancio.
@@ -47,9 +48,11 @@ La sezione **Disegna** contiene gli elementi:
 - **Frecce della tastiera**: spostano la selezione di 1 mm, con Maiusc di 10 mm, con Alt di 0,1 mm. Il passo non dipende dallo zoom né dalla griglia.
   Valgono le regole del trascinamento: quote e vincoli restano rispettati e le cerniere con il vincolo Fisso stanno ferme. Un punto portato sopra un altro però non si unisce: per unirli va trascinato.
   Più passi di seguito si annullano con un solo Ctrl+Z.
-- Canc elimina la selezione. Da un punto toglie un passo alla volta: prima la cerniera a telaio (con il motore) o la guida, poi separa le aste unite in quel punto, infine elimina il punto. Un'asta che rimane con un solo punto sparisce. Togliendo la cerniera al centro di una camma sparisce anche la camma.
-  Se con un elemento va via anche un attuatore o un movimento voluto, un messaggio lo dice.
-- **Collegamenti**: il pannello dell'elemento scelto elenca a che cosa è legato, punto per punto: altre aste, telaio, guide, asole. Passa su una riga per vederlo sul foglio.
+- Canc elimina la selezione. Da un punto toglie un passo alla volta: prima la cerniera a telaio o la guida, poi separa le aste unite in quel punto, infine elimina il punto. Un'asta che rimane con un solo punto sparisce. Togliendo la cerniera al centro di una camma sparisce anche la camma.
+  Se con un elemento va via anche un motore, il centro di una trasmissione, un attuatore o un movimento voluto, un messaggio lo dice.
+- **Collegamenti**: il pannello dell'elemento scelto elenca a che cosa è legato, punto per punto: altre aste, telaio, guide, asole, camme, albero e trasmissioni. Passa su una riga per vederlo sul foglio. Se togliere un collegamento porta via altro, la riga lo dice prima.
+  Per un albero mosso da un motore c'è la **catena del moto**, per esempio «M1 → AL1 → T1 (×0,5) → AL2»: il numero dice quanti giri fa l'albero dopo per ogni giro di quello prima, con il meno se il verso si inverte.
+  Senza niente di selezionato, il pannello elenca tutti gli **alberi** con la loro catena.
   **Scollega** stacca solo quell'elemento: riceve un punto suo nella stessa posizione, mentre cerniera a telaio, guida, carichi e traiettoria restano al punto di prima se lì ci sono altri elementi.
   Le misure non cambiano, quindi funziona anche con gli elementi vincolati. Per ricollegare, trascina il punto sopra l'altro.
 - **Tasto destro**: apre un menu con i comandi adatti a quello che c'è sotto il puntatore, descritto qui sotto.
@@ -76,6 +79,35 @@ Il clic destro sceglie l'elemento sotto il puntatore e apre i suoi comandi. Se f
 - «Elimina punto» lo elimina subito, mentre Canc procede un passo alla volta.
 - Mentre disegni, il clic destro fa come Esc: interrompe l'asta, la polilinea o la quota in corso. Il successivo apre il menu.
 - Nel menu si va anche con le frecce e Invio; Esc o un clic fuori lo chiudono. Sul Mac vale anche Ctrl e clic. Sui tablet Android si apre tenendo premuto il dito, con lo strumento Seleziona.
+
+## Simboli sul foglio
+
+La **forma** dice che elemento è, il **colore** che ruolo ha. Con più livelli il contorno prende il colore del livello, la forma resta.
+
+| Simbolo | Significato |
+|---|---|
+| Perno bianco | L'elemento gira libero |
+| Perno pieno, con una tacca | Un **albero** che porta un motore, una camma, una trasmissione o più elementi. C'è una tacca verso ogni elemento calettato |
+| Anello bianco attorno al perno pieno | Sullo stesso centro c'è anche un elemento **folle** |
+| Spilla accanto al telaio | Cerniera con il vincolo **Fisso** |
+| Arco blu con una freccia | Motore a rotazione continua, nel suo verso |
+| Arco blu con due frecce | Motore avanti e indietro; con tre tacche è a posizioni |
+| Arco nero sottile | Albero trascinato da una trasmissione: non ha un motore suo |
+| Puleggia con le razze | Gira con l'albero. Senza razze è un rinvio |
+| Ruota dentata | Denti schematici, circonferenza primitiva a tratto e punto. Se i denti sono troppo fitti per lo zoom resta la circonferenza di testa |
+
+| Colore | Significato |
+|---|---|
+| Nero e grigio | I pezzi |
+| Blu | Quello che muove: motori e azionamenti elettrici |
+| Arancione | Selezione e aggancio |
+| Magenta | Quello che imponi tu: carichi, movimento voluto, traiettoria cercata |
+| Rosso | Errore |
+| Viola | Scheletro di riferimento |
+
+Le **sigle** sono in una pillola per motori (M) e alberi (AL), in un riquadro per trasmissioni e ingranaggi (T), camme (K), cilindri pneumatici (C) e attuatori elettrici (A).
+I punti hanno solo lettere: dopo Z vengono AA, AB e così via. Nei progetti salvati i nomi restano quelli che erano.
+Le sigle evitano nomi, quote e altre sigle finché c'è posto. Si nascondono da **Mostra**, con *Sigle di motori, alberi ed elementi*.
 
 ## Scheletro di riferimento
 
@@ -294,7 +326,7 @@ grafico «Corsa cilindri e attuatori» mostra le fasi.
 
 Ogni asta o camma che gira attorno a **una** cerniera a telaio sta su un **albero** con un nome: AL1, AL2 e così via. Gli elementi sullo stesso albero sono
 **calettati**: girano insieme e tengono l'angolo che hanno sul foglio, anche senza motore. Gli altri sono **folli**, cioè girano ognuno per conto suo anche se hanno la stessa cerniera.
-Il nome compare sul foglio solo dove ci sono elementi calettati.
+Il nome compare sul foglio dove l'albero porta un motore, una camma, una trasmissione o più elementi.
 
 | Per dire che | Si usa |
 |---|---|
@@ -305,6 +337,7 @@ Il nome compare sul foglio solo dove ci sono elementi calettati.
 - **Calettato su**, nel pannello di un'asta o di una camma, elenca gli alberi con lo stesso centro. **Niente: rendi folle** stacca l'elemento e gli dà un albero suo, senza motore.
 - **Un solo albero** compare scegliendo la cerniera, o più elementi con lo stesso centro: quello che scegli resta, gli altri si calettano lì. Le cerniere sovrapposte diventano una sola.
 - **Nome dell'albero** cambia il nome per tutti. Un nome già usato non si accetta: scriverlo non caletta niente.
+- Una camma disegnata dove c'è già un'asta sta nello **stesso corpo** dell'asta: girano sempre insieme, e il pannello lo dice.
 - Per cambiare l'angolo tra due elementi calettati trascina la punta di uno solo, o selezionali e scrivi l'angolo.
 
 Un albero ha **un centro solo**: elementi con cerniere in posizioni diverse non si calettano. Ha anche **al massimo un motore**: se ne incontrano due resta quello dell'albero scelto, e un messaggio
@@ -318,7 +351,7 @@ se elimini quello a cui l'avevi dato, passa a un altro calettato con lui.
 ### Motore in comune
 
 Ogni motore ha un **nome**: M1, M2 e così via. Alberi con lo stesso nome hanno lo stesso motore, anche se stanno su assi diversi o in meccanismi separati:
-moto, velocità, verso e tabella delle posizioni si cambiano da uno qualsiasi e valgono per tutti. Con più motori il nome compare anche sul foglio.
+moto, velocità, verso e tabella delle posizioni si cambiano da uno qualsiasi e valgono per tutti. Il nome compare sul foglio accanto al motore.
 
 - **Un solo motore**: compare se non c'è niente di selezionato e se selezioni elementi con motori diversi. L'elenco riporta il comando di ogni motore: quello che scegli resta, gli altri lo prendono.
 - **Motore**, nel pannello di una camma o di un'asta, sposta solo quell'elemento su un altro motore. **Un motore suo, separato** lo stacca e gli lascia il comando che aveva.
@@ -359,7 +392,7 @@ se il meccanismo non si chiude la modifica viene rifiutata, con il motivo. Le qu
 **Avvisi.** Un errore segnala pulegge che si toccano, una cinghia che non può passare o che non tocca una puleggia, e una trasmissione senza motore. Un avviso compare quando i rapporti allungano molto il ciclo:
 con 17 e 43 mm servono 43 giri del motore perché tutto torni alla partenza, e il calcolo è meno fitto. Meglio diametri con un rapporto semplice, se il progetto lo permette.
 
-- Il moto parte sempre da un motore: da un bilanciere senza motore non si può prendere. Un motore ricavato da un movimento voluto non può trascinare altri alberi.
+- Il moto parte sempre da un motore: da un bilanciere, o da un albero mosso da un cilindro, non si può prendere. In quel caso l'errore dice quale albero è già in moto e non propone un altro motore, che sarebbe di troppo. Un motore ricavato da un movimento voluto non può trascinare altri alberi.
 - Non sono calcolati lo slittamento, il tiro della cinghia sui perni, la sua inerzia e quella delle pulegge, né la resistenza.
 - **Duplica** copia la trasmissione se copi tutti i suoi centri. Altrimenti gli alberi copiati tengono un motore con la velocità che avevano.
 
@@ -380,7 +413,7 @@ Se il meccanismo non si chiude, o una quota non lo permette, non cambia niente.
 - **Sul foglio** una ruota trascinata gira attorno a quella vicina, restando a contatto. Se ne ha due vicine sta ferma: trascina una di quelle in fondo, o tutte insieme.
 - **Editor**: come per la cinghia. Lo strumento **Ruota** (F) aggiunge una ruota in fondo; dell'interasse resta da quotare solo la direzione. Si tolgono solo le ruote in fondo.
 - Se elimini il centro di una ruota in mezzo il treno si interrompe: resta il tratto più lungo, se ha almeno due ruote.
-- La circonferenza piena è quella di testa, quella a tratto e punto è la primitiva. I denti non si disegnano.
+- I denti disegnati sono schematici, senza il profilo a evolvente: servono a riconoscere le ruote e a vederle girare. La circonferenza a tratto e punto è la primitiva.
 - Un errore segnala due ruote dello stesso treno che si toccano senza ingranare. Tra ingranaggi diversi non si controlla, perché possono stare su piani diversi.
 - Non sono calcolati gioco, rendimento, inerzia delle ruote, spinta dei denti sui perni e resistenza, né le interferenze tra i denti. Sotto 17 denti il pannello ricorda il sottotaglio. Epicicloidali e ruote su bracci mobili non si possono fare.
 
@@ -389,7 +422,7 @@ Se il meccanismo non si chiude, o una quota non lo permette, non cambia niente.
 È un asse elettrico: a differenza del cilindro pneumatico va in qualsiasi posizione e segue qualsiasi curva. Ha due montaggi:
 
 - **su guida**: un carrello che muove un corsoio a guida fissa. Si comanda dal pannello del corsoio;
-- **tra due punti**: un elettrocilindro. Dal pannello di un cilindro si passa da «Cilindro pneumatico» ad «Attuatore lineare» e viceversa: il ciclo diventa una tabella.
+- **tra due punti**: un elettrocilindro. La sigla è A, come per l'attuatore su guida. Dal pannello di un cilindro si passa da «Cilindro pneumatico» ad «Attuatore lineare» e viceversa: il ciclo diventa una tabella.
   Tornando al cilindro valgono di nuovo la corsa e i tempi che aveva.
 
 Il moto si scrive in una tabella. Ogni riga è un tratto: quanto dura, a che posizione arriva e con quale legge. Le posizioni si misurano da quella disegnata,
@@ -404,7 +437,7 @@ Di solito l'azionamento muove quello che sta a valle. Qui si fa il contrario: si
 
 1. Scegli un corsoio su guida fissa, o un'asta con una sola cerniera a telaio, e premi **Imponi movimento**.
 2. Scrivi i tratti: tempo, posizione, legge. In millimetri per un corsoio, in gradi per una leva. Con **⌖** la posizione si prende con un clic sul foglio.
-3. In **Azionamento da ricavare** scegli motore, cilindro, attuatore o camma. Se c'è una camma a disco viene proposta per prima. Sul foglio le posizioni volute sono segnate in arancione.
+3. In **Azionamento da ricavare** scegli motore, cilindro, attuatore o camma. Se c'è una camma a disco viene proposta per prima. Sul foglio le posizioni volute sono segnate in magenta.
 
 Sotto la tabella compaiono corsa, velocità e accelerazione massime dell'azionamento. La curva completa è nel CSV: posizione, velocità e accelerazione istante per istante.
 Ogni azionamento segue un solo movimento; dal suo pannello, **Comandato da** passa dalla legge propria al movimento voluto. Un movimento senza azionamento è sospeso: resta scritto, ma non comanda niente.
@@ -446,7 +479,7 @@ Un punto libero nel piano ha bisogno di **due azionamenti**. Il meccanismo deve 
 | Percorso | Come si muove il punto |
 |---|---|
 | Tratti dritti | In linea retta da una posizione all'altra, con la legge scelta. Si ferma in ognuna; ripetere una posizione è una sosta |
-| Curva continua | Passa per tutte le posizioni senza fermarsi, con velocità e accelerazione senza salti. Tra una e l'altra può uscire un po' dal poligono: guarda la linea arancione |
+| Curva continua | Passa per tutte le posizioni senza fermarsi, con velocità e accelerazione senza salti. Tra una e l'altra può uscire un po' dal poligono: guarda la linea magenta |
 
 - Con due motori o attuatori servono assi controllati e coordinati tra loro. Con due camme basta un motore a giri costanti, ma il percorso è fissato nei profili.
 - Due camme su alberi diversi devono avere motori alla stessa velocità.

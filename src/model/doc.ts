@@ -369,7 +369,7 @@ export function newId(d: MechDoc, prefix: string): string {
 }
 
 /** nome del punto numero `n`: A … Z, poi A1 … Z1 */
-export const letter = (n: number) => String.fromCharCode(65 + (n % 26)) + (n >= 26 ? Math.floor(n / 26) : "");
+export const letter = (n: number): string => (n >= 26 ? letter(Math.floor(n / 26) - 1) : "") + String.fromCharCode(65 + (n % 26));
 
 export function nextPointName(d: MechDoc): string {
   const used = new Set(d.points.map((p) => p.name));
@@ -437,11 +437,23 @@ export function addCylinder(d: MechDoc, a: string, b: string): MCylinder {
   return c;
 }
 
+/** nome di un attuatore elettrico, su guida o tra due punti: A e un numero */
+export function nextActuatorName(d: MechDoc): string {
+  let n = 1;
+  while ([...d.slides, ...d.cylinders, ...d.points].some((x) => x.name === `A${n}`)) n++;
+  return `A${n}`;
+}
+/** la sigla segue il tipo, C pneumatico e A elettrico, finché è una di quelle date dal programma */
+export function retagCylinder(d: MechDoc, c: MCylinder): void {
+  if (!(c.axis ? /^C\d+$/ : /^A\d+$/).test(c.name)) return;
+  let n = 1;
+  while (d.cylinders.some((x) => x.name === `C${n}`)) n++;
+  c.name = c.axis ? nextActuatorName(d) : `C${n}`;
+}
+
 export const slideAt = (d: MechDoc, point: string) => d.slides.find((s) => s.point === point);
 export function addSlide(d: MechDoc, point: string): MSlide {
-  let n = 1;
-  while (d.slides.some((s) => s.name === `A${n}`)) n++;
-  const s: MSlide = { id: newId(d, "x"), name: `A${n}`, point, axis: { law: defaultSteps(40) } };
+  const s: MSlide = { id: newId(d, "x"), name: nextActuatorName(d), point, axis: { law: defaultSteps(40) } };
   d.slides.push(s);
   return s;
 }
@@ -722,7 +734,7 @@ export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number, keepM
     if (was) motors.set(was, name);
     d.motors.push(n); dm.set(id, n.id);
   }
-  for (const c of src.cylinders) { const n = addCylinder(d, m(c.a), m(c.b)); dm.set(c.id, n.id); Object.assign(n, structuredClone({ stroke: c.stroke, from: c.from, program: c.program, ...(c.axis ? { axis: c.axis } : {}), ...(c.layers ? { layers: c.layers } : {}) })); }
+  for (const c of src.cylinders) { const n = addCylinder(d, m(c.a), m(c.b)); dm.set(c.id, n.id); Object.assign(n, structuredClone({ stroke: c.stroke, from: c.from, program: c.program, ...(c.axis ? { axis: c.axis } : {}), ...(c.layers ? { layers: c.layers } : {}) })); retagCylinder(d, n); }
   for (const s of src.slides) { const n = addSlide(d, m(s.point)); n.axis = structuredClone(s.axis); dm.set(s.id, n.id); }
   for (const c of src.cams) dm.set(c.id, Object.assign(addCam(d, lm.get(c.link)!, m(c.pivot), m(c.point), c.roller, structuredClone(c.law)), { type: c.type, phase: c.phase, ...(c.cw ? { cw: true } : {}), ...(c.linear ? { linear: true } : {}), ...(c.base2 !== undefined ? { base2: c.base2 } : {}), ...(c.rib !== undefined ? { rib: c.rib } : {}), ...(c.mm ? { mm: true } : {}) }).id);
   for (const o of src.motions) d.motions.push({ id: newId(d, "w"), driver: dm.get(o.driver) ?? "", ...(o.second && dm.has(o.second) ? { second: dm.get(o.second)! } : {}), ...(o.smooth ? { smooth: true } : {}), on: o.on.type !== "turn" ? { type: o.on.type, point: m(o.on.point) } : { type: "turn", link: lm.get(o.on.link)!, pivot: m(o.on.pivot) }, law: structuredClone(o.law) });

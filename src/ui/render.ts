@@ -1,7 +1,7 @@
 /** Disegno del meccanismo in SVG. Coordinate in mm con Y verso il basso (−y del modello); i simboli hanno misura costante sullo schermo. */
 import { camMarks, corePoints, isDriving, linkOf, isCamBody, type MBelt, type MCam, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf } from "../model/doc";
-import { beltRun } from "../model/belts";
-import { pivotOf, shaftGroups, shaftLinks } from "../model/shafts";
+import { beltRatio, beltRun } from "../model/belts";
+import { pivotOf, shaftGroups } from "../model/shafts";
 import { lawTime, targetLaw } from "../sim/drive";
 import { camAngle, type CamMotion, camMotion, camPlace, camShape, turnOf } from "../sim/cam";
 import { features, onArc } from "../model/skeleton";
@@ -17,6 +17,8 @@ export interface RenderOptions {
   sel?: ReadonlySet<string>;
   bad?: ReadonlySet<string>;
   names?: boolean;
+  /** sigle di motori, alberi, camme, trasmissioni, cilindri e attuatori; senza, valgono come i nomi */
+  tags?: boolean;
   lengths?: boolean;
   /** traiettorie: punto, posizioni, colore */
   traces?: { points: Pt[]; color: string; closed: boolean; dashed?: boolean }[];
@@ -74,6 +76,14 @@ function hatched(x0: number, x1: number, y: number, k: number): string {
   return `<path class="m-hatch" stroke-width="${f(k)}" d="${h}"/><path class="m-thin" stroke-width="${f(1.4 * k)}" d="M${f(x0)} ${f(y)}H${f(x1)}"/>`;
 }
 
+interface Box { x: number; y: number; w: number; h: number }
+/** centro della quota di un'asta: di fianco, dal lato che sta in alto */
+function lengthSpot(doc: MechDoc, l: MechDoc["links"][number], pos: (id: string) => Pt, k: number): Pt {
+  const [a, b] = corePoints(doc, l).map(pos) as [Pt, Pt], L = Math.hypot(a.x - b.x, a.y - b.y) || 1, up = b.x < a.x ? -1 : 1;
+  const away = Math.max(0, ...doc.slots.filter((x) => x.link === l.id).map((x) => x.width / 2)) + 17 * k;
+  return { x: (a.x + b.x) / 2 - ((b.y - a.y) / L) * up * away, y: (a.y + b.y) / 2 + ((b.x - a.x) / L) * up * away };
+}
+
 export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOptions): string {
   const { k } = o, sel = o.sel ?? new Set<string>();
   const out: string[] = [];
@@ -88,6 +98,9 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
   const wash = (body: string) => (body ? `<g class="m-tint" opacity="0.4">${body}</g>` : "");
   const shown = <T extends { id: string }>(list: T[]) => (o.show ? list.filter((e) => o.show!.has(e.id)) : list);
 
+  const tags: { text: string; cls: string; at: Pt[] }[] = [];
+  /** sigla di un elemento; `at` sono i posti possibili, dal preferito */
+  const tag = (text: string, cls: string, at: Pt[]) => { if (o.tags ?? o.names !== false) tags.push({ text, cls, at }); };
   // le camme stanno sotto a tutto: il profilo è un corpo rigido che gira con il suo segno
   const rollers = new Set(doc.cams.map((c) => c.point)), marks = camMarks(doc);
   for (const c of shown(doc.cams)) {
@@ -117,7 +130,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     out.push(`<g transform="translate(${f(p0.x)} ${f(-p0.y)}) rotate(${f(-g.on.angle)})">${hatched(lo - 26 * k, hi + 26 * k, 9 * k, k)}</g>`);
   }
 
-  const drivers = new Set(doc.motors.flatMap((m) => shaftLinks(doc, m.link).map((l) => l.id))), ends = slotEnds(doc);
+  const ends = slotEnds(doc);
   const pathIn = (s: MechDoc["slots"][number]) => slotPath(pos(s.a), pos(s.b), s.c ? pos(s.c) : undefined);
   // i corpi grandi sotto, le aste sopra
   for (const l of [...shown(doc.links)].sort((a, b) => b.points.length - a.points.length)) {
@@ -141,7 +154,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
       if (lo < -0.01 * k || hi > L + 0.01 * k || Math.abs(h) > 0.01 * k) s += stroke(`m-edge${bad}`, 7.4 * k, rail, tint[0]);
       s += stroke("m-slot", 5 * k, rail);
     }
-    out.push(`<g class="m-link${drivers.has(l.id) ? " driver" : ""}${sel.has(l.id) ? " sel" : ""}">${s}</g>`);
+    out.push(`<g class="m-link${sel.has(l.id) ? " sel" : ""}">${s}</g>`);
   }
 
   for (const c of shown(doc.cylinders)) {
@@ -158,10 +171,8 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
       `<path class="m-edge" stroke-width="${f(4 * k)}" stroke-linecap="butt"${ink} d="M${f(x)} ${f(-h)}V${f(h)}"/>` +
       // un asse elettrico ha il motore di fianco alla camicia
       `${c.axis ? `<rect class="m-drive" stroke-width="${w}" x="${f(ear)}" y="${f(-h - 11 * k)}" width="${f(Math.min(18 * k, end - ear))}" height="${f(11 * k)}"/>` : ""}</g>`);
-    if (o.names !== false) {
-      const m = (ear + end) / 2 / (L || 1), ux = -(b.y - a.y) / (L || 1), uy = (b.x - a.x) / (L || 1), up = uy < 0 ? -1 : 1;
-      out.push(`<text class="m-len" x="${f(a.x + (b.x - a.x) * m + ux * up * 21 * k)}" y="${f(-(a.y + (b.y - a.y) * m + uy * up * 21 * k) + 4 * k)}" font-size="${f(12 * k)}" stroke-width="${f(3 * k)}">${esc(c.name)}</text>`);
-    }
+    const m = (ear + end) / 2 / (L || 1), ux = -(b.y - a.y) / (L || 1), uy = (b.x - a.x) / (L || 1), up = uy < 0 ? -1 : 1, away = (c.axis ? 32 : 21) * k;
+    tag(c.name, "elem", [{ x: a.x + (b.x - a.x) * m + ux * up * away, y: a.y + (b.y - a.y) * m + uy * up * away }]);
   }
   for (const c of shown(doc.cams)) {
     const m = camMotion(doc, c), on = sel.has(c.id) ? " sel" : "";
@@ -187,7 +198,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
   for (const p of shown(doc.points)) {
     const q = pos(p.id);
     if (p.kind === "ground") {
-      out.push(`<g transform="translate(${f(q.x)} ${f(-q.y)})"><path class="m-block" stroke-linejoin="round" stroke-width="${f(1.4 * k)}" d="M0 0L${f(-9 * k)} ${f(15 * k)}H${f(9 * k)}Z"/>${hatched(-14 * k, 14 * k, 15 * k, k)}</g>`);
+      out.push(`<g transform="translate(${f(q.x)} ${f(-q.y)})"><path class="m-block" stroke-linejoin="round" stroke-width="${f(1.4 * k)}" d="M0 0L${f(-9 * k)} ${f(15 * k)}H${f(9 * k)}Z"/>${hatched(-14 * k, 14 * k, 15 * k, k)}${p.locked ? `<path class="m-block" stroke-linejoin="round" stroke-width="${f(1.5 * k)}" d="M${f(18 * k)} ${f(5 * k)}h${f(10 * k)}M${f(20 * k)} ${f(5 * k)}v${f(-9 * k)}h${f(6 * k)}v${f(9 * k)}M${f(23 * k)} ${f(5 * k)}v${f(9 * k)}"/>` : ""}</g>`);
     }
   }
   // attuatore su guida: il motore a un capo, la vite lungo la corsa e il carrello
@@ -198,7 +209,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     for (let x = lo + 3 * k; x < hi - 3 * k; x += 5 * k) screw += `M${f(x)} ${f(-14.5 * k)}l${f(3 * k)} ${f(-5 * k)}`;
     out.push(`<g class="m-axis${sel.has(s.point) ? " sel" : ""}" transform="translate(${f(p0.x)} ${f(-p0.y)}) rotate(${f(-a)})"><path stroke-width="${f(k)}" d="M${f(lo)} ${f(-14.5 * k)}H${f(hi)}M${f(lo)} ${f(-19.5 * k)}H${f(hi)}${screw}"/>` +
       `<rect class="m-drive" stroke-width="${f(1.4 * k)}" x="${f(lo - 16 * k)}" y="${f(-24 * k)}" width="${f(16 * k)}" height="${f(14 * k)}"/><rect class="m-drive" stroke-width="${f(1.4 * k)}" x="${f(at - 8 * k)}" y="${f(-22 * k)}" width="${f(16 * k)}" height="${f(13 * k)}"/></g>`);
-    if (o.names !== false) out.push(`<text class="m-len" x="${f(p0.x + (lo - 8 * k) * Math.cos(th) - 34 * k * -Math.sin(th))}" y="${f(-(p0.y + (lo - 8 * k) * Math.sin(th) + 34 * k * Math.cos(th)) + 4 * k)}" font-size="${f(12 * k)}" text-anchor="middle" stroke-width="${f(3 * k)}">${esc(s.name)}</text>`);
+    tag(s.name, "elem", [{ x: p0.x + (lo - 8 * k) * Math.cos(th) - 34 * k * Math.sin(th), y: p0.y + (lo - 8 * k) * Math.sin(th) + 34 * k * Math.cos(th) }]);
   }
   // movimenti voluti: le posizioni da raggiungere, unite dalla corsa
   if (o.motions) for (const m of shown(doc.motions)) {
@@ -216,24 +227,37 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
       out.push(`<g class="${cls}"><path stroke-width="${f(1.8 * k)}" d="${pathOf(Array.from({ length: n + 1 }, (_, i) => on(lo + (span * i) / n)), false)}${stops.map((x) => pathOf([on(x, R - 5 * k), on(x, R + 5 * k)], false)).join("")}"/></g>`);
     }
   }
+  // motori e alberi trascinati: l'arco sta sopra la cerniera, così non copre il telaio
+  const arcs = new Set<string>();
   for (const m of shown(doc.motors)) {
-    const q = pos(m.pivot), r = 17 * k, c = Math.cos(0.6) * r, s = Math.sin(0.6) * r, ccw = (m.law ? m.law.find((s) => s.to)?.to ?? 1 : m.swing ? m.swing.angle : m.rpm) >= 0 ? 1 : -1;
-    // arco da −34° a 214° con la freccia dalla parte del verso di rotazione
-    out.push(`<g${m.belt ? ' class="m-driven"' : ""} transform="translate(${f(q.x)} ${f(-q.y)}) scale(${ccw} 1)"><path class="m-motor" stroke-width="${f(2.2 * k)}" d="M${f(c)} ${f(s)}A${f(r)} ${f(r)} 0 1 0 ${f(-c)} ${f(s)}"/>` +
-      `<path class="m-motor-tip" d="M${f(-c + 5 * k)} ${f(s + 6.5 * k)}L${f(-c - 6 * k)} ${f(s + 1 * k)}L${f(-c + 3.5 * k)} ${f(s - 4 * k)}Z"/></g>`);
+    const q = pos(m.pivot), first = m.law ? m.law.find((x) => x.to)?.to ?? 1 : m.swing ? m.swing.angle : m.rpm, ccw = first >= 0 ? 1 : -1, key = `${f(q.x)} ${f(q.y)} ${!!m.belt} ${ccw}`;
+    if (arcs.has(key)) continue;
+    arcs.add(key);
+    const r = m.belt ? 19 : 21, x = Math.cos(0.18) * r, y = Math.sin(0.18) * r, tip = (s: number) => `<path class="m-motor-tip" d="M${f(s * (x + 5.2))} ${f(y - 3.4)}L${f(s * (x - 5.2))} ${f(y - 3.4)}L${f(s * x)} ${f(y + 5)}Z"/>`;
+    // avanti e indietro: una freccia per capo; a posizioni: anche le tacche
+    const ticks = m.law && !m.belt ? [-1, 0, 1].map((n) => { const t = -Math.PI / 2 + n * 0.6, c = Math.cos(t), s = Math.sin(t); return `M${f(c * (r - 4))} ${f(s * (r - 4))}L${f(c * (r + 4))} ${f(s * (r + 4))}`; }).join("") : "";
+    out.push(`<g${m.belt ? ' class="m-driven"' : ""} transform="translate(${f(q.x)} ${f(-q.y)}) scale(${f(k * ccw)} ${f(k)})"><path class="m-motor" stroke-width="${m.belt ? 1.4 : 2.6}" d="M${f(x)} ${f(y)}A${r} ${r} 0 0 0 ${f(-x)} ${f(y)}${ticks}"/>${tip(-1)}${m.swing || m.law ? tip(1) : ""}</g>`);
   }
-  // con più motori il nome dice quali alberi hanno lo stesso comando; quello dell'albero dice che lì ci sono elementi calettati
-  const keyed = o.names === false ? [] : shaftGroups(doc).filter((g) => g.length > 1 && (!o.show || g.some((l) => o.show!.has(l.id))));
-  const own = doc.motors.filter((m) => !m.belt);
-  if (o.names !== false && (own.length > 1 || keyed.length)) {
-    const at = new Map<string, { q: Pt; names: Set<string> }>();
-    const label = (point: string, name: string | undefined) => { const q = pos(point), key = `${f(q.x)} ${f(q.y)}`, e = at.get(key) ?? { q, names: new Set<string>() }; at.set(key, e); if (name) e.names.add(name); };
-    if (own.length > 1) for (const m of shown(own)) label(m.pivot, m.name);
-    for (const g of keyed) label(pivotOf(doc, g[0]!)!, g[0]!.shaft);
-    for (const { q, names } of at.values()) out.push(`<text class="m-name m-motor-name" text-anchor="end" x="${f(q.x - 19 * k)}" y="${f(-q.y - 9 * k)}" font-size="${f(12.5 * k)}" stroke-width="${f(3.5 * k)}">${esc([...names].join(", "))}</text>`);
+  // un albero che porta qualcosa ha il perno pieno, con una tacca verso ogni elemento calettato
+  const axles = shaftGroups(doc).filter((g) => {
+    const ids = new Set(g.map((l) => l.id));
+    return (!o.show || g.some((l) => o.show!.has(l.id))) && (g.length > 1 || doc.motors.some((m) => ids.has(m.link)) || doc.cams.some((c) => ids.has(c.link)) || doc.belts.some((b) => b.wheels.some((w) => w.link && ids.has(w.link))));
+  });
+  const hubs = new Set<string>();
+  for (const g of axles) {
+    const at = pivotOf(doc, g[0]!)!, q = pos(at);
+    if (!hubs.has(at) && doc.links.some((l) => !g.includes(l) && pivotOf(doc, l) === at && (!o.show || o.show.has(l.id)))) out.push(`<circle class="m-ring" cx="${f(q.x)}" cy="${f(-q.y)}" r="${f(9 * k)}" stroke-width="${f(1.4 * k)}"/>`);
+    hubs.add(at);
+    for (const l of g) {
+      const far = pos(l.points.find((p) => p !== at)!), L = Math.hypot(far.x - q.x, far.y - q.y) || 1;
+      out.push(`<path class="m-key" stroke-width="${f(4.4 * k)}" d="M${f(q.x)} ${f(-q.y)}l${f(((far.x - q.x) / L) * 14 * k)} ${f((-(far.y - q.y) / L) * 14 * k)}"/>`);
+    }
   }
   for (const p of shown(doc.points)) {
     const q = pos(p.id), color = o.colors?.get(p.id);
+    if (hubs.has(p.id)) { out.push(`<circle class="m-shaft${sel.has(p.id) ? " sel" : ""}${o.bad?.has(p.id) ? " m-bad" : ""}" cx="${f(q.x)}" cy="${f(-q.y)}" r="${f(5.4 * k)}" stroke-width="${f(1.4 * k)}"/>`); continue; }
+    // la tacca dell'albero dice già com'è girata la camma
+    if (marks.has(p.id) && !sel.has(p.id)) continue;
     if (marks.has(p.id) || (ends.has(p.id) && !color && linksAt(doc, p.id).length < 2)) {
       out.push(`<path class="m-mark${sel.has(p.id) ? " sel" : ""}" stroke-width="${f(1.4 * k)}" d="M${f(q.x - 4 * k)} ${f(-q.y)}h${f(8 * k)}M${f(q.x)} ${f(-q.y - 4 * k)}v${f(8 * k)}"/>`);
       continue;
@@ -258,12 +282,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     front.push(`<path class="m-vec" stroke="${v.color}" stroke-width="${f(2 * k)}" d="M${f(v.at.x)} ${f(-v.at.y)}L${f(x)} ${f(y)}"/><path fill="${v.color}" d="M${f(x + ux * s)} ${f(y + uy * s)}L${f(x - uy * s * 0.5)} ${f(y + ux * s * 0.5)}L${f(x + uy * s * 0.5)} ${f(y - ux * s * 0.5)}Z"/>`);
   }
   if (o.lengths) for (const l of shown(doc.links)) if (!isCamBody(doc, l) && corePoints(doc, l).length === 2) {
-    const [a, b] = corePoints(doc, l).map(pos) as [Pt, Pt], L = Math.hypot(a.x - b.x, a.y - b.y) || 1;
-    // accanto all'asta, dal lato che sta in alto
-    let nx = -(b.y - a.y) / L, ny = (b.x - a.x) / L;
-    if (ny < 0) { nx = -nx; ny = -ny; }
-    const away = Math.max(0, ...doc.slots.filter((x) => x.link === l.id).map((x) => x.width / 2)) + 17 * k;
-    const x = (a.x + b.x) / 2 + nx * away, y = (a.y + b.y) / 2 + ny * away;
+    const [a, b] = corePoints(doc, l).map(pos) as [Pt, Pt], L = Math.hypot(a.x - b.x, a.y - b.y), { x, y } = lengthSpot(doc, l, pos, k);
     out.push(`<text class="m-len" x="${f(x)}" y="${f(-y + 4 * k)}" font-size="${f(11.5 * k)}" stroke-width="${f(3 * k)}">${fmt(L, 1)}</text>`);
   }
   if (o.locks) for (const l of shown(doc.links)) if (isDefined(doc, l.id)) {
@@ -282,6 +301,36 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const q = pos(p.id), key = `${f(q.x)} ${f(q.y)}`, over = stacked.get(key) ?? 0;
     stacked.set(key, over + 1);
     out.push(`<text class="m-name" x="${f(q.x + 9 * k)}" y="${f(-q.y - (9 + 13 * over) * k)}" font-size="${f(12.5 * k)}" stroke-width="${f(3.5 * k)}">${esc(p.name)}</text>`);
+  }
+  if (o.tags ?? o.names !== false) {
+    // i posti si scelgono sul disegno fermo: in simulazione le sigle non saltano da un lato all'altro
+    const still = (id: string): Pt => pointOf(doc, id)!, spots = (c: Pt, ...d: [number, number][]) => d.map(([x, y]) => ({ x: c.x + x * k, y: c.y + y * k })), done = new Set<string>();
+    for (const m of shown(doc.motors)) if (!m.belt) tag(m.name ?? "", "motor", spots(still(m.pivot), [-37, 21], [37, 21], [0, 36], [-44, 0], [44, 0]));
+    for (const g of axles) {
+      const at = pivotOf(doc, g[0]!)!, key = `${at} ${g[0]!.shaft}`;
+      if (!done.has(key)) { done.add(key); tag(g[0]!.shaft ?? "", "", spots(still(at), [0, -34], [-42, -14], [42, -14], [0, -54], [-42, 6], [42, 6])); }
+    }
+    for (const c of shown(doc.cams)) {
+      const m = camMotion(doc, c), O = still(c.pivot);
+      if (m && m.base > 0) tag(c.name, "elem", m.linear ? spots(O, [-30, -24], [30, -24]) : [[-0.62, -0.58], [0.62, -0.58], [-0.62, 0.58], [0.62, 0.58]].map(([x, y]) => ({ x: O.x + x! * Math.max(m.base, 50 * k), y: O.y + y! * Math.max(m.base, 50 * k) })));
+    }
+    for (const b of shown(doc.belts)) {
+      const [v, w] = b.wheels as [MBelt["wheels"][number], MBelt["wheels"][number]], P = still(v.point), Q = still(w.point), run = b.module ? "" : beltRun(doc, b);
+      if (typeof run === "string") {
+        // accanto al punto di contatto degli ingranaggi, o a metà dell'interasse
+        const t = b.module ? v.d / (v.d + w.d) : 0.5, c = { x: P.x + (Q.x - P.x) * t, y: P.y + (Q.y - P.y) * t }, L = Math.hypot(Q.x - P.x, Q.y - P.y) || 1, h = (b.module ? Math.min(v.d, w.d) / 2 : 0) + 14 * k, n = { x: (-(Q.y - P.y) / L) * h, y: ((Q.x - P.x) / L) * h }, up = n.y < 0 ? -1 : 1;
+        tag(b.name, "elem", [up, -up].map((s) => ({ x: c.x + s * n.x, y: c.y + s * n.y })));
+      } else tag(b.name, "elem", run.stops.flatMap((x, i, all) => { const y = all[(i + 1) % all.length]!; return [0.5, 0.35, 0.65].map((t) => ({ x: x.to.x + (y.from.x - x.to.x) * t, y: x.to.y + (y.from.y - x.to.y) * t })); }));
+    }
+    const taken: Box[] = [...shown(doc.points).filter((p) => p.kind === "ground").map((p) => ({ x: p.x, y: p.y - 6 * k, w: 30 * k, h: 26 * k })),
+      ...(o.names === false ? [] : shown(doc.points).filter((p) => !marks.has(p.id) && !ends.has(p.id)).map((p) => ({ x: p.x + 14 * k, y: p.y + 13 * k, w: 12 * k, h: 13 * k }))),
+      ...shown(doc.links).filter((l) => !isCamBody(doc, l) && corePoints(doc, l).length === 2).map((l) => { const c = lengthSpot(doc, l, still, k); return { ...c, w: 34 * k, h: 13 * k }; })];
+    for (const t of tags) {
+      const w = 7.4 * t.text.length + 10, hits = (p: Pt) => taken.filter((b) => Math.abs(b.x - p.x) < (b.w + w * k) / 2 && Math.abs(b.y - p.y) < (b.h + 17 * k) / 2).length;
+      const p = t.at.reduce((a, b) => (hits(b) < hits(a) ? b : a));
+      taken.push({ x: p.x, y: p.y, w: w * k, h: 17 * k });
+      out.push(`<g class="m-tag${t.cls ? ` ${t.cls}` : ""}" transform="translate(${f(p.x)} ${f(-p.y)}) scale(${f(k)})"><rect x="${f(-w / 2)}" y="-8.5" width="${f(w)}" height="17" rx="${t.cls === "elem" ? 3 : 8.5}"/><text y="4" text-anchor="middle" font-size="11.5">${esc(t.text)}</text></g>`);
+    }
   }
   return out.join("") + (o.over ?? "") + front.join("");
 }
@@ -310,11 +359,16 @@ export function followerShape(doc: MechDoc, c: MCam, m: CamMotion, pos: (id: str
 /** pulegge e cinghia in scala. Una razza segue l'albero; un rinvio non ne ha */
 export function drawBelt(doc: MechDoc, b: MBelt, pos: (id: string) => Pt, k: number, on: boolean, hurt: boolean): string {
   const run = beltRun(doc, b), m = b.module;
-  const wheels = b.wheels.map((w) => {
-    const q = pos(w.point), r = w.d / 2, l = w.link ? linkOf(doc, w.link) : undefined, far = l?.points.find((p) => p !== w.point), p0 = far && pointOf(doc, far)!, c0 = pointOf(doc, w.point)!;
-    const now = far && pos(far), turn = now && p0 ? Math.atan2(now.y - q.y, now.x - q.x) - Math.atan2(p0.y - c0.y, p0.x - c0.x) : 0;
-    const spokes = l ? [0, 1, 2].map((i) => { const t = turn + Math.PI / 2 + (i * 2 * Math.PI) / 3; return `M0 0L${f(r * Math.cos(t))} ${f(-r * Math.sin(t))}`; }).join("") : "";
-    if (m) return drawGear(q, r, m, !!w.ring, l ? turn : null, k);
+  const turnAt = (w: MBelt["wheels"][number]): number | null => {
+    const far = w.link && linkOf(doc, w.link)?.points.find((p) => p !== w.point);
+    if (!far) return null;
+    const p0 = pointOf(doc, far)!, c0 = pointOf(doc, w.point)!, q = pos(w.point), now = pos(far);
+    return Math.atan2(now.y - q.y, now.x - q.x) - Math.atan2(p0.y - c0.y, p0.x - c0.x);
+  };
+  const phases = m ? gearPhases(doc, b, b.wheels.map(turnAt)) : [];
+  const wheels = b.wheels.map((w, i) => {
+    const q = pos(w.point), r = w.d / 2, turn = turnAt(w), spokes = turn !== null ? [0, 1, 2].map((i) => { const t = turn + Math.PI / 2 + (i * 2 * Math.PI) / 3; return `M0 0L${f(r * Math.cos(t))} ${f(-r * Math.sin(t))}`; }).join("") : "";
+    if (m) return drawGear(q, r, m, w.z!, !!w.ring, phases[i]!, turn, k);
     return `<g transform="translate(${f(q.x)} ${f(-q.y)})"><circle class="m-pulley" stroke-width="${f(1.4 * k)}" r="${f(r)}"/>${spokes ? `<path class="m-spoke" stroke-width="${f(1.2 * k)}" d="${spokes}"/>` : ""}</g>`;
   });
   if (m) return `<g class="m-belt m-gears${on ? " sel" : ""}${hurt ? " bad" : ""}">${wheels.join("")}</g>`;
@@ -330,11 +384,26 @@ export function drawBelt(doc: MechDoc, b: MBelt, pos: (id: string) => Pt, k: num
   } else belt = pathOf(b.wheels.map((w) => pos(w.point)), b.wheels.length > 2);
   return `<g class="m-belt${on ? " sel" : ""}${hurt ? " bad" : ""}">${wheels.join("")}<path class="m-strap" stroke-width="${f(2.6 * k)}"${typeof run === "string" ? ` stroke-dasharray="${f(6 * k)} ${f(5 * k)}"` : ""} d="${belt}"/></g>`;
 }
-/** ruota dentata: circonferenza di testa piena e primitiva a tratto e punto. Le razze, o le tacche di una corona, seguono l'albero */
-function drawGear(q: Pt, r: number, m: number, ring: boolean, turn: number | null, k: number): string {
-  const tip = ring ? Math.max(r - m, r / 2) : r + m, rim = r + 3 * m, disc = (x: number) => `M${f(x)} 0A${f(x)} ${f(x)} 0 1 0 ${f(-x)} 0A${f(x)} ${f(x)} 0 1 0 ${f(x)} 0Z`;
-  const spokes = turn === null ? "" : [0, 1, 2].map((i) => { const t = turn + Math.PI / 2 + (i * 2 * Math.PI) / 3, c = Math.cos(t), s = -Math.sin(t), a = ring ? r : 0, z = ring ? rim : tip; return `M${f(a * c)} ${f(a * s)}L${f(z * c)} ${f(z * s)}`; }).join("");
-  return `<g transform="translate(${f(q.x)} ${f(-q.y)})"><path class="m-pulley" fill-rule="evenodd" stroke-width="${f(1.4 * k)}" d="${ring ? disc(rim) + disc(tip) : disc(tip)}"/><circle class="m-pitch" stroke-width="${f(1.1 * k)}" stroke-dasharray="${f(9 * k)} ${f(3 * k)} ${f(1.5 * k)} ${f(3 * k)}" r="${f(r)}"/>${spokes ? `<path class="m-spoke" stroke-width="${f(1.2 * k)}" d="${spokes}"/>` : ""}</g>`;
+/** angolo di un dente di ogni ruota, perché i denti di due ruote vicine si alternino. Un rinvio gira come lo fanno girare le vicine */
+function gearPhases(doc: MechDoc, b: MBelt, turns: (number | null)[]): number[] {
+  const w = b.wheels, turn = [...turns], out = [0];
+  for (let i = 1; i < w.length; i++) if (turn[i] === null && turn[i - 1] !== null) turn[i] = turn[i - 1]! * beltRatio(w[i - 1]!, w[i]!);
+  for (let i = w.length - 2; i >= 0; i--) if (turn[i] === null && turn[i + 1] !== null) turn[i] = turn[i + 1]! * beltRatio(w[i + 1]!, w[i]!);
+  for (let i = 1; i < w.length; i++) {
+    const v = w[i - 1]!, x = w[i]!, p = pointOf(doc, v.point)!, q = pointOf(doc, x.point)!, line = Math.atan2(q.y - p.y, q.x - p.x), inner = v.ring || x.ring;
+    // direzione del contatto vista da ciascun centro: con una corona è la stessa per tutti e due
+    const from = x.ring ? line + Math.PI : line, to = inner ? from : line + Math.PI, u = ((from - out[i - 1]!) * v.z!) / (2 * Math.PI);
+    out.push(to - ((inner ? u + 0.5 : 0.5 - u) * 2 * Math.PI) / x.z!);
+  }
+  return out.map((p, i) => p + (turn[i] ?? 0));
+}
+/** ruota dentata: denti schematici e primitiva a tratto e punto. Se i denti sono troppo fitti per vederli resta la circonferenza di testa. Le razze, o le tacche di una corona, seguono l'albero */
+function drawGear(q: Pt, r: number, m: number, z: number, ring: boolean, phase: number, turn: number | null, k: number): string {
+  const tip = ring ? Math.max(r - m, r / 2) : r + m, root = ring ? r + 1.2 * m : Math.max(r - 1.2 * m, r / 2), rim = r + 3 * m, disc = (x: number) => `M${f(x)} 0A${f(x)} ${f(x)} 0 1 0 ${f(-x)} 0A${f(x)} ${f(x)} 0 1 0 ${f(x)} 0Z`;
+  const at = (R: number, t: number) => `${f(R * Math.cos(t))} ${f(-R * Math.sin(t))}`, h = Math.PI / z, fine = Math.PI * m < 5 * k;
+  const edge = fine ? disc(tip) : `M${Array.from({ length: z }, (_, i) => { const c = phase + 2 * h * i; return [at(root, c - 0.7 * h), at(tip, c - 0.27 * h), at(tip, c + 0.27 * h), at(root, c + 0.7 * h)].join("L"); }).join("L")}Z`;
+  const spokes = turn === null ? "" : [0, 1, 2].map((i) => { const t = turn + Math.PI / 2 + (i * 2 * Math.PI) / 3; return `M${at(ring ? root : 0, t)}L${at(ring ? rim : root, t)}`; }).join("");
+  return `<g transform="translate(${f(q.x)} ${f(-q.y)})"><path class="m-pulley" fill-rule="evenodd" stroke-linejoin="round" stroke-width="${f(1.3 * k)}" d="${ring ? disc(rim) : ""}${edge}"/><circle class="m-pitch" stroke-width="${f(1.1 * k)}" stroke-dasharray="${f(9 * k)} ${f(3 * k)} ${f(1.5 * k)} ${f(3 * k)}" r="${f(r)}"/>${spokes ? `<path class="m-spoke" stroke-width="${f(1.2 * k)}" d="${spokes}"/>` : ""}</g>`;
 }
 /** ingombro delle pulegge */
 export const beltExtent = (doc: MechDoc): Pt[] => doc.belts.flatMap((b) => b.wheels.flatMap((w) => { const p = pointOf(doc, w.point)!, r = w.d / 2 + (b.module ?? 0) * (w.ring ? 3 : 1); return [{ x: p.x - r, y: p.y - r }, { x: p.x + r, y: p.y + r }]; }));

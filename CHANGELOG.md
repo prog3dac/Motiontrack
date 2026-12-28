@@ -3,6 +3,19 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.27.0 · 2026-12-28
+
+- **Collegamenti completi**: ogni pannello elenca anche albero, trasmissioni e rinvii. Senza niente di selezionato c'è l'elenco degli **alberi**.
+- **Catena del moto** in una riga, per esempio «M1 → AL1 → T1 (×0,5) → AL2»: si vede da dove arriva il moto e con quale rapporto.
+- **Nuovi simboli**: l'albero è un perno pieno con una tacca verso ogni elemento calettato, un anello bianco segnala un elemento folle, l'arco del motore distingue rotazione, avanti e indietro e posizioni. Gli ingranaggi hanno i denti.
+- **Un significato per colore**: blu quello che muove, arancione la selezione, magenta carichi e movimento voluto. Le traiettorie usano blu e arancione per ultimi.
+- **Sigle** sul foglio per motori, alberi, camme, trasmissioni, cilindri e attuatori. Si nascondono da **Mostra**.
+- Il **motore** su una cerniera con più elementi folli chiede quale albero muovere. Prima sceglieva da solo.
+- Se togliendo una cerniera spariscono un motore o il centro di una trasmissione, il pannello lo dice prima e un messaggio lo conferma.
+- Una **camma** nello stesso corpo di un'asta lo dice, invece di «gira da solo».
+- Una trasmissione che parte da un albero già mosso dal meccanismo non consiglia più un motore di troppo.
+- I punti dopo Z si chiamano AA, AB: A1 e C1 restano ad attuatori e cilindri. Un elettrocilindro nuovo si chiama A1, non C1. I nomi già salvati non cambiano.
+
 ## 0.26.0 · 2026-12-28
 
 - **Ingranaggi** (I) tra due o più alberi, con **modulo** e **numero di denti**. Due ruote esterne girano al contrario; un rinvio in mezzo rimette lo stesso verso.
