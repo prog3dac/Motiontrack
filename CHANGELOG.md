@@ -3,6 +3,18 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.34.0 · 2026-12-28
+
+- **Pulegge e ruote dentate si montano su alberi e supporti che ci sono già**: non ne portano più uno con sé. Nel vuoto un messaggio dice di mettere prima il supporto; su un supporto vuoto nasce l'albero.
+- **Montata su**, nel pannello di ogni ruota, elenca tutti gli alberi del disegno: scegliendone uno la ruota ci passa, anche su un altro supporto. Prima bisognava eliminare la trasmissione e ridisegnarla.
+- **L'interasse degli ingranaggi lo danno modulo e denti**, che non si adattano più al posto dei supporti. Disegnandoli si scrivono prima i dati, e si legge l'interasse e quale supporto si sposta.
+- Si sposta il supporto senza **Fisso**. Se sono fissi tutti e due la modifica è rifiutata, e il messaggio dice quale interasse serve.
+- **Cambia modulo e denti insieme** permette un altro rapporto anche tra due supporti fissi, se l'interasse resta quello.
+- Passando a **corona interna** i denti restano quelli scritti e cambia l'interasse. Se la corona non ha più denti della ruota vicina la modifica è rifiutata.
+- Eliminando una trasmissione, o togliendone un centro, restano sul foglio i supporti e anche gli alberi vuoti.
+- Nell'**Editor** un centro nuovo si aggiunge solo su un supporto che c'è già.
+- I progetti di prima si aprono come erano.
+
 ## 0.33.0 · 2026-12-28
 
 - **Trasmissioni flessibili e ingranaggi hanno un livello loro**: si sceglie dal loro pannello, con le stesse spunte di aste e cilindri. Prima seguivano gli elementi collegati e non si potevano nascondere da soli.

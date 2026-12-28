@@ -108,6 +108,10 @@ export function setWheel(d: MechDoc, w: MBeltWheel, shaft: string | null): void 
   }
   alignShafts(d);
 }
+/** le ruote se ne vanno, i loro alberi no: quelli che non portano elementi restano sul foglio, vuoti */
+export function leaveShafts(d: MechDoc, wheels: MBeltWheel[]): void {
+  for (const w of wheels) { const s = shaftOf(d, w.shaft); if (s && !linksOn(d, s.id).length) s.keep = true; }
+}
 /** ogni ruota sta su un albero: quella che non ne ha uno diventa un rullo folle, con un albero suo */
 export function seatRollers(d: MechDoc): void {
   for (const b of d.belts) for (const w of b.wheels) if (!shaftOf(d, w.shaft) && pointOf(d, w.point)?.kind === "ground") { w.idle = true; w.shaft = addShaft(d, w.point).id; }

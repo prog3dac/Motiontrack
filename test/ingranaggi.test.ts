@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { addBelt, addWheel, alignBelts, beltRun } from "../src/model/belts";
 import { addLink, addPoint, emptyDoc, linkOf, type MBeltWheel, type MechDoc, mergeDoc, parseDoc, pointOf, removeItems, setLoad } from "../src/model/doc";
-import { gearsFor, orbit, teethAt } from "../src/model/gears";
+import { orbit } from "../src/model/gears";
 import { nameMotors } from "../src/model/motors";
 import { motorAt } from "../src/model/shafts";
 import { analyse } from "../src/sim/analysis";
-import { applyBelt, applyGears, type Moved } from "../src/sim/apply";
+import { applyBelt, applyGears, applyMount, type Moved } from "../src/sim/apply";
 import { computeCycle } from "../src/sim/cycle";
 import { computeForces, driverTotals } from "../src/sim/forces";
 import { addConstraint, beltHolds, beltShape, freedom, meshShape, newDimension, solveShape, turnBelt } from "../src/sim/sketch";
@@ -91,21 +91,22 @@ describe("ingranaggi: interassi", () => {
     expect(pointOf(r.doc, ground[2]!)).toMatchObject({ x: 70, y: 60 });
     expect(errors(r.doc)).toEqual([]);
   });
-  it("Fisso comanda: si sposta l'altra ruota, e con due ferme il messaggio dice quanti denti servono", () => {
+  it("Fisso comanda: si sposta l'altra ruota, e con due ferme il messaggio dice quale interasse serve", () => {
     const { d, ground, wheel } = shafts([[0, 0], [60, 0]]);
     addBelt(d, [wheel(0, 20), wheel(1, 40)], 2);
     pointOf(d, ground[1]!)!.locked = true;
     expect(pointOf(ok(applyGears(d, "t1", teeth(1, 50))).doc, ground[0]!)!.x).toBeCloseTo(-10, 6);
     pointOf(d, ground[0]!)!.locked = true;
-    expect(applyGears(d, "t1", teeth(1, 50))).toMatch(/somma dei denti deve essere 60/);
+    expect(applyGears(d, "t1", teeth(1, 50))).toMatch(/interasse tra A e C è 70 mm.*Fisso a 60 mm/);
     expect(ok(applyGears(d, "t1", (b) => { b.wheels[0]!.z = 30; b.wheels[1]!.z = 30; })).moved).toEqual([]);
   });
-  it("proposte: modulo unificato che cambia poco l'interasse; la corona lo lascia com'è", () => {
-    expect(gearsFor(120)).toEqual({ module: 5, z: 24 });
-    expect(Math.abs(gearsFor(97.3).module * gearsFor(97.3).z - 97.3)).toBeLessThan(0.5);
-    for (const L of [0.5, 5000]) expect(gearsFor(L).module * gearsFor(L).z).toBeCloseTo(L, 9);
-    expect(teethAt(5, { d: 100, z: 20 }, 100, true)).toBe(60);
-    expect(teethAt(5, { d: 300, z: 60, ring: true }, 100)).toBe(20);
+  it("la corona cambia l'interasse e non i denti; se ne ha meno della vicina non si può", () => {
+    const { d, ground, wheel } = shafts([[0, 0], [60, 0]]);
+    addBelt(d, [wheel(0, 20), wheel(1, 40)], 2);
+    const r = ok(applyGears(d, "t1", (b) => { b.wheels[1]!.ring = true; }));
+    expect(r.doc.belts[0]!.wheels.map((w) => w.z)).toEqual([20, 40]);
+    expect(pointOf(r.doc, ground[1]!)!.x).toBeCloseTo(20, 6);
+    expect(applyGears(d, "t1", (b) => { b.wheels[0]!.ring = true; })).toMatch(/^La corona interna in A deve avere più denti della ruota in C, che ne ha 40/);
   });
   it("segnala corone impossibili, ruote staccate e ruote che si toccano senza ingranare", () => {
     const run = (at: [number, number][], w: [number, boolean?][]) => { const s = shafts(at); addBelt(s.d, w.map(([z, ring], i) => s.wheel(i, z, ring ? { ring: true } : {})), 2); return beltRun(s.d, s.d.belts[0]!); };
@@ -172,5 +173,49 @@ describe("ingranaggi: disegno ed Editor", () => {
     for (const q of n.points) Object.assign(q, turn(q));
     expect(turnBelt(n, n.belts[0]!, turn)).toBe(0);
     expect(beltHolds(n, n.belts[0]!)).toBe(true);
+  });
+});
+
+describe("ruote montate su un altro albero", () => {
+  /** treno A–C e un terzo supporto E con la sua manovella */
+  const three = (locked = false) => { const s = shafts([[0, 0], [60, 0], [200, 100]]); addBelt(s.d, [s.wheel(0, 20), s.wheel(1, 40)], 2); if (locked) pointOf(s.d, s.ground[2]!)!.locked = true; return s; };
+  it("l'albero scelto resta dov'è, la ruota vicina va a contatto e il supporto di prima resta con il suo albero", () => {
+    const { d, ground, links } = three(true), to = linkOf(d, links[2]!)!.shaft!, r = ok(applyMount(d, "t1", ground[1]!, to)), at = (i: number) => pointOf(r.doc, ground[i]!)!;
+    expect(r.doc.belts[0]!.wheels[1]).toMatchObject({ point: ground[2], shaft: to, z: 40 });
+    expect(at(2)).toMatchObject({ x: 200, y: 100 });
+    expect(Math.hypot(at(0).x - 200, at(0).y - 100)).toBeCloseTo(60, 6);
+    expect(at(1)).toMatchObject({ x: 60, y: 0, kind: "ground" });
+    expect(rpm(r.doc, links[2]!)).toBeCloseTo(-30, 9);
+    expect(d.belts[0]!.wheels[1]!.point).toBe(ground[1]);
+  });
+  it("con la vicina ferma si sposta l'albero scelto; ferme tutte e due si rifiuta con l'interasse", () => {
+    const a = three(); pointOf(a.d, a.ground[0]!)!.locked = true;
+    const to = linkOf(a.d, a.links[2]!)!.shaft!, p = pointOf(ok(applyMount(a.d, "t1", a.ground[1]!, to)).doc, a.ground[2]!)!;
+    expect(Math.hypot(p.x, p.y)).toBeCloseTo(60, 6);
+    pointOf(a.d, a.ground[2]!)!.locked = true;
+    expect(applyMount(a.d, "t1", a.ground[1]!, to)).toMatch(/interasse tra A e E è 60 mm/);
+  });
+  it("non si può su un centro della stessa trasmissione, né chiudendo un anello", () => {
+    const { d, ground, links, wheel } = three();
+    expect(applyMount(d, "t1", ground[1]!, linkOf(d, links[0]!)!.shaft!)).toMatch(/già nella trasmissione/);
+    addBelt(d, [{ ...wheel(0, 1), d: 20 }, { ...wheel(2, 1), d: 20 }]);
+    expect(applyMount(d, "t1", ground[1]!, linkOf(d, links[2]!)!.shaft!)).toMatch(/anello chiuso/);
+  });
+  it("una puleggia cambia supporto senza spostare niente; su un supporto vuoto nasce il suo albero", () => {
+    const { d, ground, links } = shafts([[0, 0], [100, 0], [0, 100], [100, 100, null]]);
+    addBelt(d, [{ point: ground[0]!, link: links[0]!, d: 20 }, { point: ground[1]!, link: links[1]!, d: 40 }]);
+    const r = ok(applyMount(d, "t1", ground[1]!, linkOf(d, links[2]!)!.shaft!)), at = (x: MechDoc) => x.points.map((p) => [p.x, p.y]);
+    expect(r.moved).toEqual([]); expect(at(r.doc)).toEqual(at(d));
+    expect(rpm(r.doc, links[2]!)).toBe(30);
+    const s = ok(applyMount(d, "t1", ground[1]!, ground[3]!)).doc, w = s.belts[0]!.wheels[1]!;
+    expect(s.shafts.find((h) => h.id === w.shaft)!.at).toBe(ground[3]);
+  });
+  it("eliminata la trasmissione restano supporti e alberi, anche vuoti", () => {
+    const { d, ground, wheel } = shafts([[0, 0], [60, 0, null]]);
+    addBelt(d, [wheel(0, 20), wheel(1, 40)], 2);
+    const n = d.shafts.length;
+    removeItems(d, new Set(["t1"])); alignBelts(d);
+    expect(d.shafts).toHaveLength(n);
+    expect(d.shafts.some((s) => s.at === ground[1])).toBe(true);
   });
 });

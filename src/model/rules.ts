@@ -4,11 +4,11 @@
  */
 import { guideOf, linkOf, linksAt, type MechDoc, pointOf } from "./doc";
 
-const SUPPORT = "scegli un supporto o un elemento che gira attorno a uno";
+const SUPPORT = "scegli un supporto o un elemento che gira attorno a uno", FIRST = "Se non c'è, mettilo prima con Supporto a telaio (T)";
 const RULES = {
   motor: `Un motore sta su un albero: ${SUPPORT}`,
-  pulley: `Una puleggia sta su un albero: ${SUPPORT}, oppure un posto vuoto`,
-  gear: `Una ruota dentata sta su un albero: ${SUPPORT}, oppure un posto vuoto`,
+  pulley: `Una puleggia sta su un albero: ${SUPPORT}. ${FIRST}`,
+  gear: `Una ruota dentata sta su un albero: ${SUPPORT}. ${FIRST}`,
   cam: "Una camma a disco sta su un albero: parti da un supporto o da un posto vuoto",
   plate: "Una camma lineare sta su un corsoio a guida fissa: parti da lì o da un posto vuoto",
   slide: "Un attuatore lineare muove un corsoio a guida fissa. Per il resto trascina tra due punti",

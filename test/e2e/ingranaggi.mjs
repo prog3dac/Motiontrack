@@ -1,4 +1,4 @@
-// Ingranaggi: strumento, denti e modulo, corona, Fisso, trascinamento, Editor, tasto destro, copia.
+// Ingranaggi: strumento, montaggio su altri alberi, denti e modulo, corona, Fisso, trascinamento, Editor, tasto destro, copia.
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 
@@ -28,9 +28,22 @@ await page.waitForFunction(() => document.body.dataset.ready === "1");
 await page.setInputFiles("#file-input", { name: "due.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(old)) });
 await page.waitForFunction(() => /Due alberi/.test(localStorage.getItem("motiontrack.draft") ?? ""));
 
-// due clic: ruote uguali con un modulo che lascia fermo l'interasse
+// nel vuoto non nasce più un supporto
+const ask = () => page.textContent("#ask-box"), answer = () => page.locator("#ask-box .primary").click();
 await page.keyboard.press("i");
+await click(60, 60);
+assert.match(await toast(), /^Una ruota dentata sta su un albero.*mettilo prima con Supporto a telaio/);
+// due clic, poi i dati delle ruote: prima di creare si legge l'interasse e chi si sposta
 await click(0, 0); await click(120, 0);
+assert.match(await ask(), /Interasse A–C 50 mm\. Si sposta C di 70,0 mm.*Va via il motore M2/);
+await set("Modulo", "0"); assert.match(await ask(), /maggiore di zero/); assert.equal(await page.locator("#ask-box .primary").isDisabled(), true);
+await page.keyboard.press("Escape");
+assert.equal(await page.locator("#ask-box").count(), 0); assert.equal((await draft()).belts.length, 0);
+await click(0, 0); await click(120, 0);
+for (const [l, v] of [["Modulo", "5"], ["Denti in A", "24"], ["Denti in C", "24"]]) await page.getByLabel(l, { exact: true }).fill(v);
+assert.match(await ask(), /Interasse A–C 120 mm\. Nessun supporto si sposta/);
+await shot("ingranaggi-dati");
+await answer();
 assert.match(await toast(), /Ingranaggi T1.*Tolto il motore M2/);
 assert.deepEqual(await speeds(), { l1: 60, l2: -60 });
 assert.equal((await draft()).belts[0].module, 5);
@@ -48,11 +61,11 @@ near((await pt("p3")).x, 90);
 await set("Denti in C", "20,5");
 assert.match(await toast(), /Valore non valido/);
 
-// corona interna: i centri restano dove sono e il verso cambia
+// corona interna: i denti restano quelli, cambiano interasse e verso
 await page.getByLabel("Dentatura in C", { exact: true }).selectOption("ring");
-near((await pt("p3")).x, 90);
-assert.equal((await draft()).belts[0].wheels[1].z, 96);
-assert.deepEqual(await speeds(), { l1: 60, l2: 15 });
+near((await pt("p3")).x, 30);
+assert.equal((await draft()).belts[0].wheels[1].z, 48);
+assert.deepEqual(await speeds(), { l1: 60, l2: 30 });
 assert.match(await status(), /1 GDL/);
 await shot("ingranaggi-corona");
 await page.keyboard.press("Control+z");
@@ -67,11 +80,23 @@ await click(90, 0); await page.keyboard.press("ArrowRight");
 assert.match(await toast(), /non si sposta|fissano le distanze/);
 near((await pt("p3")).x, 90);
 
-// una terza ruota dal foglio: ingrana con l'ultima
+// modulo e denti insieme
+await click(90 + 50, 0);
+await page.getByRole("button", { name: "Cambia modulo e denti insieme…" }).click();
+await page.locator("#ask-box").getByLabel("Denti in A", { exact: true }).fill("36"); await page.locator("#ask-box").getByLabel("Denti in C", { exact: true }).fill("36");
+assert.match(await ask(), /Interasse A–C 90 mm\. Nessun supporto si sposta/);
+await answer(); near((await pt("p3")).x, 90); assert.deepEqual(await speeds(), { l1: 60, l2: -60 });
+await page.keyboard.press("Control+z");
+
+// una terza ruota dal foglio, su un supporto che c'è già: ingrana con l'ultima
+await page.keyboard.press("t"); await click(90, 90); await page.keyboard.press("Escape");
 await click(90 + 50, 0); // bordo della ruota in C, oltre la manovella
 assert.match(await props(), /Ingranaggi T1/);
 await page.getByRole("button", { name: "Aggiungi una ruota" }).click();
 await click(90, 90);
+await page.locator("#ask-box").getByLabel("Denti in E", { exact: true }).fill("24");
+assert.match(await ask(), /Interasse C–E 90 mm\. Nessun/);
+await answer();
 { const d = await draft(); assert.equal(d.belts[0].wheels.length, 3); assert.match(await props(), /Centro E, folle/); assert.match(await props(), /si sposta prima il rinvio E/); }
 await shot("ingranaggi-pannello");
 
@@ -112,6 +137,23 @@ await page.keyboard.press("Escape");
 // cambiando il primo stadio il secondo segue
 await set("Denti in C", "54");
 { const d = await draft(), [a, b] = d.belts.map((t) => t.wheels.map((w) => d.points.find((p) => p.id === w.point))); near(b[0].x - a[0].x, 76); near(b[1].x - b[0].x, 60); }
+
+// montata su un altro albero: quello resta dov'è, la ruota vicina va a contatto, e prima si legge di quanto
+const far = { ...old, version: 2, name: "Altro albero", points: [P("p1", "AA", 0, 0, "ground"), P("p2", "AB", 75, 0, "ground"), { ...P("p3", "AAE", -200, 0, "ground"), locked: true }, P("p4", "F", -170, 0)], links: [{ ...L(1, "p3", "p4"), shaft: "h10" }],
+  shafts: [{ id: "h1", name: "AL1", at: "p1" }, { id: "h5", name: "AL5", at: "p2" }, { id: "h10", name: "AL10", at: "p3" }], motors: [{ id: "m1", name: "M1", shaft: "h10", pivot: "p3", link: "l1", rpm: 60 }],
+  belts: [{ id: "t1", name: "T1", module: 2, wheels: [{ point: "p1", shaft: "h1", d: 50, idle: true, z: 25 }, { point: "p2", shaft: "h5", d: 100, out: true, idle: true, z: 50 }] }] };
+await page.setInputFiles("#file-input", { name: "altro.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(far)) });
+await page.waitForFunction(() => /Altro albero/.test(localStorage.getItem("motiontrack.draft") ?? ""));
+await page.keyboard.press("Escape"); await click(0, 25);
+const on = page.getByLabel("Montata su, in AA", { exact: true });
+assert.match(await on.textContent(), /AL1 in AA, folle.*AL10 in AAE, con/);
+await on.selectOption("h10");
+assert.match(await ask(), /Monta la ruota di T1 su AL10 in AAE.*Interasse AAE–AB 75 mm\. Si sposta AB di 200,0 mm/);
+await page.getByRole("button", { name: "Annulla" }).last().click();
+assert.equal(await on.inputValue(), "h1");
+await on.selectOption("h10"); await answer();
+{ const d = await draft(); assert.deepEqual(d.belts[0].wheels.map((w) => w.shaft), ["h10", "h5"]); near((await pt("p2")).x, -125); near((await pt("p3")).x, -200); assert.equal((await pt("p1")).kind, "ground"); assert.equal(d.shafts.length, 3); }
+assert.deepEqual(await page.locator("#issues .error, #issues li.error").count(), 0);
 
 assert.deepEqual(errors, []);
 await browser.close();

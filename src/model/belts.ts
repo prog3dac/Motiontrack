@@ -4,11 +4,11 @@
  * resto del meccanismo. Se c'è un motore con una legge sua, gli altri alberi hanno una voce in `motors` con `belt` e `ratio`: dice con che moto
  * girano, si ricava sempre da quel motore e non è un azionamento. Un albero trasmette anche se non porta elementi.
  */
-import { linkOf, type MBelt, type MBeltWheel, type MechDoc, type MMotor, motionOf, newId, pointOf } from "./doc";
+import { linkOf, mapSketch, type MBelt, type MBeltWheel, type MechDoc, type MMotor, motionOf, newId, pointOf } from "./doc";
 import { gearFault, tuneGears } from "./gears";
 import { isMoved, netSource } from "./chain";
 import { followMotor, nameMotors } from "./motors";
-import { alignShafts, isRoller, motorOn, seatRollers, shaftOf, shaftsAt } from "./shafts";
+import { alignShafts, isRoller, leaveShafts, motorOn, seatRollers, shaftOf, shaftsAt } from "./shafts";
 
 interface XY { x: number; y: number }
 export const beltOf = (d: MechDoc, id: string) => d.belts.find((b) => b.id === id);
@@ -143,13 +143,32 @@ export function addBelt(d: MechDoc, wheels: MBeltWheel[], module?: number): { be
   const lost = root ? (motorOn(d, root) ? yieldTo(d, root) : yieldToMoved(d, root)) : [];
   return { belt: b, lost: [...lost, ...alignBelts(d)] };
 }
-export function addWheel(d: MechDoc, id: string, w: MBeltWheel): MMotor[] {
+/** aggiunge una ruota in fondo, o nel posto `at` della fila */
+export function addWheel(d: MechDoc, id: string, w: MBeltWheel, at?: number): MMotor[] {
   alignShafts(d);
   const b = beltOf(d, id)!, first = b.wheels.flatMap((x) => wheelShaft(d, x) ?? [])[0], source = first ? netSource(d, first) : null;
   seatWheels(d, [w]);
-  b.wheels.push(w);
+  b.wheels.splice(at ?? b.wheels.length, 0, w);
   alignShafts(d);
   return [...(source ? (source.motor ? yieldTo(d, source.shaft) : yieldToMoved(d, source.shaft)) : []), ...alignBelts(d)];
+}
+/**
+ * Monta la ruota di `point` su un altro albero, anche di un altro supporto; `to` è l'albero, o un supporto ancora vuoto. Supporti e alberi non
+ * si spostano: per gli ingranaggi il contatto lo rimette `applyMount`. Restituisce i motori tolti, o perché non si può
+ */
+export function mountWheel(d: MechDoc, id: string, point: string, to: string): MMotor[] | string {
+  alignShafts(d);
+  const b = beltOf(d, id)!, i = b.wheels.findIndex((w) => w.point === point), w = b.wheels[i]!, s = shaftOf(d, to), at = s?.at ?? to;
+  if (s && w.shaft === s.id) return [];
+  b.wheels.splice(i, 1);
+  const no = beltBar(d, [{ point: at, ...(s ? { shaft: s.id } : {}) }], b);
+  if (no) { b.wheels.splice(i, 0, w); return no; }
+  if (at !== point) {
+    leaveShafts(d, [w]);
+    if (b.sketch) b.sketch = mapSketch(b.sketch, (x) => (x === point ? at : x));
+  }
+  const { link: _l, idle: _i, shaft: _s, ...rest } = w;
+  return addWheel(d, id, { ...rest, point: at, ...(s ? { shaft: s.id } : {}) }, i);
 }
 /** il motore passa all'albero dato, che tiene la velocità che ha: così non cambia quella di nessuno */
 export function leadFrom(d: MechDoc, shaft: string): void {
