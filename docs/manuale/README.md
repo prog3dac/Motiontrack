@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.35.0**.
+Aggiornato alla versione **0.36.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -290,8 +290,16 @@ I tratti si leggono nel verso del motore: se lo inverti, il profilo si specchia 
 
 In una **lineare** i tratti sono in mm di corsa della piastra e la loro somma è libera. L'alzata parte da zero e, finiti i tratti, resta all'ultimo valore.
 
-Cambiando raggio base, rullo o legge le aste restano uguali e si sposta il cedente. Trascinando il cedente sul foglio cambia invece il raggio base.
+Cambiando raggio base, rullo o legge le aste restano uguali e si sposta il cedente. Trascinando il cedente sul foglio cambia invece il raggio base, se non è bloccato.
 Un cedente quotato nell'Editor si sposta intero e tiene le sue quote. Cambiando tipo il cedente resta dov'è. Trascinando la camma si sposta tutto insieme.
+
+**Blocca il raggio base**, nel pannello e nel menu del tasto destro, tiene fermo quel valore a ogni modifica: si adatta la posizione del cedente, con le aste uguali. In una lineare vale per l'altezza base.
+
+- Trascinando il cedente lungo la sua guida il rullo torna alla sua distanza dalla camma; di lato cambia solo il disassamento. Spostando il supporto della camma il cedente la segue.
+- Trascinando il rullo di una leva cambia la lunghezza della leva, che si inclina quanto serve.
+- Se il cedente non può arrivare a quel raggio la modifica non si fa, e un messaggio dice quale camma la ferma.
+- Da bloccato il valore si legge soltanto: per cambiarlo togli il blocco. **Proponi il raggio base** in quel caso dice il valore senza applicarlo.
+- Delle coniugate si blocca il raggio della prima camma: il **Raggio base 2** è già un valore scritto, e non cambia da solo.
 
 ### Avvisi e spinta
 
@@ -427,7 +435,7 @@ una trasmissione invece passa anche da un albero intermedio senza elementi. **Ag
 - Una **camma** disegnata da un supporto va sul suo albero, calettata con quello che c'è già. Se gli alberi sono più di uno scegli quale, o **Un albero nuovo**. Più camme sullo stesso albero possono essere un corpo solo. Nei file fino alla 0.30.0 anche una camma e la sua asta possono esserlo: girano sempre insieme, e il pannello lo dice.
 - L'**angolo tra elementi calettati è bloccato**. Trascinando la punta di uno gira tutto l'albero, e cambia lunghezza solo quello che trascini; lo stesso con le frecce, scrivendo X e Y o spostando il supporto.
   Per cambiarlo scrivi l'**Angolo** nel pannello dell'albero, misurato dal primo elemento: si sposta solo quell'elemento, con ciò che muove, se il meccanismo lo permette. Vale anche selezionandone due.
-- Anche una **camma** gira con il suo albero: la fase avanza dello stesso angolo, e il cedente si porta alla nuova alzata senza cambiare il raggio base. Spostando il supporto, invece, il cedente resta dov'è e cambia il raggio base.
+- Anche una **camma** gira con il suo albero: la fase avanza dello stesso angolo, e il cedente si porta alla nuova alzata senza cambiare il raggio base. Spostando il supporto, invece, il cedente resta dov'è e cambia il raggio base, se non è [bloccato](#misure).
   Una camma ricavata da un movimento voluto resta legata alla posizione disegnata, e le camme lineari non stanno su un albero.
 
 Un albero ha **un centro solo**: elementi con cerniere in posizioni diverse non si calettano. Ha anche **al massimo un motore**: se ne incontrano due resta quello dell'albero scelto, e un messaggio

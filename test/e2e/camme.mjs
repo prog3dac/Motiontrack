@@ -183,6 +183,24 @@ for (const id of ["camma-gola", "camme-coniugate", "camma-nervatura", "camma-lin
   await page.selectOption("#examples", id); assert.match(await status(), /1 GDL/);
   await page.click("#btn-sim"); await page.selectOption("#graph-q", "contact"); await page.waitForTimeout(200); await shot(id); await page.click("#btn-draw");
 }
+// raggio base bloccato: resta quello trascinando il cedente o il supporto, e per cambiarlo si toglie il blocco
+for (const follower of ["Punteria", "Leva oscillante"]) {
+  await menu("new"); await kind("roller"); await page.getByLabel("Cedente della camma nuova").selectOption({ label: follower }); await drag(await at(400, 500), await at(400, 380));
+  await set("Raggio base", 40); await page.getByLabel("Blocca il raggio base").check();
+  assert.equal((await draft()).cams[0].base, 40); assert.equal(await page.getByLabel("Raggio base", { exact: true }).count(), 0, "bloccato si legge soltanto");
+  await shot(`bloccato-${follower === "Punteria" ? "punteria" : "leva"}`);
+  const r = (await draft()).cams[0].roller, spot = (id) => page.evaluate((i) => { const d = JSON.parse(localStorage.getItem("motiontrack.draft")).doc, p = d.points.find((q) => q.id === d.cams[0][i]), m = document.querySelector("#viewport").getScreenCTM(); return [m.a * p.x + m.e, -m.d * p.y + m.f]; }, id);
+  await page.keyboard.press("Escape");
+  const Q = await spot("point"); await drag(Q, [Q[0], Q[1] - 45]);
+  near(pitch(await draft()), 40 + r, 1e-5); assert.match(await page.textContent("#toast"), /bloccato a 40 mm/, follower);
+  const Q2 = await spot("point"); await drag(Q2, [Q2[0] + 25, Q2[1]]); near(pitch(await draft()), 40 + r, 1e-5);
+  const O = await spot("pivot"), was = (await draft()).points; await page.keyboard.press("Escape"); await drag(O, [O[0], O[1] + 30]);
+  d = await draft(); near(pitch(d), 40 + r, 1e-5); assert.notDeepEqual(d.points.find((p) => p.id === d.cams[0].pivot), was.find((p) => p.id === d.cams[0].pivot), "il supporto si è spostato");
+  assert.match(await status(), /1 GDL/); assert.equal(await page.locator("#issues .error").count(), 0, follower);
+  const k = await page.locator(".m-disc").boundingBox(), on = [k.x + k.width * 0.25, k.y + k.height * 0.6];
+  await page.mouse.click(...on, { button: "right" }); await shot("bloccato-menu"); await page.getByText("Blocca il raggio base").last().click();
+  assert.equal((await draft()).cams[0].base, undefined); await page.keyboard.press("Escape"); await page.mouse.click(...on); await set("Raggio base", 42); near(pitch(await draft()), 42 + r, 1e-5);
+}
 assert.deepEqual(errors, []);
 await browser.close();
 console.log("camme: ok");

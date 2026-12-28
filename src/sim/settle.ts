@@ -141,7 +141,7 @@ interface Part { at: number; count: number; sys: ReturnType<typeof sketchSystem>
 /**
  * Elementi calettati: l'angolo tra loro è bloccato. Se `moved` ne gira o ne sposta uno, gli altri dello stesso albero lo seguono interi, con le loro misure.
  * Una camma gira anche lei: riparte dal punto della legge che le tocca, e il cedente si porta alla nuova alzata con lo stesso raggio base. Se si sposta il
- * supporto il cedente resta dov'è e cambia il raggio base. Una camma ricavata da un movimento voluto non ha una legge sua e resta legata alla posizione disegnata.
+ * supporto il cedente resta dov'è e cambia il raggio base; se è bloccato lo rimette a posto `holdBases`. Una camma ricavata da un movimento voluto non ha una legge sua e resta legata alla posizione disegnata.
  * Restituisce i punti spostati in più; le fasi cambiano in `doc`.
  */
 export function turnKeyed(before: MechDoc, doc: MechDoc, moved: ReadonlySet<string>): Set<string> {
