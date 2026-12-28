@@ -4,7 +4,7 @@
  * sono quelle che si ricavano dalle coordinate dei punti.
  */
 
-import { nextColor, settleLayers } from "./layers";
+import { nextColor, seatBelts, settleLayers } from "./layers";
 import { alignBelts, beltNet } from "./belts";
 import { longestTrain, MIN_TEETH } from "./gears";
 import { motorsFromNames, nameMotors } from "./motors";
@@ -210,6 +210,7 @@ export interface MBelt {
   module?: number;
   /** quote e vincoli tra i centri: origine nel primo, assi del foglio */
   sketch?: MSketch;
+  layers?: string[];
 }
 
 /** cilindro tra due punti: la distanza segue il programma. La posizione disegnata è quella di partenza */
@@ -760,7 +761,7 @@ export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number, follo
   for (const b of src.belts) {
     let k = 1;
     while (d.belts.some((x) => x.name === `T${k}`)) k++;
-    d.belts.push({ id: newId(d, "t"), name: `T${k}`, ...(b.module ? { module: b.module } : {}), wheels: b.wheels.map((w) => ({ ...w, point: m(w.point), ...(w.link ? { link: lm.get(w.link) ?? "" } : {}), ...(w.shaft ? { shaft: hm.get(w.shaft) ?? "" } : {}) })), ...(b.sketch ? { sketch: mapSketch(b.sketch, (id) => map.get(id) ?? id) } : {}) });
+    d.belts.push({ id: newId(d, "t"), name: `T${k}`, ...(b.module ? { module: b.module } : {}), ...(b.layers ? { layers: [...b.layers] } : {}), wheels: b.wheels.map((w) => ({ ...w, point: m(w.point), ...(w.link ? { link: lm.get(w.link) ?? "" } : {}), ...(w.shaft ? { shaft: hm.get(w.shaft) ?? "" } : {}) })), ...(b.sketch ? { sketch: mapSketch(b.sketch, (id) => map.get(id) ?? id) } : {}) });
   }
   alignShafts(d); nameMotors(d); alignBelts(d);
   for (const l of src.loads) setLoad(d, m(l.point), { ...l, point: m(l.point) });
@@ -833,7 +834,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
   d.belts = arr<MBelt>(r.belts).filter((b) => Array.isArray(b.wheels) && fresh(b.id)).map((b) => {
     const module = num(b.module) && b.module > 0 ? b.module : 0, teeth = (w: MBeltWheel) => Math.max(MIN_TEETH, Math.round(num(w.z) ? w.z : w.d / module));
     return { id: b.id, name: String(b.name ?? b.id).slice(0, 60), ...(module ? { module } : {}),
-      wheels: arr<MBeltWheel>(b.wheels).filter((w) => typeof w.point === "string" && num(w.d) && w.d > 0).map((w) => ({ point: w.point, ...(typeof w.link === "string" && w.idle !== true ? { link: w.link } : {}), ...(typeof w.shaft === "string" ? { shaft: w.shaft } : {}), d: w.d, ...(w.out === true ? { out: true } : {}), ...(w.idle === true ? { idle: true } : {}), ...(module ? { z: teeth(w), ...(w.ring === true ? { ring: true } : {}) } : {}) })), ...(b.sketch ? { sketch: readSketch(b.sketch) } : {}) };
+      wheels: arr<MBeltWheel>(b.wheels).filter((w) => typeof w.point === "string" && num(w.d) && w.d > 0).map((w) => ({ point: w.point, ...(typeof w.link === "string" && w.idle !== true ? { link: w.link } : {}), ...(typeof w.shaft === "string" ? { shaft: w.shaft } : {}), d: w.d, ...(w.out === true ? { out: true } : {}), ...(w.idle === true ? { idle: true } : {}), ...(module ? { z: teeth(w), ...(w.ring === true ? { ring: true } : {}) } : {}) })), ...(b.sketch ? { sketch: readSketch(b.sketch) } : {}), ...tags(b.layers) };
   });
   const n0 = (v: unknown) => (num(v) ? v : 0);
   for (const l of arr<MLoad>(r.loads)) if (has.has(l.point)) setLoad(d, l.point, { fx: n0(l.fx), fy: n0(l.fy), resist: Math.max(0, n0(l.resist)), mass: Math.max(0, n0(l.mass)) });
@@ -856,6 +857,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
   if (old) { shaftsFromNames(d); motorsFromNames(d); }
   prune(d);
   alignBelts(d);
+  seatBelts(d);
   // nei file un elemento senza livello, o con uno che non c'è più, sta nel primo
   if (d.layers) settleLayers(d, d, d.layers[0]!.id);
   return d;

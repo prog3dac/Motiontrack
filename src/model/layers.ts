@@ -1,6 +1,6 @@
 /**
  * Livelli: gruppi di elementi da mostrare o nascondere. Cambiano solo quello che si vede, mai il calcolo.
- * Un'asta, un cilindro o un punto isolato può stare in più livelli e si vede se almeno uno è visibile.
+ * Un'asta, un cilindro, una trasmissione o un punto isolato può stare in più livelli e si vede se almeno uno è visibile.
  * I punti seguono gli elementi che uniscono; asole, camme, guide, motori e carichi seguono l'asta o il punto che li porta.
  */
 import { camOf, cylinderOf, guideLink, linkOf, linksAt, cylindersAt, type MechDoc, type MLayer, newId, pointOf, slotOf, targetId, usedPoints } from "./doc";
@@ -16,7 +16,7 @@ export function nextColor(layers: MLayer[]): string {
   return LAYER_COLORS.reduce((a, [c]) => (n(c) < n(a) ? c : a), LAYER_COLORS[0]![0]);
 }
 /**
- * Colori con cui si disegna ogni asta, cilindro, camma e punto isolato: uno per livello, nell'ordine dell'elenco.
+ * Colori con cui si disegna ogni asta, cilindro, camma, trasmissione e punto isolato: uno per livello, nell'ordine dell'elenco.
  * Contano solo i livelli visibili; quello che sta solo in livelli nascosti tiene i loro, per la vista in trasparenza. Con un livello solo non ce ne sono.
  */
 export function layerTints(d: MechDoc): Map<string, string[]> {
@@ -32,16 +32,18 @@ export function layerTints(d: MechDoc): Map<string, string[]> {
 
 /** livelli del foglio: ce n'è sempre almeno uno, anche se il file non ne ha */
 export const layersOf = (d: MechDoc): MLayer[] => (d.layers?.length ? d.layers : [{ id: "y1", name: "Livello 1", color: LAYER_COLORS[0]![0] }]);
-/** elementi che portano i loro livelli: aste, cilindri e punti che non appartengono a nessuno */
-function carriers(d: MechDoc): Tagged[] {
-  const used = usedPoints(d);
-  return [...d.links, ...d.cylinders, ...d.points.filter((p) => !used.has(p.id))];
+/** punti che seguono i livelli di altri elementi. Qui contano anche i centri delle trasmissioni, che per il calcolo sono supporti a sé */
+const led = (d: MechDoc) => new Set([...usedPoints(d), ...d.belts.flatMap((b) => b.wheels.map((w) => w.point))]);
+/** elementi che portano i loro livelli: aste, cilindri, trasmissioni e punti che non appartengono a nessuno */
+export function carriers(d: MechDoc): Tagged[] {
+  const used = led(d);
+  return [...d.links, ...d.cylinders, ...d.belts, ...d.points.filter((p) => !used.has(p.id))];
 }
 /** quello che porta i livelli di un elemento: l'asta per un'asola o una camma, gli elementi collegati per un punto */
 export function ownersOf(d: MechDoc, id: string): Tagged[] {
-  const slot = slotOf(d, id), one = linkOf(d, slot?.link ?? camOf(d, id)?.link ?? id) ?? cylinderOf(d, id);
+  const slot = slotOf(d, id), one = linkOf(d, slot?.link ?? camOf(d, id)?.link ?? id) ?? cylinderOf(d, id) ?? d.belts.find((b) => b.id === id);
   if (one) return [one];
-  const p = pointOf(d, id), at = [...linksAt(d, id), ...cylindersAt(d, id), ...d.cams.filter((c) => c.point === id || c.pivot === id).map((c) => linkOf(d, c.link)!)];
+  const p = pointOf(d, id), at = [...linksAt(d, id), ...cylindersAt(d, id), ...d.cams.filter((c) => c.point === id || c.pivot === id).map((c) => linkOf(d, c.link)!), ...d.belts.filter((b) => b.wheels.some((w) => w.point === id))];
   return at.length ? [...new Set(at)] : p ? [p] : [];
 }
 /** livelli di un elemento */
@@ -58,13 +60,13 @@ export function visibleIds(d: MechDoc): Set<string> | null {
   for (const e of carriers(d)) if (on(e)) out.add(e.id);
   for (const l of d.links) if (out.has(l.id)) for (const p of l.points) out.add(p);
   for (const c of d.cylinders) if (out.has(c.id)) { out.add(c.a); out.add(c.b); }
+  for (const b of d.belts) if (out.has(b.id)) for (const w of b.wheels) out.add(w.point);
   for (const s of d.slots) if (out.has(s.link)) out.add(s.id);
   for (const c of d.cams) if (out.has(c.link)) { out.add(c.id); out.add(c.point); }
   for (const g of d.guides) if (out.has(g.point)) out.add(g.id);
-  // un albero si vede con uno dei suoi elementi; se è vuoto, con il suo supporto
-  for (const h of d.shafts) { const l = linksOn(d, h.id); if (l.length ? l.some((x) => out.has(x.id)) : out.has(h.at)) { out.add(h.id); out.add(h.at); } }
+  // un albero si vede con uno dei suoi elementi o delle sue ruote; se è vuoto, con il suo supporto
+  for (const h of d.shafts) { const l = [...linksOn(d, h.id), ...d.belts.filter((b) => b.wheels.some((w) => w.shaft === h.id))]; if (l.length ? l.some((x) => out.has(x.id)) : out.has(h.at)) { out.add(h.id); out.add(h.at); } }
   for (const m of d.motors) if (out.has(m.shaft ?? m.link)) out.add(m.id);
-  for (const b of d.belts) if (b.wheels.some((w) => out.has(w.point))) out.add(b.id);
   for (const s of d.slides) if (out.has(s.point)) out.add(s.id);
   for (const m of d.motions) if (out.has(targetId(m.on))) out.add(m.id);
   return out;
@@ -106,23 +108,31 @@ export function putInLayer(d: MechDoc, ids: Iterable<string>, layer: string, on:
 }
 /** elementi a cui si assegnano i livelli per una selezione: i punti uniti ad altro non contano, perché seguono i loro elementi */
 export function taggedOf(d: MechDoc, ids: Iterable<string>): Tagged[] {
-  const used = usedPoints(d);
+  const used = led(d);
   return [...new Set([...ids].filter((id) => !used.has(id)).flatMap((id) => ownersOf(d, id)))];
 }
 
 /**
  * Dopo una modifica: gli elementi nuovi vanno nel livello `active`; un punto rimasto senza aste tiene i livelli di quelle che aveva;
- * i punti uniti a un'asta non hanno livelli propri.
+ * i punti uniti a un'asta, un cilindro o una trasmissione non hanno livelli propri.
  */
 export function settleLayers(before: MechDoc, d: MechDoc, active: string): void {
   if (!d.layers?.length) return;
-  const known = new Set(d.layers.map((y) => y.id)), used = usedPoints(d);
+  const known = new Set(d.layers.map((y) => y.id)), used = led(d);
   for (const p of d.points) if (used.has(p.id)) delete p.layers;
   for (const e of carriers(d)) {
     const ok = e.layers?.filter((y) => known.has(y)) ?? [];
     if (ok.length) { if (ok.length !== e.layers!.length) e.layers = ok; continue; }
     const had = pointOf(d, e.id) && pointOf(before, e.id) ? [...new Set(ownersOf(before, e.id).flatMap((o) => o.layers ?? []))].filter((y) => known.has(y)) : [];
     e.layers = had.length ? had : [active];
+  }
+}
+
+/** nei file di prima una trasmissione si vedeva con ognuno dei suoi centri: senza livelli suoi riceve quelli di tutto ciò che c'è lì */
+export function seatBelts(d: MechDoc): void {
+  for (const b of d.belts) if (!b.layers) {
+    const at = [...new Set(b.wheels.flatMap((w) => [...ownersOf(d, w.point), pointOf(d, w.point)!]).filter((e) => e !== b).flatMap((e) => e.layers ?? []))];
+    if (at.length) b.layers = at;
   }
 }
 
@@ -134,14 +144,15 @@ export function mechanisms(d: MechDoc, among: Tagged[] = carriers(d)): string[][
   for (const c of d.cylinders) for (const p of [c.a, c.b]) if (moving(p)) tie(c.id, p);
   for (const g of d.guides) { const l = guideLink(d, g); if (l) tie(g.point, l); }
   for (const c of d.cams) tie(c.point, c.link);
-  for (const b of d.belts) { const l = b.wheels.flatMap((w) => w.link ?? []); for (const x of l.slice(1)) tie(l[0]!, x); }
+  // due trasmissioni sullo stesso albero si legano anche se è vuoto
+  for (const b of d.belts) for (const w of b.wheels) if (!w.idle) for (const x of [w.link, w.shaft]) if (x) tie(b.id, x);
   const groups = new Map<string, string[]>();
   for (const e of among) { const r = root(e.id); groups.set(r, [...(groups.get(r) ?? []), e.id]); }
   return [...groups.values()];
 }
 /** divide un livello: il primo meccanismo ci resta, ogni altro va in un livello nuovo. I punti isolati non si spostano */
 export function splitLayer(d: MechDoc, layer: string): MLayer[] {
-  const mine = [...d.links, ...d.cylinders].filter((e) => layerIds(d, e).includes(layer));
+  const mine = [...d.links, ...d.cylinders, ...d.belts].filter((e) => layerIds(d, e).includes(layer));
   return mechanisms(d, mine).slice(1).map((ids) => {
     const y = addLayer(d);
     putInLayer(d, ids, y.id, true);

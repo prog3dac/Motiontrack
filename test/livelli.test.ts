@@ -2,11 +2,23 @@ import { describe, expect, it } from "vitest";
 import { EXAMPLES } from "../src/examples";
 import { addCylinder, addLink, addPoint, emptyDoc, type MechDoc, mergeDoc, parseDoc, pointOf, removeItems } from "../src/model/doc";
 import { addLayer, LAYER_COLORS, layerIds, layersOf, layerTints, mechanisms, putInLayer, removeLayer, settleLayers, splitLayer, taggedOf, visibleIds } from "../src/model/layers";
+import { addBelt } from "../src/model/belts";
 import { alignShafts } from "../src/model/shafts";
+import { buildTree, branch, carried } from "../src/model/tree";
 import { computeCycle } from "../src/sim/cycle";
 
 const example = (id: string) => EXAMPLES.find((x) => x.id === id)!.build();
 const again = (d: MechDoc) => parseDoc(JSON.stringify(d));
+/** due manovelle su due supporti, collegate da una trasmissione o, con `module`, da ingranaggi */
+function drive(module?: number) {
+  const d = emptyDoc(), [a, b, c, e] = [addPoint(d, 0, 0, "ground"), addPoint(d, 20, 0), addPoint(d, 100, 0, "ground"), addPoint(d, 120, 0)];
+  const l = addLink(d, [a.id, b.id]), r = addLink(d, [c.id, e.id]);
+  alignShafts(d);
+  const z = module ? { z: 100 / module } : {}, { belt } = addBelt(d, [{ point: a.id, link: l.id, d: 100, ...z }, { point: c.id, link: r.id, d: 100, ...z }], module);
+  return { d, a, c, l, r, belt };
+}
+/** sposta gli elementi in un livello solo */
+const only = (d: MechDoc, ids: string[], y: string) => { putInLayer(d, ids, y, true); for (const o of d.layers!) if (o.id !== y) putInLayer(d, ids, o.id, false); };
 /** due aste A–B e B–C unite in B */
 function pair() {
   const d = emptyDoc(), [a, b, c] = [addPoint(d, 0, 0, "ground"), addPoint(d, 50, 0), addPoint(d, 100, 0)];
@@ -92,6 +104,68 @@ describe("livelli", () => {
     expect(d.links.map((l) => l.layers)).toEqual([[first], [first]]);
     expect(d.variants[0]!.doc.links[0]!.layers).toEqual([first]);
     expect(removeLayer(d, first, y.id)).toBe(0);
+  });
+
+  it("trasmissioni e ingranaggi hanno un livello loro: nascosti, manovelle e supporti restano", () => {
+    for (const module of [undefined, 5]) {
+      const { d, a, c, l, r, belt } = drive(module), y = addLayer(d), first = d.layers![0]!;
+      expect(taggedOf(d, [belt.id])).toEqual([belt]);
+      only(d, [belt.id], y.id);
+      expect([l.layers, r.layers, belt.layers]).toEqual([[first.id], [first.id], [y.id]]);
+      expect(layerTints(d).get(belt.id)).toEqual([y.color]);
+      y.hidden = true;
+      let v = visibleIds(d)!;
+      expect([belt.id, a.id, c.id, l.id, r.id, l.shaft!].map((id) => v.has(id))).toEqual([false, true, true, true, true, true]);
+      // al contrario si vede la trasmissione con i suoi centri, senza le manovelle
+      delete y.hidden; first.hidden = true;
+      v = visibleIds(d)!;
+      expect([belt.id, a.id, c.id, l.id, r.id, l.shaft!].map((id) => v.has(id))).toEqual([true, true, true, false, false, true]);
+      expect(again(d).belts[0]!.layers).toEqual([y.id]);
+      const copy = emptyDoc(); mergeDoc(copy, d, 0, 0);
+      expect(copy.belts[0]!.layers).toEqual([y.id]);
+      expect(removeLayer(d, y.id, first.id)).toBe(1);
+      expect(belt.layers).toEqual([first.id]);
+    }
+  });
+
+  it("i centri senza elementi seguono la trasmissione, e tolta quella ne tengono il livello", () => {
+    const d = emptyDoc(), [a, c] = [addPoint(d, 0, 0, "ground"), addPoint(d, 100, 0, "ground")], y = addLayer(d), was = structuredClone(d);
+    const { belt } = addBelt(d, [{ point: a.id, d: 30 }, { point: c.id, d: 30 }]);
+    settleLayers(was, d, y.id);
+    expect(belt.layers).toEqual([y.id]);
+    expect(a.layers).toBeUndefined();
+    y.hidden = true;
+    expect(visibleIds(d)!.size).toBe(0);
+    const had = structuredClone(d);
+    removeItems(d, new Set([belt.id]));
+    settleLayers(had, d, d.layers![0]!.id);
+    expect(d.points.map((p) => p.layers)).toEqual([[y.id], [y.id]]);
+  });
+
+  it("nei file di prima la trasmissione riceve i livelli di quello che c'è sui suoi centri", () => {
+    const { d, r, belt } = drive(), y = addLayer(d), first = d.layers![0]!.id;
+    only(d, [r.id], y.id); delete belt.layers;
+    expect(again(d).belts[0]!.layers!.sort()).toEqual([first, y.id].sort());
+    d.layers![0]!.hidden = true;
+    expect(visibleIds(again(d))!.has(belt.id)).toBe(true);
+    // anche nelle varianti
+    d.variants.push({ id: "v1", name: "V", doc: structuredClone({ ...d, variants: [] }) });
+    expect(again(d).variants[0]!.doc.belts[0]!.layers).toHaveLength(2);
+  });
+
+  it("un livello per meccanismo porta la trasmissione con gli elementi che muove", () => {
+    const { d, l, r, belt } = drive();
+    addLink(d, [addPoint(d, 300, 0).id, addPoint(d, 350, 0).id]); alignShafts(d);
+    const made = splitLayer(d, layersOf(d)[0]!.id);
+    expect(made).toHaveLength(1);
+    expect(belt.layers).toEqual(l.layers); expect(r.layers).toEqual(l.layers);
+    expect(d.links[2]!.layers).toEqual([made[0]!.id]);
+  });
+
+  it("nella gerarchia il livello della trasmissione si cambia dalle sue ruote, non dai rami che unisce", () => {
+    const { d, l, belt } = drive(), rows = buildTree(d).flatMap(branch), shaft = rows.find((n) => n.id === l.shaft)!;
+    expect(carried(rows.find((n) => n.kind === "wheel")!, shaft)).toEqual([belt.id]);
+    expect(carried(shaft)).toEqual([l.id]);
   });
 
   it("i nuovi elementi vanno nel livello scelto; una cerniera rimasta sola tiene il livello dell'asta", () => {
