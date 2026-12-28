@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.22.0**.
+Aggiornato alla versione **0.23.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -247,9 +247,14 @@ Quote e vincoli si mettono, si cambiano e si tolgono solo nell'**Editor**: doppi
 - I **vincoli** si applicano agli elementi scelti con Maiusc + clic: orizzontale, verticale, parallele, perpendicolari, coincidenti, tangenti, uguali, punto medio, concentriche, simmetrici. Per la simmetria: due punti e una linea.
 - **Il mouse funziona come sul foglio**, anche nello scheletro: trascinando dal vuoto si sceglie con un riquadro, con Maiusc si aggiunge alla selezione; Spazio e trascinamento, o tasto centrale, sposta la vista; la rotella fa lo zoom; il tasto destro apre il menu.
   Il riquadro prende le geometrie che contiene per intero. Gli estremi di linee, archi e asole seguono la loro figura e non si scelgono a parte.
-- Con più geometrie scelte, trascinandone una si spostano tutte insieme; un clic senza trascinare sceglie solo quella. Se tra i loro punti ce n'è uno già fermo per quote e vincoli, o uno dei primi due dell'elemento, non si sposta niente e un messaggio dice quale.
+- Con più geometrie scelte, trascinandone una si spostano tutte insieme; un clic senza trascinare sceglie solo quella. Se tra i loro punti ce n'è uno già fermo per quote e vincoli, o il primo punto dell'elemento, non si sposta niente e un messaggio dice quale.
   Canc elimina la selezione; i primi due punti dell'elemento restano, perché danno il riferimento.
-- L'origine è nel primo punto dell'elemento e l'asse X passa per il secondo. Orizzontale e verticale si intendono rispetto a quell'asse, non al foglio.
+- L'origine è nel primo punto dell'elemento, che resta fermo. Il **secondo punto** all'inizio è sull'asse X, ma si può trascinare ovunque e quotare in orizzontale e in verticale come gli altri. L'inclinazione si salva con l'elemento.
+  - Orizzontale e verticale si intendono rispetto agli assi dell'Editor, non al foglio. Inclinare l'elemento nell'Editor non lo gira sul foglio.
+  - Finché le quote non si riferiscono agli assi, l'inclinazione non conta tra quelle mancanti: a un'asta semplice basta la lunghezza.
+  - Se invece quoti altri punti in orizzontale o in verticale, serve anche l'inclinazione della base: scegli i primi due punti e metti **Orizzontale**, oppure quotali.
+  - Trascinando il secondo punto, i punti senza quote restano dove sono e la forma cambia.
+  - Nei progetti fino alla versione 0.22 il secondo punto stava sempre sull'asse X. Dove le quote lo richiedono compare il vincolo Orizzontale tra i primi due punti: toglilo per inclinarli.
 - In alto si legge quante quote mancano. I punti cerchiati in blu si possono ancora muovere. Una quota già determinata dalle altre viene rifiutata, con il suo valore.
 
 **Fine, torna al foglio** riporta l'elemento nel meccanismo, anche se mancano quote. **Annulla** scarta le modifiche.

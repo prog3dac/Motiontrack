@@ -3,6 +3,14 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.23.0 · 2026-12-28
+
+- **Nell'Editor anche il secondo punto di un'asta è libero**: si trascina ovunque e si quota in orizzontale e in verticale. Prima restava sull'asse X. Il primo punto è l'origine e non si muove.
+- L'inclinazione si salva con l'elemento e non lo gira sul foglio. A un'asta semplice basta ancora la lunghezza.
+- Se quoti altri punti rispetto agli assi serve anche l'inclinazione dei primi due, per esempio con **Orizzontale**: il pannello dell'Editor lo dice.
+- I progetti salvati si aprono uguali. Dove le quote usavano l'asse X compare il vincolo Orizzontale tra i primi due punti, che ora si può togliere.
+- Togliendo il punto di origine dal foglio restano le quote orizzontali e verticali tra gli altri punti.
+
 ## 0.22.0 · 2026-12-28
 
 - **Nell'Editor e nello scheletro il mouse funziona come sul foglio**: trascinando dal vuoto si sceglie con un riquadro, con Maiusc si aggiunge alla selezione. Prima si spostava la vista.

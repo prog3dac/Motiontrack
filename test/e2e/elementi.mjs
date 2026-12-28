@@ -113,6 +113,10 @@ for (const s of [s0, s1]) {
   const h = page.locator(".el-rules button", { hasText: "Orizzontale" });
   if (await h.isEnabled()) await h.click();
 }
+// angolo e vincoli partono dagli assi: serve anche l'inclinazione della base, e il pannello lo dice
+assert.match(await state(), /Manca 1 quota/); assert.match(await page.textContent(".el-side"), /manca l'inclinazione/);
+await page.mouse.click(...await el(0, 0)); await page.keyboard.down("Shift"); await page.mouse.click(...await el(...q1)); await page.keyboard.up("Shift");
+await page.locator(".el-rules button", { hasText: "Orizzontale" }).click();
 assert.match(await state(), /Vincolato del tutto/); // resta libera solo la lunghezza della linea di costruzione, che non conta
 await shot("as-ambiente");
 // una quota di troppo è rifiutata e lo dice; un valore impossibile anche

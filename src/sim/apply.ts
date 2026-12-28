@@ -1,15 +1,15 @@
 /** Riporta nel meccanismo la forma definita nell'editor di un elemento. */
-import { isEmptySketch, linkOf, type MechDoc, pointOf, slotEnds } from "../model/doc";
+import { degrees, isEmptySketch, linkOf, type MechDoc, pointOf, slotEnds } from "../model/doc";
 import { slotPath } from "../model/slots";
 import { withMeasure } from "./cycle";
 import { settle, shapeChange } from "./settle";
 import { holds, isDefined, type Shape, type XY } from "./sketch";
 
 export interface Applied { doc: MechDoc; /** altre aste che hanno cambiato misura perché il meccanismo si chiudesse */ adapted: string[] }
-/** rimette nel meccanismo la forma definita nello schizzo; null se gli altri elementi non lo permettono */
+/** rimette nel meccanismo la forma definita nello schizzo, senza girare l'elemento sul foglio se cambia solo la sua inclinazione; null se gli altri elementi non lo permettono */
 export function applyShape(doc: MechDoc, link: string, s: Shape): Applied | null {
   const d = structuredClone(doc), l = linkOf(d, link)!, old = [...l.points];
-  const o = pointOf(d, old[0]!)!, e = pointOf(d, old[1]!)!, th = Math.atan2(e.y - o.y, e.x - o.x), cs = Math.cos(th), sn = Math.sin(th);
+  const o = pointOf(d, old[0]!)!, e = pointOf(d, old[1]!)!, turn = Math.atan2(s.points[1]!.y, s.points[1]!.x), th = Math.atan2(e.y - o.y, e.x - o.x) - turn, cs = Math.cos(th), sn = Math.sin(th);
   const world = (p: XY, a: XY = o) => ({ x: a.x + cs * p.x - sn * p.y, y: a.y + sn * p.x + cs * p.y });
   for (const p of s.points) {
     const q = pointOf(d, p.id);
@@ -23,7 +23,7 @@ export function applyShape(doc: MechDoc, link: string, s: Shape): Applied | null
   d.guides = d.guides.filter((g) => pts.has(g.point) && (g.on.type !== "slot" || kept.has(g.on.slot)) && (g.on.type !== "link" || g.on.link !== link || (l.points.includes(g.on.a) && l.points.includes(g.on.b))) && !ends.has(g.point));
   d.motors = d.motors.filter((m) => m.link !== link || l.points.includes(m.pivot));
   d.loads = d.loads.filter((x) => pts.has(x.point));
-  const k = structuredClone(s.sketch);
+  const k = { ...structuredClone(s.sketch), turn: degrees(turn) };
   if (!isEmptySketch(k)) l.sketch = k; else delete l.sketch;
 
   const fits = (x: MechDoc) => x.guides.every((g) => {

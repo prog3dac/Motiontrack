@@ -2,10 +2,10 @@
  * Sistema il disegno dopo che si sono spostati dei punti: gli elementi vincolati del tutto e quelli con asole restano rigidi,
  * quelli vincolati in parte rispettano le loro quote, i perni restano nelle asole e i corsoi sulla loro guida. Le altre aste si adattano.
  */
-import { corePoints, type MechDoc, guideLink, linkOf, pointOf, slotOf, slotsOf } from "../model/doc";
+import { corePoints, degrees, type MechDoc, guideLink, linkOf, pointOf, slotOf, slotsOf } from "../model/doc";
 import { slotPath } from "../model/slots";
 import { project } from "./project";
-import { isDefined, shapeOf, sketchSystem } from "./sketch";
+import { canTurn, isDefined, shapeOf, sketchSystem } from "./sketch";
 import { basePair, localOf } from "./system";
 
 /** `before` dà le forme da conservare, `moved` i punti spostati apposta. Falso se non si può: `doc` allora non cambia */
@@ -13,17 +13,19 @@ export function settle(before: MechDoc, doc: MechDoc, moved: ReadonlySet<string>
   const known = (id: string) => pointOf(before, id) !== undefined;
   const index = new Map(doc.points.map((p, i) => [p.id, i * 2])), at = (id: string) => index.get(id)!;
   /** corpi vincolati del tutto e, con le loro incognite di costruzione in coda, quelli vincolati in parte */
-  const rigid = new Set<string>(), partial = new Map<string, { at: number; count: number; sys: ReturnType<typeof sketchSystem> }>();
+  const rigid = new Set<string>(), partial = new Map<string, Part>();
   let total = doc.points.length * 2;
   for (const l of doc.links) if (l.sketch?.cons.length) {
     const was = linkOf(before, l.id), same = was && was.points.length === l.points.length && was.points.every((p) => l.points.includes(p)) && l.points.every(known);
     if (same && isDefined(before, l.id)) { rigid.add(l.id); continue; }
-    const sys = sketchSystem(shapeOf(doc, l.id)), count = sys.x0.length - l.points.length * 2;
-    partial.set(l.id, { at: total, count, sys });
-    total += count;
+    const shape = shapeOf(doc, l.id), sys = sketchSystem(shape), count = sys.x0.length - l.points.length * 2, turn = ((l.sketch.turn ?? 0) * Math.PI) / 180;
+    // se le quote dipendono dagli assi anche l'inclinazione può cambiare: è un'incognita in più, in coda, riportata in mm
+    const unit = canTurn(shape) ? 0 : Math.hypot(shape.points[1]!.x, shape.points[1]!.y) || 1;
+    partial.set(l.id, { at: total, count, sys, turn, unit });
+    total += count + (unit ? 1 : 0);
   }
   const x0 = new Float64Array(total);
-  for (const [id, k] of partial) x0.set(k.sys.x0.subarray(linkOf(doc, id)!.points.length * 2), k.at);
+  for (const [id, k] of partial) { x0.set(k.sys.x0.subarray(linkOf(doc, id)!.points.length * 2), k.at); if (k.unit) x0[k.at + k.count] = k.turn * k.unit; }
   doc.points.forEach((p, i) => { x0[2 * i] = p.x; x0[2 * i + 1] = p.y; });
   const held = new Set(moved);
 
@@ -105,6 +107,7 @@ export function settle(before: MechDoc, doc: MechDoc, moved: ReadonlySet<string>
       const s = linkOf(doc, id)!.sketch!, r = k.at + 2 * s.nodes.length;
       s.nodes.forEach((n, i) => { n.x = x[k.at + 2 * i]!; n.y = x[k.at + 2 * i + 1]!; });
       s.circles.forEach((c, i) => { c.r = x[r + i]!; });
+      if (k.unit) s.turn = degrees(x[k.at + k.count]! / k.unit);
     }
   };
   if (!rows.length && !whole.length) { put(x0); return true; }
@@ -121,13 +124,17 @@ export function settle(before: MechDoc, doc: MechDoc, moved: ReadonlySet<string>
     return t > -1e-6 * size && t < w.length + 1e-6 * size;
   });
   // prima si prova a mettere i punti dove li vuole chi disegna, poi il più vicino possibile
-  const exact = project(x0, res, movable(held), 1e-9 * size, 0.3 * size);
+  let exact = project(x0, res, movable(held), 1e-9 * size, 0.3 * size);
+  // con i punti proprio sugli assi non c'è una direzione in cui cominciare a inclinarsi: si riprova partendo già inclinati
+  const tilting = [...partial].filter(([id, k]) => k.unit && linkOf(doc, id)!.points.some((p) => moved.has(p))).map(([, k]) => k);
+  if (!exact && tilting.length) for (const t of [0.3, -0.3]) exact ??= project(x0.map((v, i) => { const k = tilting.find((q) => q.at + q.count === i); return k ? v + t * k.unit : v; }), res, movable(held), 1e-9 * size, 0.3 * size);
   const x = exact && inside(exact) ? exact : project(x0, all, movable(new Set()), 1e-9 * size, 0.3 * size);
   if (!x || [...partial].some(([id, k]) => linkOf(doc, id)!.sketch!.circles.some((_, i, all) => x[k.at + k.count - all.length + i]! < 1e-6))) return false;
   put(x);
   return true;
 }
 interface Pt { x: number; y: number }
+interface Part { at: number; count: number; sys: ReturnType<typeof sketchSystem>; /** inclinazione, in radianti */ turn: number; /** mm per radiante; 0 se l'inclinazione resta com'è */ unit: number }
 
 /** sposta i punti di (dx, dy) come farebbe il trascinamento: le cerniere «Fisso» restano ferme e il resto si riassesta. Falso se non si muove niente: `doc` allora non cambia */
 export function nudge(doc: MechDoc, ids: Iterable<string>, dx: number, dy: number): boolean {
@@ -141,10 +148,11 @@ export function nudge(doc: MechDoc, ids: Iterable<string>, dx: number, dy: numbe
 }
 
 /** incognite dello schizzo di un corpo: i suoi punti nel riferimento del corpo, poi nodi e raggi di costruzione */
-function localVector(x: Float64Array, points: number[], part: { at: number; count: number }): Float64Array {
+function localVector(x: Float64Array, points: number[], part: Part): Float64Array {
   const n = points.length * 2, out = new Float64Array(n + part.count), [a, b] = points as [number, number];
-  const dx = x[b]! - x[a]!, dy = x[b + 1]! - x[a + 1]!, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
-  points.forEach((p, i) => { const px = x[p]! - x[a]!, py = x[p + 1]! - x[a + 1]!; out[2 * i] = px * ux + py * uy; out[2 * i + 1] = i === 1 ? 0 : py * ux - px * uy; });
+  const t = part.unit ? x[part.at + part.count]! / part.unit : part.turn, cs = Math.cos(t), sn = Math.sin(t);
+  const dx = x[b]! - x[a]!, dy = x[b + 1]! - x[a + 1]!, L = Math.hypot(dx, dy) || 1, ux = (dx * cs + dy * sn) / L, uy = (dy * cs - dx * sn) / L;
+  points.forEach((p, i) => { const px = x[p]! - x[a]!, py = x[p + 1]! - x[a + 1]!; out[2 * i] = i === 1 ? L * cs : px * ux + py * uy; out[2 * i + 1] = i === 1 ? L * sn : py * ux - px * uy; });
   out.set(x.subarray(part.at, part.at + part.count), n);
   return out;
 }
