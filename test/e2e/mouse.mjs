@@ -110,7 +110,7 @@ await page.keyboard.press("l"); await page.mouse.click(...P); await page.mouse.c
 const all = [[c.x + 15, c.y + 80], [c.x + c.width - 70, c.y + c.height - 60]];
 await drag(...all); assert.match(await side(), /3 elementi scelti/); await shot("riquadro-editor");
 s = await shape();
-await drag([P[0] + 80, P[1] + 25], [P[0] + 120, P[1] + 90]); assert.deepEqual(await shape(), s); assert.match(await toast(), /danno il riferimento/);
+await drag([P[0] + 80, P[1] + 25], [P[0] + 120, P[1] + 90]); assert.deepEqual(await shape(), s); assert.match(await toast(), /è l'origine dell'elemento/);
 await page.mouse.click(P[0] + 80, P[1] + 25, { button: "right" });
 assert.match(await box.textContent(), new RegExp(`Elimina la selezione \\(${A.name} e ${B.name} restano\\)`)); await page.keyboard.press("Escape");
 await page.keyboard.press("Delete"); assert.equal((await shape()).length, 0); assert.match(await toast(), /restano/);

@@ -432,6 +432,13 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     if (!frame) out.push(el("div", { className: "actions" }, button("Elimina", () => remove(), "danger")));
     return out;
   }
+  /** che cosa si sa dell'inclinazione della base di un elemento */
+  function tiltNote(): string {
+    const [a, b] = S.points as [Shape["points"][number], Shape["points"][number]], base = `${a.name}–${b.name}`, origin = `L'origine è in ${a.name}, che resta fermo.`;
+    if (state.turns) return `${origin} ${b.name} si può inclinare trascinandolo: l'inclinazione di ${base} non conta tra le quote mancanti e non gira l'elemento sul foglio.`;
+    const r = state.dof && Math.abs(b.y) < 1e-9 ? addConstraint(S, { type: "horizontal", a: a.id, b: b.id }) : null;
+    return r?.ok && missing(r.shape) < missing(S) ? `${origin} Ci sono quote riferite agli assi: manca l'inclinazione di ${base}. Scegli i due punti e metti Orizzontale, oppure quotala.` : origin;
+  }
   function row(c: MConstraint, input: boolean) {
     const x = button("✕", () => { if (commit(removeFromShape(S, new Set([c.id])))) { clean(); refresh(); } }, "icon");
     x.setAttribute("aria-label", `Togli ${conName(c)}`);
@@ -479,7 +486,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
       ...(rules.length ? [h3("Vincoli"), el("ul", { className: "el-list" }, ...rules.map((c) => row(c, false)))] : []),
       ...(blank ? [] : [note(state.dof ? "Quello che è in blu si può ancora muovere: trascinalo o quotalo." : "Ogni misura è determinata.")]),
       note(world ? "Quote e vincoli possono partire anche dagli assi X e Y del foglio. Fisso blocca un punto dov'è. Il meccanismo in trasparenza qui non si modifica."
-        : `L'origine è in ${S.points[0]!.name} e l'asse X passa per ${S.points[1]!.name}. Le geometrie tratteggiate servono solo a quotare: nel foglio non compaiono.`));
+        : `${tiltNote()} Le geometrie tratteggiate servono solo a quotare: nel foglio non compaiono.`));
     side.scrollTop = top;
     const tip = TOOLS.find((t) => t.id === tool)!.hint, extra = tool === "dim" && picks.length ? `Hai scelto ${nameOf(picks[0]!)}: fai clic sul secondo elemento, o nel vuoto per quotarne la misura.` : tool === "angle" && picks.length === 1 ? "Ora la seconda linea, o il punto al vertice." : tool === "angle" && picks.length === 2 ? "Ora il terzo punto." : tool === "arc" && second0 ? "Ora un punto dell'arco." : "";
     hint.hidden = !tip; hint.textContent = `${extra || tip} Esc per finire.`;
@@ -520,8 +527,8 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
   }
   /** perché più geometrie insieme non si possono spostare: con un punto fermo si deformerebbero */
   function stuck(): string | undefined {
-    const pts = pointsOf(sel), frame = frameIn(pts), still = [...pts].filter((id) => state.fixed.has(id));
-    if (!world && frame.length) return `${frame.map((p) => p.name).join(" e ")} ${frame.length > 1 ? "danno" : "dà"} il riferimento dell'elemento: per spostare il resto ${frame.length > 1 ? "toglili" : "toglilo"} dalla selezione, con le geometrie che vi si appoggiano`;
+    const pts = pointsOf(sel), origin = world ? undefined : S.points[0]!, still = [...pts].filter((id) => state.fixed.has(id));
+    if (origin && pts.has(origin.id)) return `${origin.name} è l'origine dell'elemento e resta fermo: per spostare il resto toglilo dalla selezione, con le geometrie che vi si appoggiano`;
     return still.length ? `La selezione non si sposta: ${listing(still.map(nameOf))} ${still.length > 1 ? "sono fermi" : "è fermo"} per quote e vincoli` : undefined;
   }
   svg.addEventListener("pointerdown", (e) => {

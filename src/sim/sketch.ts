@@ -1,9 +1,9 @@
 /**
  * Schizzo quotato: punti, asole e geometrie legati da quote e vincoli.
- * Per un elemento il riferimento ha l'origine nel suo primo punto e l'asse X verso il secondo;
+ * Per un elemento il riferimento ha l'origine nel suo primo punto; il secondo può stare in qualunque direzione, e `turn` la conserva;
  * lo scheletro del foglio (`world`) usa le coordinate del foglio e non ha punti propri.
  */
-import { type ConstraintType, emptySketch, linkOf, type MConstraint, type MechDoc, type MSketch, type MSlot, pointOf, pruneSketch, slotsOf } from "../model/doc";
+import { type ConstraintType, degrees, emptySketch, linkOf, type MConstraint, type MechDoc, type MSketch, type MSlot, pointOf, pruneSketch, slotsOf } from "../model/doc";
 import { type Block, blockJacobian, blockResidual, project, rowBasis } from "./project";
 
 export interface XY { x: number; y: number }
@@ -16,9 +16,11 @@ export const isDim = (c: MConstraint) => DIMENSIONS.has(c.type);
 
 /** forma di un corpo nel suo riferimento */
 export function shapeOf(doc: MechDoc, link: string): Shape {
-  const l = linkOf(doc, link)!, [a, b] = [pointOf(doc, l.points[0]!)!, pointOf(doc, l.points[1]!)!], L = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / L, uy = (b.y - a.y) / L;
+  const l = linkOf(doc, link)!, [a, b] = [pointOf(doc, l.points[0]!)!, pointOf(doc, l.points[1]!)!], L = Math.hypot(b.x - a.x, b.y - a.y) || 1, t = ((l.sketch?.turn ?? 0) * Math.PI) / 180, cs = Math.cos(t), sn = Math.sin(t);
+  // la direzione sul foglio, girata all'indietro dell'inclinazione, è l'asse X dell'elemento
+  const ux = ((b.x - a.x) * cs + (b.y - a.y) * sn) / L, uy = ((b.y - a.y) * cs - (b.x - a.x) * sn) / L;
   return {
-    points: l.points.map((id, i) => { const p = pointOf(doc, id)!, dx = p.x - a.x, dy = p.y - a.y; return { id, name: p.name, x: dx * ux + dy * uy, y: i === 1 ? 0 : dy * ux - dx * uy }; }),
+    points: l.points.map((id, i) => { const p = pointOf(doc, id)!, dx = p.x - a.x, dy = p.y - a.y; return { id, name: p.name, ...(i === 1 ? { x: L * cs, y: L * sn } : { x: dx * ux + dy * uy, y: dy * ux - dx * uy }) }; }),
     slots: structuredClone(slotsOf(doc, link)), sketch: structuredClone(l.sketch ?? emptySketch()),
   };
 }
@@ -142,38 +144,64 @@ function setup(s: Shape) {
   const even = (k: { a: string; b: string; c: string }): Block => ({ deps: [...deps(k.a), ...deps(k.b), ...deps(k.c)], f: (x) => { const r = read(x), c = r.point(k.c)!; return [len(r.point(k.a)!, c) - len(r.point(k.b)!, c)]; } });
   const blocks: Block[] = [...s.sketch.cons.map((c) => ({ deps: [...new Set([...deps(c.a), ...deps(c.b), ...deps(c.c)])], f: (x: Float64Array) => residual(s, c, read(x), S) })),
     ...s.slots.flatMap((k) => (k.c ? [even({ ...k, c: k.c })] : [])), ...s.sketch.arcs.map(even)];
-  // il riferimento di un elemento non si muove: origine nel primo punto, il secondo resta sull'asse X
-  const free = [...x0.keys()].filter((i) => s.world || (i > 1 && i !== 3));
+  // l'origine di un elemento non si muove: è il suo primo punto
+  const free = [...x0.keys()].filter((i) => s.world || i > 1);
   return { ids, pos, rad, x0, S, res: blockResidual(blocks), jac: (x: Float64Array) => blockJacobian(x, blocks, free), blocks, free, read };
 }
+const turnOf = (p: XY) => degrees(Math.atan2(p.y, p.x));
 function write(s: Shape, x: Float64Array): Shape {
   const n = s.points.length, xy = (i: number) => ({ x: x[2 * i]!, y: x[2 * i + 1]! });
   return { ...s, points: s.points.map((p, i) => ({ ...p, ...xy(i) })),
-    sketch: { ...s.sketch, nodes: s.sketch.nodes.map((p, i) => ({ ...p, ...xy(n + i) })), circles: s.sketch.circles.map((c, i) => ({ ...c, r: x[2 * (n + s.sketch.nodes.length) + i]! })) } };
+    sketch: { ...s.sketch, ...(s.world ? {} : { turn: turnOf(xy(1)) }), nodes: s.sketch.nodes.map((p, i) => ({ ...p, ...xy(n + i) })), circles: s.sketch.circles.map((c, i) => ({ ...c, r: x[2 * (n + s.sketch.nodes.length) + i]! })) } };
 }
-/** forma accettabile: i primi due punti distinti e nell'ordine, cerchi e linee non nulli */
-const sane = (s: Shape) => { const r = reader(s), apart = (a: string, b: string) => len(r.point(a)!, r.point(b)!) > 1e-6; return (s.world || s.points[1]!.x > 1e-6) && s.sketch.circles.every((c) => c.r > 1e-6) && [...s.sketch.lines, ...s.slots].every((l) => apart(l.a, l.b)) && s.sketch.arcs.every((k) => apart(k.a, k.c) && apart(k.a, k.b)); };
+/** forma accettabile: i primi due punti distinti, cerchi e linee non nulli */
+const sane = (s: Shape) => { const r = reader(s), apart = (a: string, b: string) => len(r.point(a)!, r.point(b)!) > 1e-6; return (s.world || Math.hypot(s.points[1]!.x, s.points[1]!.y) > 1e-6) && s.sketch.circles.every((c) => c.r > 1e-6) && [...s.sketch.lines, ...s.slots].every((l) => apart(l.a, l.b)) && s.sketch.arcs.every((k) => apart(k.a, k.c) && apart(k.a, k.b)); };
 
-/** rispetta tutte le quote e i vincoli spostando il meno possibile; `pins` sono i punti trascinati */
+/** rispetta tutte le quote e i vincoli spostando il meno possibile; `pins` sono i punti trascinati. L'elemento cambia inclinazione solo se serve */
 export function solveShape(s: Shape, pins: ReadonlyMap<string, XY> = new Map()): Shape | null {
   const k = setup(s), x = k.x0, held = new Set<number>();
-  for (const [id, p] of pins) { const i = k.pos.get(id); if (i !== undefined) { if (s.world || i > 1) x[i] = p.x; if (s.world || i > 3) x[i + 1] = p.y; held.add(i); held.add(i + 1); } else if (k.rad.has(id)) { x[k.rad.get(id)!] = Math.max(1e-3, p.x); held.add(k.rad.get(id)!); } }
+  for (const [id, p] of pins) { const i = k.pos.get(id); if (i !== undefined) { if (s.world || i > 1) { x[i] = p.x; x[i + 1] = p.y; } held.add(i); held.add(i + 1); } else if (k.rad.has(id)) { x[k.rad.get(id)!] = Math.max(1e-3, p.x); held.add(k.rad.get(id)!); } }
   const tol = 1e-10 * Math.max(10, k.S), step = 0.3 * k.S;
-  const rest = k.free.filter((i) => !held.has(i));
-  const out = (held.size ? project(x, k.res, rest, tol, step, (y) => blockJacobian(y, k.blocks, rest)) : null) ?? project(x, k.res, k.free, tol, step, k.jac);
+  const rest = k.free.filter((i) => !held.has(i)), run = (blocks: Block[], free: number[]) => project(x, blockResidual(blocks), free, tol, step, (y) => blockJacobian(y, blocks, free));
+  // il secondo punto resta sulla sua direzione, a meno che non sia lui a essere trascinato
+  const aim = s.world || held.has(2) ? null : { x: x[2]!, y: x[3]! }, L = aim ? Math.hypot(aim.x, aim.y) || 1 : 1;
+  const steady: Block[] | null = aim && [...k.blocks, { deps: [2, 3], f: (y) => [(aim.x * y[3]! - aim.y * y[2]!) / L] }];
+  let out: Float64Array | null = null;
+  for (const free of held.size ? [rest, k.free] : [k.free]) for (const blocks of steady ? [steady, k.blocks] : [k.blocks]) out ??= run(blocks, free);
   const r = out && write(s, out);
   return r && sane(r) ? r : null;
 }
 
-export interface Freedom { dof: number; /** elementi (punti, cerchi) con posizione e misura del tutto determinate */ fixed: Set<string> }
+/** vincolo che dipende da come è girato l'elemento rispetto ai suoi assi */
+const onAxes = (c: MConstraint) => c.type === "horizontal" || c.type === "vertical" || c.type === "fix" || !!c.axis || [c.a, c.b, c.c].some((r) => r === "X" || r === "Y");
+/** ruota la forma attorno all'origine */
+function turned(s: Shape, t: number): Shape {
+  const cs = Math.cos(t), sn = Math.sin(t), r = <T extends XY>(p: T): T => ({ ...p, x: cs * p.x - sn * p.y, y: sn * p.x + cs * p.y });
+  return { ...s, points: s.points.map(r), sketch: { ...s.sketch, nodes: s.sketch.nodes.map(r) } };
+}
+/** l'elemento può girare intero rispetto ai suoi assi senza violare quote e vincoli: la sua inclinazione non dice niente sulla forma */
+export function canTurn(s: Shape): boolean {
+  if (s.world) return false;
+  if (!s.sketch.cons.some(onAxes)) return true;
+  // in una posizione qualsiasi: con i punti proprio sugli assi una rotazione piccola sembrerebbe sempre permessa
+  const k = setup(turned(s, 0.7)), J = k.jac(k.x0), n = 2 * s.points.length;
+  const cols = k.free.flatMap((i, j) => (i >= n ? [Float64Array.from(J, (r) => r[j]!)] : []));
+  const spin = Float64Array.from(J, (r) => k.free.reduce((t, i, j) => (i >= n ? t : t + (r[j]! * (i % 2 ? k.x0[i - 1]! : -k.x0[i + 1]!)) / k.S), 0));
+  // le geometrie di costruzione possono seguire i punti che girano?
+  return rowBasis([...cols, spin]).length === rowBasis(cols).length;
+}
+/** `dof` non conta l'inclinazione di un elemento che può girare intero; `turns` dice se può */
+export interface Freedom { dof: number; turns: boolean; /** elementi (punti, cerchi) con posizione e misura del tutto determinate */ fixed: Set<string> }
 export function freedom(s: Shape): Freedom {
-  const k = setup(s), B = rowBasis(k.jac(k.x0)), col = new Map(k.free.map((i, j) => [i, j]));
+  const k = setup(s), J = k.jac(k.x0), turns = canTurn(s), p = k.x0;
+  if (turns) { const L = Math.hypot(p[2]!, p[3]!) || 1; J.push(Float64Array.from(k.free, (i) => (i === 2 ? -p[3]! / L : i === 3 ? p[2]! / L : 0))); }
+  const B = rowBasis(J), col = new Map(k.free.map((i, j) => [i, j]));
   const known = (i: number) => { const j = col.get(i); if (j === undefined) return true; let t = 0; for (const u of B) t += u[j]! ** 2; return t > 1 - 1e-6; };
   const fixed = new Set<string>();
   for (const p of k.ids) { const i = k.pos.get(p.id)!; if (known(i) && known(i + 1)) fixed.add(p.id); }
   for (const c of s.sketch.circles) if (known(k.rad.get(c.id)!) && fixed.has(c.c)) fixed.add(c.id);
   for (const a of s.sketch.arcs) if ([a.a, a.b, a.c].every((x) => fixed.has(x))) fixed.add(a.id);
-  return { dof: k.free.length - B.length, fixed };
+  return { dof: k.free.length - B.length, turns, fixed };
 }
 
 const nextCon = (k: MSketch) => { let n = 1; while (k.cons.some((c) => c.id === `q${n}`)) n++; return `q${n}`; };
@@ -183,9 +211,12 @@ export type AddResult = { ok: true; shape: Shape; id: string } | { ok: false; wh
 export function addConstraint(s: Shape, c: Omit<MConstraint, "id">): AddResult {
   const id = nextCon(s.sketch), con: MConstraint = { ...c, id };
   const next: Shape = { ...s, sketch: { ...s.sketch, cons: [...s.sketch.cons, con] } };
-  const before = freedom(s).dof, k = setup(next), met = Math.max(0, ...residual(next, con, k.read(k.x0), k.S).map(Math.abs)) < 1e-6 * k.S;
-  if (met && freedom(next).dof === before) return { ok: false, why: "redundant" };
-  const out = solveShape(next);
+  // anche fermare l'inclinazione conta come una misura in più
+  const count = (x: Shape) => { const f = freedom(x); return f.dof + (f.turns ? 1 : 0); }, k = setup(next), met = Math.max(0, ...residual(next, con, k.read(k.x0), k.S).map(Math.abs)) < 1e-6 * k.S;
+  if (met && count(next) === count(s)) return { ok: false, why: "redundant" };
+  let out = solveShape(next);
+  // da orizzontale a verticale non c'è una direzione in cui cominciare a girare: si parte da una posizione intermedia
+  if (!out && !met && onAxes(con) && canTurn(s)) for (const t of [Math.PI / 4, -Math.PI / 4]) out ??= solveShape(turned(next, t));
   if (!out) return { ok: false, why: "conflict" };
   return { ok: true, shape: out, id };
 }
@@ -299,29 +330,53 @@ export function follow(s: Shape): Shape | null {
   const k = setup(s), n = 2 * s.points.length, x = project(k.x0, k.res, k.free.filter((i) => i >= n), 1e-10 * Math.max(10, k.S), 0.3 * k.S), r = x && write(s, x);
   return r && sane(r) ? r : null;
 }
-/** la distanza tra due punti (lungo un asse, se indicato) è già determinata da quote e vincoli */
-export const isSet = (s: Shape, a: string, b: string, axis?: "x" | "y") => { const r = addConstraint(s, newDimension(s, a, b, axis)!); return !r.ok && r.why === "redundant"; };
-/** cambia una misura libera senza quotarla, rispettando quote e vincoli. Lungo un asse il valore ha il segno */
+/**
+ * Misura tra due punti, da provare su una copia dello schizzo. Con `axis` è la posizione di `b` lungo (`x`) o di lato (`y`) alla retta
+ * dai primi due punti dell'elemento, comunque sia inclinata: si prende da quella retta o dalla sua perpendicolare in `a`.
+ */
+function probe(s: Shape, a: string, b: string, axis?: "x" | "y"): { s: Shape; c: Omit<MConstraint, "id"> } {
+  if (!axis) return { s, c: newDimension(s, a, b)! };
+  const o = s.points[0]!, e = s.points[1]!, A = s.points.find((p) => p.id === a)!, k = structuredClone(s.sketch), L = len(o, e) || 1;
+  k.lines.push({ id: "rBase", a: o.id, b: e.id });
+  if (axis === "x") {
+    k.nodes.push({ id: "nBase", x: A.x + (e.y - o.y), y: A.y - (e.x - o.x) });
+    k.lines.push({ id: "rSide", a, b: "nBase" });
+    k.cons.push({ id: "qSide", type: "perpendicular", a: "rBase", b: "rSide" }, { id: "qLong", type: "distance", a: "rSide", value: L });
+  }
+  const n = { ...s, sketch: k };
+  return { s: n, c: newDimension(n, axis === "x" ? "rSide" : "rBase", b)! };
+}
+/** la distanza tra due punti (lungo la base dell'elemento o di lato, se indicato) è già determinata da quote e vincoli */
+export const isSet = (s: Shape, a: string, b: string, axis?: "x" | "y") => { const p = probe(s, a, b, axis), r = addConstraint(p.s, p.c); return !r.ok && r.why === "redundant"; };
+/** cambia una misura libera senza quotarla, rispettando quote e vincoli. Lungo la base o di lato il valore ha il segno */
 export function resize(s: Shape, a: string, b: string, value: number, axis?: "x" | "y"): Shape | null {
-  const r = addConstraint(s, newDimension(s, a, b, axis)!);
+  const p = probe(s, a, b, axis), r = addConstraint(p.s, p.c);
   if (!r.ok) return null;
-  const t = axis ? solveShape({ ...r.shape, sketch: { ...r.shape.sketch, cons: r.shape.sketch.cons.map((c) => (c.id === r.id ? { ...c, value: Math.abs(value), sign: value < 0 ? -1 : 1 } : c)) } }) : setValue(r.shape, r.id, value);
-  return t && { ...t, sketch: { ...t.sketch, cons: t.sketch.cons.filter((c) => c.id !== r.id) } };
+  const e = s.points[1]!;
+  // la base resta com'è, se le quote non chiedono altro
+  const t = axis ? solveShape({ ...r.shape, sketch: { ...r.shape.sketch, cons: r.shape.sketch.cons.map((c) => (c.id === r.id ? { ...c, value: Math.abs(value), sign: value < 0 ? -1 : 1 } : c)) } }, new Map([[e.id, { x: e.x, y: e.y }]])) : setValue(r.shape, r.id, value);
+  const own = <T extends { id: string }>(l: T[]) => l.filter((x) => x.id !== r.id && !/^(nBase|rBase|rSide|qSide|qLong)$/.test(x.id));
+  return t && { ...t, sketch: { ...t.sketch, nodes: own(t.sketch.nodes), lines: own(t.sketch.lines), cons: own(t.sketch.cons) } };
 }
 /** aggiunge le quote che mancano perché la forma resti com'è: distanza tra i primi due punti, poi posizione di ogni altro */
 export function defineAll(s: Shape): Shape {
   const o = s.points[0]!, e = s.points[1]!;
   const add = (c: Omit<MConstraint, "id">) => { const r = addConstraint(s, c); if (r.ok) s = r.shape; };
-  add(newDimension(s, o.id, e.id)!);
-  for (const p of s.points.slice(2)) for (const axis of ["x", "y"] as const) {
-    if (freedom(s).fixed.has(p.id)) break;
+  const place = (p: { id: string } & XY) => { for (const axis of ["x", "y"] as const) {
+    if (!freedom(s).turns && freedom(s).fixed.has(p.id)) break;
     add(Math.abs(p[axis]) < 1e-9 ? { type: axis === "y" ? "horizontal" : "vertical", a: o.id, b: p.id } : newDimension(s, o.id, p.id, axis)!);
-  }
+  } };
+  add(newDimension(s, o.id, e.id)!);
+  if (s.points.every((p) => freedom(s).fixed.has(p.id))) return s;
+  // gli altri punti si quotano rispetto agli assi: prima va fermata l'inclinazione
+  if (Math.abs(e.y) < 1e-9 * Math.max(1, len(o, e))) add({ type: "horizontal", a: o.id, b: e.id }); else { s = { ...s, sketch: { ...s.sketch, cons: s.sketch.cons.filter((c) => !(c.type === "distance" && c.a === o.id && c.b === e.id && !c.axis)) } }; place(e); }
+  for (const p of s.points.slice(2)) if (!freedom(s).fixed.has(p.id)) place(p);
   return s;
 }
 /**
  * Porta un file appena letto alle regole attuali, con le varianti. Fino alla 0.7 un elemento si bloccava, e le quote di uno
  * non bloccato potevano restare indietro: comanda la forma disegnata. Gli elementi bloccati ricevono le quote mancanti.
+ * Fino alla 0.22 il secondo punto stava sempre sull'asse X: dove le quote ne dipendono diventa un vincolo, che si può togliere.
  */
 export function upgradeSketches(doc: MechDoc): MechDoc {
   for (const v of doc.variants) upgradeSketches(v.doc);
@@ -338,6 +393,10 @@ export function upgradeSketches(doc: MechDoc): MechDoc {
         for (const c of s.sketch.cons) t = follow({ ...t, sketch: { ...t.sketch, cons: [...t.sketch.cons, c] } }) ?? t;
       }
       l.sketch = t.sketch;
+    }
+    if (l.sketch && l.sketch.turn === undefined) {
+      l.sketch.turn = 0;
+      if (l.sketch.cons.length && !canTurn(shapeOf(doc, l.id))) l.sketch.cons.push({ id: nextCon(l.sketch), type: "horizontal", a: l.points[0]!, b: l.points[1]! });
     }
     if (locked && !isDefined(doc, l.id)) l.sketch = defineAll(shapeOf(doc, l.id)).sketch;
   }

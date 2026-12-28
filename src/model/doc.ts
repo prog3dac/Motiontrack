@@ -54,12 +54,14 @@ export interface MSlot {
 }
 
 /**
- * Schizzo di un elemento, nel suo riferimento: origine nel primo punto del corpo, asse X verso il secondo.
+ * Schizzo di un elemento, nel suo riferimento: origine nel primo punto del corpo, che non si muove; il secondo sta nella direzione `turn`.
  * I riferimenti sono id di punti del corpo (p…), nodi di costruzione (n…), linee (r…), circonferenze (k…),
  * archi (a…), asole diritte (s…) o gli assi «X» e «Y».
  * Lo scheletro di riferimento del foglio è uno schizzo senza corpo, nelle coordinate del foglio.
  */
 export interface MSketch {
+  /** inclinazione dal primo al secondo punto del corpo, in gradi. Manca nei file fino alla 0.22, dove valeva sempre 0 */
+  turn?: number;
   /** `mark`: punto disegnato per sé, che resta anche se nessuna geometria lo usa */
   nodes: { id: string; x: number; y: number; mark?: boolean }[];
   /** `aux`: asse o geometria di costruzione, disegnata a tratto e punto */
@@ -281,7 +283,7 @@ export interface MechDoc {
 }
 
 export const emptySketch = (): MSketch => ({ nodes: [], lines: [], circles: [], arcs: [], cons: [] });
-export const isEmptySketch = (k: MSketch) => !(k.nodes.length || k.lines.length || k.circles.length || k.arcs.length || k.cons.length);
+export const isEmptySketch = (k: MSketch) => !(k.nodes.length || k.lines.length || k.circles.length || k.arcs.length || k.cons.length || k.turn);
 /** andata, sosta, ritorno, sosta */
 export const defaultSteps = (to: number): MotionStep[] => [[1, to], [0.5, to], [1, 0], [0.5, 0]].map(([time, x]) => ({ time: time!, to: x!, profile: "cycloidal" }));
 export const defaultProgram = (): Program => ({ delay: 0, out: 1, hold: 0.5, back: 1, rest: 0.5, profile: "cycloidal" });
@@ -595,26 +597,29 @@ export function pruneSketch(k: MSketch, outer: ReadonlySet<string>): void {
 }
 /** copia dello schizzo con altri id per punti e asole del corpo */
 export function mapSketch(k: MSketch, m: (id: string) => string): MSketch {
-  return { nodes: structuredClone(k.nodes), lines: k.lines.map((l) => ({ ...l, a: m(l.a), b: m(l.b) })), circles: k.circles.map((c) => ({ ...c, c: m(c.c) })),
+  return { ...(k.turn === undefined ? {} : { turn: k.turn }), nodes: structuredClone(k.nodes), lines: k.lines.map((l) => ({ ...l, a: m(l.a), b: m(l.b) })), circles: k.circles.map((c) => ({ ...c, c: m(c.c) })),
     arcs: k.arcs.map((c) => ({ ...c, a: m(c.a), b: m(c.b), c: m(c.c) })), cons: k.cons.map((c) => ({ ...c, a: m(c.a), ...(c.b === undefined ? {} : { b: m(c.b) }), ...(c.c === undefined ? {} : { c: m(c.c) }) })) };
 }
 
-/** se cambiano i due punti di riferimento di un corpo, porta lo schizzo nel nuovo riferimento */
+/** se cambiano i due punti di riferimento di un corpo, porta lo schizzo nel nuovo riferimento: gli assi restano orientati come prima */
 export function reframeSketch(l: MLink, from: [XY, XY], to: [XY, XY]): void {
   const k = l.sketch;
   if (!k) return;
-  const dir = ([a, b]: [XY, XY]) => { const L = dist(a, b) || 1; return [(b.x - a.x) / L, (b.y - a.y) / L] as const; }, [ux, uy] = dir(from), [wx, wy] = dir(to);
-  for (const n of k.nodes) {
-    const dx = from[0].x + ux * n.x - uy * n.y - to[0].x, dy = from[0].y + uy * n.x + ux * n.y - to[0].y;
-    n.x = dx * wx + dy * wy; n.y = dy * wx - dx * wy;
-  }
-  // quello che era riferito agli assi non vale più
-  k.cons = k.cons.filter((c) => c.type !== "horizontal" && c.type !== "vertical" && !c.axis && c.type !== "fix" && ![c.a, c.b, c.c].some((r) => r === "X" || r === "Y"));
+  const dir = ([a, b]: [XY, XY]) => Math.atan2(b.y - a.y, b.x - a.x), th = dir(from) - ((k.turn ?? 0) * Math.PI) / 180, cs = Math.cos(th), sn = Math.sin(th);
+  k.turn = degrees(dir(to) - th);
+  const dx = to[0].x - from[0].x, dy = to[0].y - from[0].y, ox = dx * cs + dy * sn, oy = dy * cs - dx * sn;
+  if (Math.hypot(ox, oy) < 1e-9) return;
+  for (const n of k.nodes) { n.x -= ox; n.y -= oy; }
+  // spostata l'origine, quello che era riferito alla posizione degli assi non vale più
+  k.cons = k.cons.filter((c) => c.type !== "fix" && ![c.a, c.b, c.c].some((r) => r === "X" || r === "Y"));
 }
 interface XY { x: number; y: number }
+/** angolo in gradi tra −180 e 180, senza le code del calcolo attorno a zero */
+export function degrees(t: number): number { const d = (Math.atan2(Math.sin(t), Math.cos(t)) * 180) / Math.PI; return Math.abs(d) < 1e-9 ? 0 : d; }
 
 /** schizzo di un elemento visto allo specchio: cambia lato tutto quello che sta sopra o sotto l'asse X */
 export function mirrorSketch(k: MSketch): void {
+  if (k.turn) k.turn = -k.turn;
   for (const n of k.nodes) n.y = -n.y || 0;
   for (const c of k.arcs) [c.a, c.b] = [c.b, c.a];
   for (const c of k.cons) {
@@ -759,6 +764,7 @@ function readSketch(raw: unknown): MSketch {
   const seen = new Set<string>(), fresh = (id: unknown, k: string) => typeof id === "string" && new RegExp(`^${k}\\d+$`).test(id) && !seen.has(id) && !!seen.add(id);
   const aux = (x: { aux?: boolean }) => (x.aux ? { aux: true } : {}), pair = (v: unknown): v is [number, number] => Array.isArray(v) && num(v[0]) && num(v[1]);
   return {
+    ...(num(r.turn) ? { turn: r.turn } : {}),
     nodes: arr<MSketch["nodes"][number]>(r.nodes).filter((n) => num(n.x) && num(n.y) && fresh(n.id, "n")).map((n) => ({ id: n.id, x: n.x, y: n.y, ...(n.mark ? { mark: true } : {}) })),
     lines: arr<MSketch["lines"][number]>(r.lines).filter((l) => fresh(l.id, "r")).map((l) => ({ id: l.id, a: String(l.a), b: String(l.b), ...aux(l) })),
     circles: arr<MSketch["circles"][number]>(r.circles).filter((c) => num(c.r) && c.r > 0 && fresh(c.id, "k")).map((c) => ({ id: c.id, c: String(c.c), r: c.r, ...aux(c) })),

@@ -93,9 +93,13 @@ Ogni quota e ogni vincolo è un'equazione nelle coordinate di punti, nodi e ragg
 stessa scala delle distanze. Le equazioni si risolvono con il metodo di Newton, scegliendo a ogni passo lo spostamento più piccolo. Le quote che mancano sono le incognite meno il
 rango delle equazioni. Un valore nuovo si raggiunge in 12 passi, per restare nella stessa configurazione.
 
+L'origine è il primo punto dell'elemento e non è un'incognita. Se nessuna equazione impedisce all'elemento di girare intero attorno all'origine, l'inclinazione della retta dai primi due punti
+non dice niente sulla forma e si toglie dal conto. Per saperlo si guarda il rango in una posizione girata di 0,7 radianti, perché con i punti proprio sugli assi una rotazione piccola sembrerebbe sempre permessa.
+La soluzione tiene ferma quella direzione, e la cambia solo se le quote lo richiedono o se si trascina il secondo punto.
+
 Un elemento è vincolato del tutto quando le equazioni determinano la posizione di ogni suo punto: le geometrie di costruzione non contano.
 Sul foglio lo stesso metodo, mentre si trascina un punto, tiene rigidi gli elementi vincolati del tutto e quelli con asole. Per quelli vincolati in parte aggiunge le equazioni delle loro quote,
-con nodi e raggi di costruzione tra le incognite. L'errore ammesso è un miliardesimo della dimensione.
+con nodi e raggi di costruzione tra le incognite, e l'inclinazione se le quote si riferiscono agli assi. L'errore ammesso è un miliardesimo della dimensione.
 
 ## Scheletro di riferimento
 

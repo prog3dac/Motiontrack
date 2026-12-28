@@ -173,6 +173,8 @@ describe("schizzo dell'elemento", () => {
     let s: Shape = { ...s0, sketch: { nodes: [{ id: "n1", x: 60, y: 50 }], lines: [{ id: "r1", a: a.id, b: "n1" }], circles: [{ id: "k1", c: a.id, r: 40 }], arcs: [], cons: [] } };
     s = must(addConstraint(s, { type: "coincident", a: c.id, b: "k1" })); s = must(addConstraint(s, { type: "coincident", a: c.id, b: "r1" }));
     s = dim(s, "k1", undefined, 65); s = dim(s, "X", "r1", 45); s = dim(s, a.id, b.id, 100);
+    expect(missing(s)).toBe(1); // l'angolo parte dall'asse X: serve anche l'inclinazione della base
+    s = must(addConstraint(s, { type: "horizontal", a: a.id, b: b.id }));
     expect(s.points[2]!.x).toBeCloseTo(65 * Math.SQRT1_2, 6); expect(s.points[2]!.y).toBeCloseTo(65 * Math.SQRT1_2, 6);
     expect(freedom(s).fixed.has(c.id)).toBe(true);
     expect(freedom(s).dof).toBe(1); // resta libera solo la lunghezza della linea di costruzione
