@@ -1,5 +1,6 @@
 /** Esportazione DXF (R12, millimetri, scala 1:1): assi delle aste, cerniere, guide, traiettorie, quote. */
 import { camMarks, corePoints, isCamBody, type MechDoc, dist, guideOf, pointOf, slotEnds } from "./doc";
+import { beltRun } from "./belts";
 import { features, onArc } from "./skeleton";
 import { slotPath } from "./slots";
 
@@ -8,7 +9,7 @@ const n = (v: number) => (Math.abs(v) < 5e-7 ? 0 : v).toFixed(6);
 /** R12 non conosce l'Unicode: i caratteri accentati si scrivono come \U+XXXX, i caratteri di controllo si tolgono */
 const text = (s: string) => s.replace(/[\u0000-\u001f]/g, " ").replace(/[^\u0020-\u007e]/g, (c) => `\\U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}`);
 
-const LAYERS: [string, number][] = [["ASTE", 7], ["ASOLE", 6], ["CILINDRI", 4], ["CERNIERE", 1], ["CAMME", 4], ["GUIDE", 8], ["TRAIETTORIE", 5], ["QUOTE", 3], ["NOMI", 2], ["SCHELETRO", 9]];
+const LAYERS: [string, number][] = [["ASTE", 7], ["ASOLE", 6], ["CILINDRI", 4], ["CERNIERE", 1], ["CAMME", 4], ["TRASMISSIONI", 30], ["GUIDE", 8], ["TRAIETTORIE", 5], ["QUOTE", 3], ["NOMI", 2], ["SCHELETRO", 9]];
 
 export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], travel: ReadonlyMap<string, readonly [number, number]>, cams: { cuts: { points: XY[]; closed: boolean }[]; rollers: (XY & { r: number })[] }[] = []): string {
   const e: string[] = [];
@@ -40,6 +41,11 @@ export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], tra
   for (const c of cams) {
     for (const x of c.cuts) poly("CAMME", x.closed ? [...x.points, x.points[0]!] : x.points);
     for (const r of c.rollers) if (r.r > 0) circle("CAMME", r, r.r);
+  }
+  for (const b of doc.belts) {
+    for (const w of b.wheels) circle("TRASMISSIONI", pos(w.point), w.d / 2);
+    const run = beltRun(doc, b);
+    if (typeof run !== "string") run.stops.forEach((x, i, all) => line("TRASMISSIONI", x.to, all[(i + 1) % all.length]!.from));
   }
   const ends = new Set([...slotEnds(doc), ...camMarks(doc)]);
   for (const c of doc.cylinders) {

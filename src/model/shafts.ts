@@ -93,6 +93,8 @@ export function joinShaft(d: MechDoc, link: string, to: string): string | null {
   if (mine && mates.length) mine.link = mates[0]!.id;
   if (lost) d.motors = d.motors.filter((m) => m.id !== lost.id);
   host.shaft ??= nextShaftName(d);
+  // la puleggia segue l'elemento solo se il suo albero resta senza altri
+  if (mates.length) for (const b of d.belts) for (const w of b.wheels) if (w.link === link) w.link = mates[0]!.id;
   l.shaft = host.shaft;
   return null;
 }
@@ -101,6 +103,7 @@ export function splitShaft(d: MechDoc, link: string): void {
   const l = linkOf(d, link)!, mates = shaftLinks(d, link).filter((x) => x !== l), mine = d.motors.find((m) => m.link === link);
   if (!mates.length) return;
   if (mine) mine.link = mates[0]!.id;
+  for (const b of d.belts) for (const w of b.wheels) if (w.link === link) w.link = mates[0]!.id;
   l.shaft = nextShaftName(d);
 }
 /** cambia nome a tutto l'albero; falso se il nome è di un altro, perché scriverlo non deve calettare niente */

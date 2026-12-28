@@ -1,10 +1,11 @@
 /** Riporta nel meccanismo la forma definita nell'editor di un elemento. */
+import { addWheel, alignBelts, beltBar, beltOf } from "../model/belts";
 import { keepMotors } from "../model/shafts";
-import { degrees, isEmptySketch, linkOf, type MechDoc, pointOf, slotEnds } from "../model/doc";
+import { degrees, isEmptySketch, linkOf, type MMotor, type MBeltWheel, type MechDoc, pointOf, slotEnds } from "../model/doc";
 import { slotPath } from "../model/slots";
-import { withMeasure } from "./cycle";
+import { withGround, withMeasure } from "./cycle";
 import { settle, shapeChange } from "./settle";
-import { holds, isDefined, type Shape, type XY } from "./sketch";
+import { beltHolds, holds, isDefined, type Shape, type XY } from "./sketch";
 
 export interface Applied { doc: MechDoc; /** altre aste che hanno cambiato misura perché il meccanismo si chiudesse */ adapted: string[] }
 /** rimette nel meccanismo la forma definita nello schizzo, senza girare l'elemento sul foglio se cambia solo la sua inclinazione; null se gli altri elementi non lo permettono */
@@ -49,4 +50,37 @@ export function applyShape(doc: MechDoc, link: string, s: Shape): Applied | null
   if (!settle({ ...d, links: d.links.filter((x) => x.id !== link) }, out, new Set(l.points))) return null;
   if (shapeChange(shapes, out, link) > 1e-5 || out.links.some((x) => x.id !== link && (!holds(out, x.id) || (isDefined(d, x.id) && shapeChange(d, out, x.id) > 1e-5)))) return null;
   return { doc: out, adapted: out.links.filter((x) => x.id !== link && shapeChange(doc, out, x.id) > 1e-4).map((x) => x.id) };
+}
+
+/**
+ * Riporta sul foglio i centri di una trasmissione definiti nell'editor: ogni cerniera va al suo posto e gli elementi montati la seguono
+ * senza cambiare misura. Restituisce il motivo se non si può; `lost` sono i motori degli alberi che ora muove la trasmissione.
+ */
+export function applyBelt(doc: MechDoc, id: string, s: Shape): { doc: MechDoc; lost: MMotor[] } | string {
+  const d = structuredClone(doc), b = beltOf(d, id)!, o = { ...pointOf(d, b.wheels[0]!.point)! }, lost: MMotor[] = [];
+  const wheel = (p: Shape["points"][number]): MBeltWheel => { const { out: _, ...w } = b.wheels.find((x) => x.point === p.id) ?? { point: p.id, d: 0 }; return { ...w, d: p.d!, ...(p.out ? { out: true } : {}) }; };
+  const fresh = s.points.filter((p) => !b.wheels.some((w) => w.point === p.id));
+  b.wheels = s.points.filter((p) => !fresh.includes(p)).map(wheel);
+  for (const p of s.points) {
+    // senza il rumore di calcolo delle quote
+    const tidy = (v: number) => Math.round(v * 1e8) / 1e8 || 0, to = { x: tidy(o.x + p.x), y: tidy(o.y + p.y) }, q = pointOf(d, p.id);
+    if (!q) { d.points.push({ id: p.id, name: p.name, ...to, kind: "ground", trace: false }); continue; }
+    q.name = p.name;
+    if (Math.hypot(q.x - to.x, q.y - to.y) < 1e-9) continue;
+    if (q.locked) return `La cerniera ${q.name} ha il vincolo Fisso: toglilo dal suo pannello per spostarla`;
+    const x = withGround(d, p.id, to);
+    if (!x) return `Con ${q.name} in questa posizione il meccanismo non si chiude`;
+    d.points.forEach((v, i) => { if (v.kind !== "ground") { v.x = x[2 * i]!; v.y = x[2 * i + 1]!; } });
+    Object.assign(q, to);
+  }
+  if (isEmptySketch(s.sketch)) delete b.sketch; else b.sketch = structuredClone(s.sketch);
+  for (const p of fresh) {
+    const no = beltBar(d, [{ point: p.id }], b);
+    if (no) return no;
+    lost.push(...addWheel(d, id, wheel(p)));
+  }
+  lost.push(...alignBelts(d));
+  for (const l of d.links) if (!holds(d, l.id)) return `Le quote dell'elemento ${l.points.map((p) => pointOf(d, p)!.name).join("–")} non permettono questa posizione`;
+  for (const x of d.belts) if (x.id !== id && !beltHolds(d, x)) return `Le quote della trasmissione ${x.name} non permettono questa posizione`;
+  return { doc: d, lost };
 }

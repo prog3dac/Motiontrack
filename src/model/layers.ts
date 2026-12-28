@@ -62,6 +62,7 @@ export function visibleIds(d: MechDoc): Set<string> | null {
   for (const c of d.cams) if (out.has(c.link)) { out.add(c.id); out.add(c.point); }
   for (const g of d.guides) if (out.has(g.point)) out.add(g.id);
   for (const m of d.motors) if (shaftLinks(d, m.link).some((l) => out.has(l.id))) out.add(m.id);
+  for (const b of d.belts) if (b.wheels.some((w) => out.has(w.point))) out.add(b.id);
   for (const s of d.slides) if (out.has(s.point)) out.add(s.id);
   for (const m of d.motions) if (out.has(targetId(m.on))) out.add(m.id);
   return out;
@@ -131,6 +132,7 @@ export function mechanisms(d: MechDoc, among: Tagged[] = carriers(d)): string[][
   for (const c of d.cylinders) for (const p of [c.a, c.b]) if (moving(p)) tie(c.id, p);
   for (const g of d.guides) { const l = guideLink(d, g); if (l) tie(g.point, l); }
   for (const c of d.cams) tie(c.point, c.link);
+  for (const b of d.belts) { const l = b.wheels.flatMap((w) => w.link ?? []); for (const x of l.slice(1)) tie(l[0]!, x); }
   const groups = new Map<string, string[]>();
   for (const e of among) { const r = root(e.id); groups.set(r, [...(groups.get(r) ?? []), e.id]); }
   return [...groups.values()];

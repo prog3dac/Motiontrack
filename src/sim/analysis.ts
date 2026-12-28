@@ -1,11 +1,12 @@
 /** Gradi di libertà e controllo del meccanismo. */
 import { activeMotions, corePoints, type MechDoc, dist, driverIds, driverName, guideOf, isDriving, linkOf, type MMotor, type MotionStep, motionOf, pointOf, slotOf, targetId, targetName, usedPoints } from "../model/doc";
-import { shaftGroups } from "../model/shafts";
+import { beltLoops, beltNet, beltRun, beltsAt } from "../model/belts";
+import { motorAt, shaftGroups, shaftLinks } from "../model/shafts";
 import { motorGroups } from "../model/motors";
 import { slotPath } from "../model/slots";
 import { camMotion, camReport, camTypes, followerOf, isPlate, pressLimit, ribRange } from "./cam";
 import { camLaw } from "./camlaw";
-import type { Cycle, Sample } from "./cycle";
+import { beltTurns, type Cycle, type Sample } from "./cycle";
 import { buildSystem, jacobian, rank } from "./system";
 
 export interface Issue { level: "error" | "warning"; text: string; ids: string[] }
@@ -30,7 +31,7 @@ export function analyse(doc: MechDoc): Analysis {
     else if (pts.every((p) => pts.every((o) => dist(p, o) < 1e-6))) err(`I punti del corpo ${l.name} coincidono.`, [l.id]);
   }
   const used = usedPoints(doc);
-  for (const p of doc.points) if (!used.has(p.id)) warn(`Il punto ${p.name} non è collegato a nessuna asta e a nessun cilindro.`, [p.id]);
+  for (const p of doc.points) if (!used.has(p.id) && !beltsAt(doc, p.id).length) warn(`Il punto ${p.name} non è collegato a nessuna asta e a nessun cilindro.`, [p.id]);
   for (const g of doc.guides) {
     const p = pointOf(doc, g.point)!;
     if (p.kind === "ground") err(`Il punto ${p.name} è a telaio e non può scorrere su una guida.`, [p.id]);
@@ -72,6 +73,22 @@ export function analyse(doc: MechDoc): Analysis {
       if (!m.swing.angle) err(`Il motore in ${name} ha corsa zero.`, [m.pivot]);
       if (!(m.swing.program.out > 0 && m.swing.program.back > 0)) err(`Il motore in ${name} ha un tempo di andata o di ritorno nullo.`, [m.pivot]);
     } else if (!m.rpm) err(`Il motore in ${name} ha velocità zero.`, [m.pivot]);
+  }
+  const loops = new Set(beltLoops(doc));
+  for (const b of doc.belts) {
+    const run = beltRun(doc, b), shafts = b.wheels.filter((w) => w.link), ids = [b.id];
+    if (typeof run === "string") { err(`Trasmissione ${b.name}: ${run}.`, ids); continue; }
+    if (loops.has(b)) err(`La trasmissione ${b.name} collega alberi già collegati tra loro: chiude un anello. Toglila, o usa un rinvio.`, ids);
+    else if (shafts.length < 2) warn(`La trasmissione ${b.name} muove meno di due alberi: attacca un'asta o una camma ai suoi centri.`, ids);
+    else if (!shafts.every((w) => motorAt(doc, w.link!))) {
+      const led = doc.motors.find((m) => shafts.some((w) => beltNet(doc, w.link!).has(shaftLinks(doc, m.link)[0]!.id)));
+      err(led ? `La trasmissione ${b.name} non gira: il motore ${led.name ?? ""} segue un movimento voluto. Fissalo come legge propria.` : `La trasmissione ${b.name} non ha un motore: mettilo su uno dei suoi alberi.`, ids);
+    }
+  }
+  if (doc.belts.length) {
+    const t = beltTurns(doc), ids = doc.belts.map((b) => b.id);
+    if (!t) warn("Con questi rapporti gli alberi non tornano insieme alla partenza in un numero ragionevole di giri: la simulazione ne mostra una parte, e alla ripetizione c'è un salto. Prova diametri con un rapporto più semplice.", ids);
+    else if (t.turns > 16) warn(`Con questi rapporti il ciclo completo dura ${t.turns} ${t.law ? "ripetizioni del moto" : "giri"} del motore: il calcolo è meno fitto. Un rapporto più semplice lo accorcia.`, ids);
   }
   for (const c of doc.cylinders) {
     const L = dist(pointOf(doc, c.a)!, pointOf(doc, c.b)!);

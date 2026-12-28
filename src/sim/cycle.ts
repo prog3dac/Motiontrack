@@ -2,7 +2,8 @@
  * Calcolo del ciclo completo: posizioni, velocità e accelerazioni a passo costante di manovella.
  * Se il meccanismo arriva a fine corsa il motore inverte, e il ciclo va avanti e indietro.
  */
-import { activeMotions, cylinderOf, linkOf, type MCam, type MechDoc, type MotionStep, motionOf, type MPoint, pointOf } from "../model/doc";
+import { activeMotions, cylinderOf, linkOf, type MCam, type MechDoc, type MotionStep, motionOf, type MMotor, type MPoint, pointOf } from "../model/doc";
+import { motorGroups } from "../model/motors";
 import { shaftLinks } from "../model/shafts";
 import { camDir, camPath } from "./cam";
 import { derivedCurve } from "./camlaw";
@@ -100,11 +101,33 @@ function smooth(poses: Pose[]) {
   });
 }
 
-/** durata comune: quante volte ripetere il ciclo più lungo perché tutti finiscano insieme */
-export function commonPeriod(periods: number[]): number {
+/** durata comune: quante volte ripetere il ciclo più lungo perché tutti finiscano insieme; null se non basta il limite */
+function repeats(periods: number[], limit: number): number | null {
   const T = Math.max(...periods);
-  for (let k = 1; k <= 20; k++) if (periods.every((p) => Math.abs((T * k) / p - Math.round((T * k) / p)) < 1e-6)) return T * k;
-  return 20 * T;
+  for (let k = 1; k <= limit; k++) if (periods.every((p) => Math.abs((T * k) / p - Math.round((T * k) / p)) < 1e-6)) return k;
+  return null;
+}
+/** passo più grande accettato quando i rapporti allungano il ciclo, in gradi dell'albero più veloce */
+const COARSE = 6, MAX_STEPS = 6000;
+/** tempo dopo cui un albero trascinato torna dov'era: con un moto a posizioni può servire ripeterlo */
+function lawPeriod(m: MMotor): number {
+  const T = lawTime(m.law!), x = m.law![m.law!.length - 1]!.to / 360;
+  if (!m.belt) return T;
+  for (let k = 1; k <= 1000; k++) if (Math.abs(k * x - Math.round(k * x)) < 1e-6) return k * T;
+  return T;
+}
+/** giri del motore, o ripetizioni della sua legge, perché tutti gli alberi collegati da trasmissioni tornino insieme alla partenza; null se non succede */
+export function beltTurns(doc: MechDoc): { turns: number; law: boolean } | null {
+  let out = { turns: 1, law: false };
+  for (const g of motorGroups(doc)) {
+    const root = g.find((m) => !m.belt);
+    if (!root || root.swing || motionOf(doc, root.id) || !g.some((m) => m.belt)) continue;
+    const own = root.law ? lawTime(root.law) : 60 / Math.abs(root.rpm), all = g.map((m) => (m.law ? lawPeriod(m) : 60 / Math.abs(m.rpm))), T = Math.max(...all), most = Math.max(20, Math.floor((MAX_STEPS * COARSE * Math.min(...all)) / (360 * T)));
+    const k = repeats(all, root.law ? 1000 : most);
+    if (!k) return null;
+    if ((k * T) / own > out.turns) out = { turns: Math.round((k * T) / own), law: !!root.law };
+  }
+  return out;
 }
 
 /** null se il meccanismo non parte nemmeno dalla posizione disegnata */
@@ -117,16 +140,18 @@ export function computeCycle(doc: MechDoc, degStep = 1): Cycle | null {
   // un azionamento ricavato segue i tempi del suo movimento, non quelli della sua legge
   const own = <T extends { id: string }>(list: T[]) => list.filter((x) => !motionOf(doc, x.id));
   const motors = own(doc.motors), cylinders = own(doc.cylinders), timed = motors.filter((m) => m.swing && !m.law).map((m) => m.swing!.program).concat(cylinders.filter((c) => !c.axis).map((c) => c.program));
-  const laws: MotionStep[][] = [...motors.flatMap((m) => (m.law ? [m.law] : [])), ...cylinders.flatMap((c) => (c.axis ? [c.axis.law] : [])), ...own(doc.slides).map((s) => s.axis.law), ...activeMotions(doc).map((m) => m.law)];
+  const laws: MotionStep[][] = [...cylinders.flatMap((c) => (c.axis ? [c.axis.law] : [])), ...own(doc.slides).map((s) => s.axis.law), ...activeMotions(doc).map((m) => m.law)];
   /** durata di ogni ciclo a programma e del suo movimento più rapido */
   const programs = [...timed.map((p) => ({ time: programTime(p), move: Math.min(p.out, p.back) })),
-    ...laws.map((l) => ({ time: lawTime(l), move: moveTime(l) }))];
+    ...motors.flatMap((m) => (m.law ? [{ time: lawPeriod(m), move: moveTime(m.law) }] : [])), ...laws.map((l) => ({ time: lawTime(l), move: moveTime(l) }))];
+  // un albero trascinato può fare più giri in una corsa: anche allora il passo non supera 3°
+  const sweeps = motors.filter((m) => m.belt && (m.swing || m.law)).map((m) => (m.law ? Math.min(...m.law.flatMap((s, i, l) => { const h = Math.abs(s.to - (l[i - 1]?.to ?? 0)); return h ? [(3 * s.time) / h] : []; })) : (3 * Math.min(m.swing!.program.out, m.swing!.program.back)) / Math.abs(m.swing!.angle)));
   const periods = [...rpms.map((r) => 60 / r), ...programs.map((p) => p.time)];
   if (periods.some((p) => !(p > 0))) return null;
-  const T = commonPeriod(periods);
   // un grado del motore più veloce, e almeno 60 passi per ogni corsa a programma
-  const fine = Math.min(...rpms.map((r) => degStep / (6 * r)), ...programs.map((p) => p.move / 60));
-  const perT = Math.min(6000, Math.max(24, Math.round(T / fine)));
+  const fine = Math.min(...rpms.map((r) => degStep / (6 * r)), ...programs.map((p) => p.move / 60), ...sweeps);
+  const longest = Math.max(...periods), limit = doc.belts.length ? Math.max(20, Math.floor((MAX_STEPS * COARSE * fine) / longest)) : 20, T = longest * (repeats(periods, limit) ?? 20);
+  const perT = Math.min(MAX_STEPS, Math.max(24, Math.round(T / fine)));
   const dt = T / perT;
   const main = mainMotor(doc), deg = main ? Math.abs(main.rpm) * 6 : 0;
   const same = (p: Pose) => maxDiff(p.q, s.q0) < 1e-5 * s.size;

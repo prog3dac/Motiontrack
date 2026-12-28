@@ -5,6 +5,7 @@
  */
 
 import { nextColor, settleLayers } from "./layers";
+import { alignBelts, keepWheels } from "./belts";
 import { alignMotors, nameMotors, nextMotorName } from "./motors";
 import { alignShafts, keepMotors, nextShaftName, shaftLinks } from "./shafts";
 
@@ -163,6 +164,9 @@ export interface MMotor {
   name?: string;
   /** l'albero gira al contrario del suo motore, che ne muove anche altri. Il comando scritto qui è già quello dell'albero */
   rev?: boolean;
+  /** albero trascinato da questa trasmissione: il comando si ricava da quello del motore, con `ratio` giri per ogni suo giro (vedi `belts.ts`) */
+  belt?: string;
+  ratio?: number;
   pivot: string;
   link: string;
   /** giri al minuto, positivi in senso antiorario (senza `swing`) */
@@ -171,6 +175,27 @@ export interface MMotor {
   swing?: { angle: number; program: Program };
   /** posizioni in gradi, al posto della rotazione continua e di `swing` */
   law?: MotionStep[];
+}
+
+/** puleggia di una trasmissione, sulla cerniera a telaio `point` */
+export interface MBeltWheel {
+  point: string;
+  /** elemento sul cui albero è calettata; manca se la puleggia è un rinvio */
+  link?: string;
+  /** diametro su cui si calcola il rapporto, mm: per una catena quello primitivo */
+  d: number;
+  /** la cinghia ci passa dal lato esterno: gira al contrario delle altre */
+  out?: boolean;
+  /** rinvio folle anche se sulla cerniera c'è un albero */
+  idle?: boolean;
+}
+/** trasmissione flessibile, cinghia o catena, tra due o più alberi */
+export interface MBelt {
+  id: string;
+  name: string;
+  wheels: MBeltWheel[];
+  /** quote e vincoli tra i centri: origine nel primo, assi del foglio */
+  sketch?: MSketch;
 }
 
 /** cilindro tra due punti: la distanza segue il programma. La posizione disegnata è quella di partenza */
@@ -270,6 +295,7 @@ export interface MechDoc {
   slides: MSlide[];
   motions: MMotion[];
   cams: MCam[];
+  belts: MBelt[];
   loads: MLoad[];
   /** il peso agisce verso il basso del foglio */
   gravity: boolean;
@@ -292,7 +318,7 @@ export const defaultSteps = (to: number): MotionStep[] => [[1, to], [0.5, to], [
 export const defaultProgram = (): Program => ({ delay: 0, out: 1, hold: 0.5, back: 1, rest: 0.5, profile: "cycloidal" });
 
 export const emptyDoc = (name = "Meccanismo senza nome"): MechDoc =>
-  ({ format: "motiontrack", version: 1, name, points: [], links: [], guides: [], slots: [], motors: [], cylinders: [], slides: [], motions: [], cams: [], loads: [], gravity: true, variants: [] });
+  ({ format: "motiontrack", version: 1, name, points: [], links: [], guides: [], slots: [], motors: [], cylinders: [], slides: [], motions: [], cams: [], belts: [], loads: [], gravity: true, variants: [] });
 
 export const pointOf = (d: MechDoc, id: string) => d.points.find((p) => p.id === id);
 export const linkOf = (d: MechDoc, id: string) => d.links.find((l) => l.id === id);
@@ -329,7 +355,7 @@ export const dist = (a: { x: number; y: number }, b: { x: number; y: number }) =
 
 /** primo id libero con il prefisso dato: p1, p2… */
 export function newId(d: MechDoc, prefix: string): string {
-  const used = new Set([...d.points, ...d.links, ...d.guides, ...d.slots, ...d.motors, ...d.cylinders, ...d.slides, ...d.motions, ...d.cams, ...d.variants, ...(d.layers ?? [])].map((e) => e.id));
+  const used = new Set([...d.points, ...d.links, ...d.guides, ...d.slots, ...d.motors, ...d.cylinders, ...d.slides, ...d.motions, ...d.cams, ...d.belts, ...d.variants, ...(d.layers ?? [])].map((e) => e.id));
   let n = 1;
   while (used.has(prefix + n)) n++;
   return prefix + n;
@@ -510,6 +536,8 @@ export function removeItems(d: MechDoc, ids: ReadonlySet<string>): void {
   const frames = new Map(d.links.filter((l) => l.sketch).map((l) => [l.id, l.points.slice(0, 2).map((p) => ({ ...pointOf(d, p)! })) as [MPoint, MPoint]]));
   // tolto l'elemento che porta il motore, il motore resta agli altri dello stesso albero
   const heirs = d.motors.map((m) => ({ m, links: shaftLinks(d, m.link).map((l) => l.id) }));
+  const wheels = d.belts.flatMap((b) => b.wheels.flatMap((w) => (w.link ? [{ w, links: shaftLinks(d, w.link).map((l) => l.id) }] : [])));
+  d.belts = d.belts.filter((b) => !ids.has(b.id));
   d.points = d.points.filter((p) => !ids.has(p.id));
   const has = new Set(d.points.map((p) => p.id));
   d.links = d.links
@@ -517,6 +545,7 @@ export function removeItems(d: MechDoc, ids: ReadonlySet<string>): void {
     .map((l) => ({ ...l, points: l.points.filter((p) => has.has(p)) }))
     .filter((l) => l.points.length >= 2);
   for (const { m, links } of heirs) if (!linkOf(d, m.link)) m.link = links.find((x) => linkOf(d, x)?.points.includes(m.pivot)) ?? m.link;
+  for (const { w, links } of wheels) if (!linkOf(d, w.link!)) { const heir = links.find((x) => linkOf(d, x)?.points.includes(w.point)); if (heir) w.link = heir; else delete w.link; }
   for (const l of d.links) { const f = frames.get(l.id); if (f && (f[0].id !== l.points[0] || f[1].id !== l.points[1])) reframeSketch(l, f, [pointOf(d, l.points[0]!)!, pointOf(d, l.points[1]!)!]); }
   d.cylinders = d.cylinders.filter((c) => !ids.has(c.id) && has.has(c.a) && has.has(c.b));
   d.cams = d.cams.filter((c) => !ids.has(c.id) && has.has(c.pivot) && has.has(c.point) && d.links.some((l) => l.id === c.link));
@@ -531,6 +560,7 @@ export function mergePoints(d: MechDoc, from: string, into: string): string | nu
   const both = (ids: (string | undefined)[]) => ids.includes(from) && ids.includes(into), ends = slotEnds(d);
   if (ends.has(from) || ends.has(into)) return "L'estremo di un'asola non si unisce ad altri punti";
   if (d.links.some((l) => both(l.points)) || d.cylinders.some((c) => both([c.a, c.b]))) return "Due punti della stessa asta non si possono unire";
+  if (d.belts.some((b) => both(b.wheels.map((w) => w.point)))) return "Due centri della stessa trasmissione non si possono unire";
   const a = pointOf(d, from)!, b = pointOf(d, into)!, ga = guideOf(d, from), gb = guideOf(d, into);
   // un punto ha una sola guida, e a telaio nessuna
   if ((ga && (gb || b.kind === "ground")) || (gb && a.kind === "ground")) return "Un corsoio non si unisce a una cerniera a telaio né a un altro corsoio: perderebbe la guida";
@@ -546,6 +576,7 @@ export function mergePoints(d: MechDoc, from: string, into: string): string | nu
   for (const s of d.slides) s.point = r(s.point);
   for (const { on } of d.motions) if (on.type !== "turn") on.point = r(on.point); else on.pivot = r(on.pivot);
   for (const c of d.cams) { c.pivot = r(c.pivot); c.point = r(c.point); }
+  for (const t of d.belts) { for (const w of t.wheels) w.point = r(w.point); if (t.sketch) t.sketch = mapSketch(t.sketch, r); }
   const la = loadOf(d, from), lb = loadOf(d, into);
   if (la) setLoad(d, into, { fx: la.fx + (lb?.fx ?? 0), fy: la.fy + (lb?.fy ?? 0), resist: la.resist + (lb?.resist ?? 0), mass: la.mass + (lb?.mass ?? 0) });
   d.points = d.points.filter((p) => p.id !== from);
@@ -578,7 +609,13 @@ export function prune(d: MechDoc): void {
     const l = linkOf(d, c.link);
     return (c.linear ? guideOf(d, c.pivot)?.on.type === "ground" : pointOf(d, c.pivot)?.kind === "ground") && !!l?.points.includes(c.pivot) && !l.points.includes(c.point) && pointOf(d, c.point)?.kind === "free" && !rollers.has(c.point) && !!rollers.add(c.point);
   });
-  keepMotors(d);
+  keepMotors(d); keepWheels(d);
+  for (const b of d.belts) {
+    const at = new Set<string>();
+    b.wheels = b.wheels.filter((w) => pointOf(d, w.point)?.kind === "ground" && !at.has(w.point) && !!at.add(w.point));
+    if (b.sketch) { pruneSketch(b.sketch, at); if (isEmptySketch(b.sketch)) delete b.sketch; }
+  }
+  d.belts = d.belts.filter((b) => b.wheels.length > 1);
   d.motors = d.motors.filter((m) => pointOf(d, m.pivot)?.kind === "ground" && !!linkOf(d, m.link)?.points.includes(m.pivot));
   const rail = (p: string) => guideOf(d, p)?.on.type === "ground", busy = new Set<string>();
   d.slides = d.slides.filter((s) => rail(s.point) && !busy.has(s.point) && !!busy.add(s.point));
@@ -669,8 +706,10 @@ export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number, keepM
       on: g.on.type === "ground" ? { ...g.on } : g.on.type === "slot" ? { type: "slot", slot: sm.get(g.on.slot)! } : { type: "link", link: lm.get(g.on.link)!, a: m(g.on.a), b: m(g.on.b) } });
   }
   const dm = new Map<string, string>(), motors = new Map<string, string>();
+  // gli alberi trascinati si ricavano dalla copia della loro trasmissione; senza, tengono un motore con la velocità che avevano
   for (const o of src.motors) {
-    const { id, pivot, link, name: was, ...rest } = structuredClone(o), name = (was && (keepMotors ? was : motors.get(was))) || nextMotorName(d), n: MMotor = { id: newId(d, "m"), name, pivot: m(pivot), link: lm.get(link)!, ...rest };
+    if (o.belt && src.belts.some((b) => b.id === o.belt)) continue;
+    const { id, pivot, link, name: tag, belt, ratio: _, ...rest } = structuredClone(o), was = belt ? undefined : tag, name = (was && (keepMotors ? was : motors.get(was))) || nextMotorName(d), n: MMotor = { id: newId(d, "m"), name, pivot: m(pivot), link: lm.get(link)!, ...rest };
     if (was) motors.set(was, name);
     d.motors.push(n); dm.set(id, n.id);
   }
@@ -678,6 +717,12 @@ export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number, keepM
   for (const s of src.slides) { const n = addSlide(d, m(s.point)); n.axis = structuredClone(s.axis); dm.set(s.id, n.id); }
   for (const c of src.cams) dm.set(c.id, Object.assign(addCam(d, lm.get(c.link)!, m(c.pivot), m(c.point), c.roller, structuredClone(c.law)), { type: c.type, phase: c.phase, ...(c.cw ? { cw: true } : {}), ...(c.linear ? { linear: true } : {}), ...(c.base2 !== undefined ? { base2: c.base2 } : {}), ...(c.rib !== undefined ? { rib: c.rib } : {}), ...(c.mm ? { mm: true } : {}) }).id);
   for (const o of src.motions) d.motions.push({ id: newId(d, "w"), driver: dm.get(o.driver) ?? "", ...(o.second && dm.has(o.second) ? { second: dm.get(o.second)! } : {}), ...(o.smooth ? { smooth: true } : {}), on: o.on.type !== "turn" ? { type: o.on.type, point: m(o.on.point) } : { type: "turn", link: lm.get(o.on.link)!, pivot: m(o.on.pivot) }, law: structuredClone(o.law) });
+  for (const b of src.belts) {
+    let k = 1;
+    while (d.belts.some((x) => x.name === `T${k}`)) k++;
+    d.belts.push({ id: newId(d, "t"), name: `T${k}`, wheels: b.wheels.map((w) => ({ ...w, point: m(w.point), ...(w.link ? { link: lm.get(w.link)! } : {}) })), ...(b.sketch ? { sketch: mapSketch(b.sketch, (id) => map.get(id) ?? id) } : {}) });
+  }
+  if (src.belts.length) alignBelts(d);
   for (const l of src.loads) setLoad(d, m(l.point), { ...l, point: m(l.point) });
   return [...map.values()];
 }
@@ -728,7 +773,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
     .map((g) => ({ id: g.id, point: g.point, on: g.on.type === "ground"
       ? { type: "ground", angle: g.on.angle } : g.on.type === "slot" ? { type: "slot", slot: g.on.slot } : { type: "link", link: g.on.link, a: g.on.a, b: g.on.b } }));
   d.motors = arr<MMotor>(r.motors).filter((m) => num(m.rpm) && fresh(m.id))
-    .map((m) => ({ id: m.id, ...(typeof m.name === "string" && m.name.trim() ? { name: m.name.trim().slice(0, 60) } : {}), ...(m.rev === true ? { rev: true } : {}), pivot: m.pivot, link: m.link, rpm: m.rpm,
+    .map((m) => ({ id: m.id, ...(typeof m.name === "string" && m.name.trim() ? { name: m.name.trim().slice(0, 60) } : {}), ...(m.rev === true ? { rev: true } : {}), ...(typeof m.belt === "string" && num(m.ratio) && m.ratio ? { belt: m.belt, ratio: m.ratio } : {}), pivot: m.pivot, link: m.link, rpm: m.rpm,
       ...(m.swing && num(m.swing.angle) ? { swing: { angle: m.swing.angle, program: program(m.swing.program) } } : {}), ...(m.law ? { law: steps(m.law, 60) } : {}) }));
   d.cylinders = arr<MCylinder>(r.cylinders).filter((c) => num(c.stroke) && fresh(c.id))
     .map((c) => ({ id: c.id, name: String(c.name ?? c.id), a: c.a, b: c.b, stroke: c.stroke, from: c.from === "out" ? "out" : "in", program: program(c.program), ...(c.axis ? { axis: axis(c.axis) } : {}), ...tags(c.layers) }));
@@ -742,6 +787,8 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
       link: c.link, pivot: c.pivot, point: c.point, roller: num(c.roller) && c.roller >= 0 ? c.roller : 0, phase: num(c.phase) ? c.linear === true ? c.phase : ((c.phase % 360) + 360) % 360 : 0,
       law: law.length ? law : defaultLaw(10), ...(c.cw === true ? { cw: true } : {}), ...(num(c.base2) && c.base2 > 0 ? { base2: c.base2 } : {}), ...(num(c.rib) && c.rib > 0 ? { rib: c.rib } : {}), ...(c.mm === true ? { mm: true } : {}) };
   });
+  d.belts = arr<MBelt>(r.belts).filter((b) => Array.isArray(b.wheels) && fresh(b.id)).map((b) => ({ id: b.id, name: String(b.name ?? b.id).slice(0, 60),
+    wheels: arr<MBeltWheel>(b.wheels).filter((w) => typeof w.point === "string" && num(w.d) && w.d > 0).map((w) => ({ point: w.point, ...(typeof w.link === "string" && w.idle !== true ? { link: w.link } : {}), d: w.d, ...(w.out === true ? { out: true } : {}), ...(w.idle === true ? { idle: true } : {}) })), ...(b.sketch ? { sketch: readSketch(b.sketch) } : {}) }));
   const n0 = (v: unknown) => (num(v) ? v : 0);
   for (const l of arr<MLoad>(r.loads)) if (has.has(l.point)) setLoad(d, l.point, { fx: n0(l.fx), fy: n0(l.fy), resist: Math.max(0, n0(l.resist)), mass: Math.max(0, n0(l.mass)) });
   d.gravity = r.gravity !== false;
@@ -762,7 +809,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
   });
   nameMotors(d); alignMotors(d);
   prune(d);
-  alignShafts(d);
+  alignShafts(d); alignBelts(d);
   // nei file un elemento senza livello, o con uno che non c'è più, sta nel primo
   if (d.layers) settleLayers(d, d, d.layers[0]!.id);
   return d;

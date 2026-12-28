@@ -45,6 +45,14 @@
 .m-bad { stroke: var(--error); }
 .m-motor { fill: none; stroke: var(--accent); }
 .m-motor-tip { fill: var(--accent); }
+/* trasmissioni: la freccia di un albero trascinato è più leggera di quella di un motore */
+.m-driven { opacity: 0.55; }
+.m-driven .m-motor { stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.m-pulley { fill: var(--accent-soft); fill-opacity: 0.6; stroke: var(--ink); }
+.m-spoke { fill: none; stroke: var(--muted); }
+.m-strap { fill: none; stroke: var(--ink); stroke-linejoin: round; }
+.m-belt.sel .m-strap, .m-belt.sel .m-pulley { stroke: var(--accent); }
+.m-belt.bad .m-strap, .m-belt.bad .m-pulley { stroke: var(--error); }
 .m-trace { fill: none; stroke-linejoin: round; stroke-linecap: round; }
 .m-vec { fill: none; }
 .m-name, .m-len { font-family: system-ui, sans-serif; paint-order: stroke; stroke: var(--sheet); stroke-linejoin: round; }

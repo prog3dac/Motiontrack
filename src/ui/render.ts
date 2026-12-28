@@ -1,5 +1,6 @@
 /** Disegno del meccanismo in SVG. Coordinate in mm con Y verso il basso (−y del modello); i simboli hanno misura costante sullo schermo. */
-import { camMarks, corePoints, isDriving, linkOf, isCamBody, type MCam, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf } from "../model/doc";
+import { camMarks, corePoints, isDriving, linkOf, isCamBody, type MBelt, type MCam, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf } from "../model/doc";
+import { beltRun } from "../model/belts";
 import { pivotOf, shaftGroups, shaftLinks } from "../model/shafts";
 import { lawTime, targetLaw } from "../sim/drive";
 import { camAngle, type CamMotion, camMotion, camPlace, camShape, turnOf } from "../sim/cam";
@@ -104,6 +105,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const place = camPlace(doc, c, m, pos);
     for (const cut of camShape(c, m, 1).cuts) out.push(`<path class="m-under" stroke-width="${f(1.2 * k)}" stroke-dasharray="${f(5 * k)} ${f(4 * k)}" d="${pathOf(cut.points.map(place), cut.closed)}"/>`);
   });
+  for (const b of shown(doc.belts)) out.push(drawBelt(doc, b, pos, k, sel.has(b.id), !!o.bad?.has(b.id)));
   for (const g of shown(doc.guides)) if (g.on.type === "ground" && rollers.has(g.point)) {
     // la guida del rullo cade sulla camma: se ne segna solo l'asse
     const p = pointOf(doc, g.point)!, [lo, hi] = o.travel?.get(g.point) ?? [0, 0], th = (g.on.angle * Math.PI) / 180, on = (t: number): Pt => ({ x: p.x + t * Math.cos(th), y: p.y + t * Math.sin(th) });
@@ -217,15 +219,16 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
   for (const m of shown(doc.motors)) {
     const q = pos(m.pivot), r = 17 * k, c = Math.cos(0.6) * r, s = Math.sin(0.6) * r, ccw = (m.law ? m.law.find((s) => s.to)?.to ?? 1 : m.swing ? m.swing.angle : m.rpm) >= 0 ? 1 : -1;
     // arco da −34° a 214° con la freccia dalla parte del verso di rotazione
-    out.push(`<g transform="translate(${f(q.x)} ${f(-q.y)}) scale(${ccw} 1)"><path class="m-motor" stroke-width="${f(2.2 * k)}" d="M${f(c)} ${f(s)}A${f(r)} ${f(r)} 0 1 0 ${f(-c)} ${f(s)}"/>` +
+    out.push(`<g${m.belt ? ' class="m-driven"' : ""} transform="translate(${f(q.x)} ${f(-q.y)}) scale(${ccw} 1)"><path class="m-motor" stroke-width="${f(2.2 * k)}" d="M${f(c)} ${f(s)}A${f(r)} ${f(r)} 0 1 0 ${f(-c)} ${f(s)}"/>` +
       `<path class="m-motor-tip" d="M${f(-c + 5 * k)} ${f(s + 6.5 * k)}L${f(-c - 6 * k)} ${f(s + 1 * k)}L${f(-c + 3.5 * k)} ${f(s - 4 * k)}Z"/></g>`);
   }
   // con più motori il nome dice quali alberi hanno lo stesso comando; quello dell'albero dice che lì ci sono elementi calettati
   const keyed = o.names === false ? [] : shaftGroups(doc).filter((g) => g.length > 1 && (!o.show || g.some((l) => o.show!.has(l.id))));
-  if (o.names !== false && (doc.motors.length > 1 || keyed.length)) {
+  const own = doc.motors.filter((m) => !m.belt);
+  if (o.names !== false && (own.length > 1 || keyed.length)) {
     const at = new Map<string, { q: Pt; names: Set<string> }>();
     const label = (point: string, name: string | undefined) => { const q = pos(point), key = `${f(q.x)} ${f(q.y)}`, e = at.get(key) ?? { q, names: new Set<string>() }; at.set(key, e); if (name) e.names.add(name); };
-    if (doc.motors.length > 1) for (const m of shown(doc.motors)) label(m.pivot, m.name);
+    if (own.length > 1) for (const m of shown(own)) label(m.pivot, m.name);
     for (const g of keyed) label(pivotOf(doc, g[0]!)!, g[0]!.shaft);
     for (const { q, names } of at.values()) out.push(`<text class="m-name m-motor-name" text-anchor="end" x="${f(q.x - 19 * k)}" y="${f(-q.y - 9 * k)}" font-size="${f(12.5 * k)}" stroke-width="${f(3.5 * k)}">${esc([...names].join(", "))}</text>`);
   }
@@ -304,6 +307,29 @@ export function followerShape(doc: MechDoc, c: MCam, m: CamMotion, pos: (id: str
   const p = m.mate.at(camAngle(doc, c, m, pos)), B = { x: O.x + p.x, y: O.y + p.y };
   return { rollers: [{ ...Q, r: c.roller }, { ...B, r: c.roller }], arms: [[c.type === "twin" && m.type === "rocker" && m.body ? pos(m.body.point) : Q, B]] };
 }
+/** pulegge e cinghia in scala. Una razza segue l'albero; un rinvio non ne ha */
+export function drawBelt(doc: MechDoc, b: MBelt, pos: (id: string) => Pt, k: number, on: boolean, hurt: boolean): string {
+  const run = beltRun(doc, b);
+  const wheels = b.wheels.map((w) => {
+    const q = pos(w.point), r = w.d / 2, l = w.link ? linkOf(doc, w.link) : undefined, far = l?.points.find((p) => p !== w.point), p0 = far && pointOf(doc, far)!, c0 = pointOf(doc, w.point)!;
+    const now = far && pos(far), turn = now && p0 ? Math.atan2(now.y - q.y, now.x - q.x) - Math.atan2(p0.y - c0.y, p0.x - c0.x) : 0;
+    const spokes = l ? [0, 1, 2].map((i) => { const t = turn + Math.PI / 2 + (i * 2 * Math.PI) / 3; return `M0 0L${f(r * Math.cos(t))} ${f(-r * Math.sin(t))}`; }).join("") : "";
+    return `<g transform="translate(${f(q.x)} ${f(-q.y)})"><circle class="m-pulley" stroke-width="${f(1.4 * k)}" r="${f(r)}"/>${spokes ? `<path class="m-spoke" stroke-width="${f(1.2 * k)}" d="${spokes}"/>` : ""}</g>`;
+  });
+  let belt = "";
+  if (typeof run !== "string") {
+    const s = run.stops;
+    s.forEach((x, i) => {
+      const y = s[(i + 1) % s.length]!;
+      // l'angolo SVG va in senso orario: una puleggia interna si percorre in senso antiorario
+      belt += `${i ? "L" : "M"}${f(x.from.x)} ${f(-x.from.y)}A${f(x.r)} ${f(x.r)} 0 ${x.wrap > Math.PI ? 1 : 0} ${x.side > 0 ? 0 : 1} ${f(x.to.x)} ${f(-x.to.y)}`;
+      if (i === s.length - 1) belt += `L${f(y.from.x)} ${f(-y.from.y)}Z`;
+    });
+  } else belt = pathOf(b.wheels.map((w) => pos(w.point)), b.wheels.length > 2);
+  return `<g class="m-belt${on ? " sel" : ""}${hurt ? " bad" : ""}">${wheels.join("")}<path class="m-strap" stroke-width="${f(2.6 * k)}"${typeof run === "string" ? ` stroke-dasharray="${f(6 * k)} ${f(5 * k)}"` : ""} d="${belt}"/></g>`;
+}
+/** ingombro delle pulegge */
+export const beltExtent = (doc: MechDoc): Pt[] => doc.belts.flatMap((b) => b.wheels.flatMap((w) => { const p = pointOf(doc, w.point)!, r = w.d / 2; return [{ x: p.x - r, y: p.y - r }, { x: p.x + r, y: p.y + r }]; }));
 /** ingombro delle camme, in qualunque posizione */
 export function camExtent(doc: MechDoc): Pt[] {
   return doc.cams.flatMap((c) => {
@@ -327,7 +353,7 @@ export function bounds(pts: Pt[]): { x0: number; y0: number; x1: number; y1: num
 
 /** miniatura per la palette, con lo stesso disegno del foglio */
 export function thumbnail(doc: MechDoc, w = 88, h = 62, trace: Pt[] = []): string {
-  const b = bounds([...doc.points, ...camExtent(doc), ...trace])!, k = Math.max((b.x1 - b.x0) / (w - 14), (b.y1 - b.y0) / (h - 18), 0.1);
+  const b = bounds([...doc.points, ...camExtent(doc), ...beltExtent(doc), ...trace])!, k = Math.max((b.x1 - b.x0) / (w - 14), (b.y1 - b.y0) / (h - 18), 0.1);
   const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
   return `<svg class="mech-thumb" viewBox="${f(cx - (w * k) / 2)} ${f(-cy - (h * k) / 2)} ${f(w * k)} ${f(h * k)}" aria-hidden="true">${
     drawMechanism({ ...doc, motors: [], loads: [] }, (id) => pointOf(doc, id)!, { k: k * 0.45, names: false, traces: trace.length ? [{ points: trace, color: "var(--sel)", closed: true }] : [] })}</svg>`;

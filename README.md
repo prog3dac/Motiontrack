@@ -14,7 +14,8 @@ Online: <https://prog3dac.github.io/Motiontrack/> (la versione su `main`, aggior
 - Ricerca del meccanismo da una traiettoria disegnata.
 - Scheletro di riferimento quotato, a cui si agganciano gli elementi.
 - Asole nelle leve; Editor con quote, vincoli e geometrie di costruzione per ogni elemento.
-- Ventisette meccanismi pronti, quote modificabili, immagine di sfondo, esportazione SVG, DXF e CSV.
+- Trasmissioni flessibili tra due o più alberi, con rapporti, percorso e lunghezza della cinghia.
+- Ventotto meccanismi pronti, quote modificabili, immagine di sfondo, esportazione SVG, DXF e CSV.
 - App installabile, anche senza rete.
 
 Manuale: [uso](docs/manuale/README.md) e [calcoli](docs/manuale/calcoli.md).
