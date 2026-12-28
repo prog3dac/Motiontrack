@@ -79,10 +79,10 @@ assert.equal(await page.locator(".m-link.sel").count(), 0, "quello che è nascos
 await page.keyboard.press("Control+a");
 assert.equal(await page.locator(".m-link.sel").count(), 2);
 await page.keyboard.press("Escape");
-await win.getByLabel("Livelli nascosti in trasparenza").check();
+await win.getByLabel("Elementi nascosti in trasparenza").check();
 assert.equal(await page.locator(".m-unseen .m-link").count(), total - 2);
 await shot("livelli-trasparenza");
-await win.getByLabel("Livelli nascosti in trasparenza").uncheck();
+await win.getByLabel("Elementi nascosti in trasparenza").uncheck();
 
 // un'asta in tutti e due i livelli
 await page.mouse.click(...await mid(first[1]));
