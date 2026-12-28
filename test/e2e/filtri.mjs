@@ -78,6 +78,8 @@ await load("biella");
 await open();
 await kind("Motori").uncheck();
 await page.keyboard.press("Escape");
+// nello stesso posto del clic di prima: entro 400 ms sarebbe un doppio clic, che apre l'Editor
+await page.waitForTimeout(450);
 await page.mouse.click(...(await px((p.x + o.x) / 2, (p.y + o.y) / 2)));
 await page.keyboard.press("Delete");
 assert.equal((await draft()).motors.length, 1);
