@@ -3,6 +3,14 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.33.0 · 2026-12-28
+
+- **Trasmissioni flessibili e ingranaggi hanno un livello loro**: si sceglie dal loro pannello, con le stesse spunte di aste e cilindri. Prima seguivano gli elementi collegati e non si potevano nascondere da soli.
+- Sul foglio e nell'SVG prendono il **colore** del livello, e nella finestra Livelli contano tra gli elementi. **Un livello per meccanismo** li porta con quello che muovono.
+- Nella **Gerarchia** il quadratino sulla riga di una ruota sposta tutta la trasmissione. Spostando un ramo la trasmissione resta dov'è, perché ne unisce più di uno, e un messaggio lo dice.
+- Se una modifica cambia o toglie una trasmissione nascosta, un avviso dice quale.
+- I progetti di prima si aprono con la stessa vista: ogni trasmissione riceve i livelli degli elementi che collega.
+
 ## 0.32.1 · 2026-12-28
 
 - Corretto: due elementi su supporti **sovrapposti** con il vincolo **Fisso** non si potevano calettare, perché il programma credeva che una cerniera si spostasse. Ora i due supporti diventano uno solo, nello stesso posto e ancora fisso. Vale anche per gli elementi quotati del tutto.

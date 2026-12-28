@@ -151,6 +151,46 @@ await page.reload();
 await page.waitForFunction(() => document.body.dataset.ready === "1");
 assert.equal(await links(), 1, "la scelta resta alla riapertura");
 
+// una trasmissione ha il suo livello: pannello, colore, conteggio, copia, Gerarchia, avviso
+await page.selectOption("#examples", "trasmissione");
+await page.keyboard.press("l");
+await win.getByRole("button", { name: "Nuovo livello" }).click();
+d = await draft();
+const T = d.belts[0].id, [y1, y2] = d.layers.map((y) => y.id), belts = () => page.locator("#viewport > .m-belt").count(), tags = async () => (await draft()).belts[0].layers;
+const count = async (n) => +(await card(n).getByRole("button", { name: /seleziona/ }).textContent()), all1 = await count(0), arms = await links();
+await page.click("[data-rail=tree]");
+await page.locator(".tree-name", { hasText: "di T1" }).first().click();
+await page.locator("#properties").getByLabel("Livello 2", { exact: true }).check();
+assert.deepEqual(await tags(), [y1, y2]);
+await page.locator("#properties").getByLabel("Livello 1", { exact: true }).uncheck();
+assert.deepEqual(await tags(), [y2]);
+assert.deepEqual([await count(0), await count(1)], [all1 - 1, 1]);
+await shot("livelli-trasmissione-pannello");
+await page.keyboard.press("Escape");
+assert.equal(await page.locator("#viewport > .m-belt .m-strap").evaluate((e) => e.style.stroke), await card(1).locator(".layer-dot").evaluate((e) => e.style.background));
+await shot("livelli-trasmissione");
+await eyeOf(1).click();
+assert.deepEqual([await belts(), await links()], [0, arms]);
+await shot("livelli-trasmissione-nascosta");
+// il centro in comune si vede: spostarlo cambia la cinghia, e va detto
+const hub = await at(d.belts[0].wheels[1].point);
+await page.mouse.move(...hub); await page.mouse.down(); await page.mouse.move(hub[0] + 15, hub[1] + 10, { steps: 4 }); await page.mouse.up();
+assert.match(await toast(), /nascost[oi]: .*trasmissione T1/);
+await page.keyboard.press("Control+z");
+await page.keyboard.press("Control+a"); await page.keyboard.press("Control+d");
+assert.equal((await draft()).belts.length, 1, "nascosta, non si copia");
+await page.keyboard.press("Control+z");
+await card(1).getByRole("button", { name: /^Solo/ }).click();
+assert.deepEqual([await belts(), await links()], [1, 0]);
+await win.getByRole("button", { name: "Mostra tutti" }).click();
+await page.locator(".tree-row", { hasText: "di T1" }).first().getByRole("button", { name: /^Livello di trasmissione T1/ }).click();
+await page.getByRole("menuitemradio", { name: "Livello 1" }).click();
+assert.deepEqual(await tags(), [y1]);
+await page.locator(".tree-row", { hasText: "AL1" }).first().getByRole("button", { name: /^Livello di AL1/ }).click();
+await page.getByRole("menuitemradio", { name: "Livello 2" }).click();
+assert.match(await toast(), /Non cambia livello: trasmissione T1/);
+assert.deepEqual(await tags(), [y1]);
+
 assert.deepEqual(errors, []);
 await browser.close();
 console.log("livelli: ok");

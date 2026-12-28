@@ -13,7 +13,7 @@ import { byKind, filterKinds, type Kind, KINDS, newKinds } from "../model/kinds"
 import { flipShaft, followers, joinMotor, leadOf, linkBar, motorGroups, motorNamed, nameMotors, nextMotorName, sameCommand, splitMotor, syncMotors } from "../model/motors";
 import { addShaft, alignShafts, coaxialShafts, isRoller, joinShaft, linksOn, motorAt, motorOn, renameShaft, setWheel, shaftOf, shaftsAt, splitShaft } from "../model/shafts";
 import { disconnect, type Joint, jointsOf, sharedPoints, splitAll } from "../model/joints";
-import { addLayer, LAYER_COLORS, layerIds, layersOf, layerTints, ownersOf, putInLayer, removeLayer, settleLayers, splitLayer, taggedOf, visibleIds } from "../model/layers";
+import { addLayer, carriers, LAYER_COLORS, layerIds, layersOf, layerTints, ownersOf, putInLayer, removeLayer, settleLayers, splitLayer, taggedOf, visibleIds } from "../model/layers";
 import { lineAngleAt, skeletonExtent, type Snap, snapTo } from "../model/skeleton";
 import { nearestInSlot, slotPath } from "../model/slots";
 import { type Analysis, analyse, describe, family, transmission } from "../sim/analysis";
@@ -205,6 +205,11 @@ export function start() {
       const pts = "points" in e ? e.points : [e.a, e.b], c = cylinderOf(doc, e.id), now = linkOf(doc, e.id)?.points ?? (c ? [c.a, c.b] : []);
       const size = (d: MechDoc) => dist(pointOf(d, pts[0]!)!, pointOf(d, pts[1]!)!);
       if (now.join() !== pts.join() || ("points" in e ? shapeChange(before, doc, e.id) : Math.abs(size(before) - size(doc))) > 1e-5 || pts.some((p) => held(before, p) !== held(doc, p))) out.push(nameOf(e.id, before));
+    }
+    // una trasmissione nascosta cambia se le si tolgono o le si spostano i centri, che possono vedersi con altri elementi
+    for (const b of before.belts) {
+      const now = beltOf(doc, b.id), span = (d: MechDoc) => b.wheels.slice(1).map((w, i) => dist(pointOf(d, b.wheels[i]!.point)!, pointOf(d, w.point)!)), same = now?.wheels.map((w) => w.point).join() === b.wheels.map((w) => w.point).join();
+      if (!seen.has(b.id) && (!same || span(before).some((x, i) => Math.abs(x - span(doc)[i]!) > 1e-5))) out.push(nameOf(b.id, before));
     }
     // camme e motori nascosti dal filtro se ne vanno con l'asta che li porta
     for (const c of before.cams) if (!seen.has(c.id) && seen.has(c.link) && !camOf(doc, c.id)) out.push(`camma ${c.name}`);
@@ -1796,9 +1801,9 @@ export function start() {
     $("#rail-layers").classList.toggle("on", open);
     $("#rail-layers").setAttribute("aria-expanded", String(open));
     if (!open || naming) return;
-    const all = layersOf(doc), act = activeLayer().id, many = all.length > 1, bodies = new Set(doc.cams.map((c) => c.link)), used = usedPoints(doc);
-    /** aste, cilindri, camme e punti isolati di un livello */
-    const inside = (id: string) => [...[...doc.links, ...doc.cylinders].filter((e) => !bodies.has(e.id)), ...doc.points.filter((p) => !used.has(p.id))].filter((e) => layerIds(doc, e).includes(id)).map((e) => e.id)
+    const all = layersOf(doc), act = activeLayer().id, many = all.length > 1, bodies = new Set(doc.cams.map((c) => c.link));
+    /** aste, cilindri, camme, trasmissioni e punti isolati di un livello */
+    const inside = (id: string) => carriers(doc).filter((e) => !bodies.has(e.id) && layerIds(doc, e).includes(id)).map((e) => e.id)
       .concat(doc.cams.filter((c) => layerIds(doc, linkOf(doc, c.link)!).includes(id)).map((c) => c.id));
     const own = (id: string) => { doc.layers ??= layersOf(doc); return doc.layers.find((x) => x.id === id)!; };
     const again = (fn: () => boolean | void) => { edit(fn, true); if (rail === "draw") renderPalette(); };
@@ -2084,7 +2089,8 @@ export function start() {
         if (!single) { const b = icon(`iso-${n.key}`, ISO_ICON, held ? `Mostra di nuovo il resto` : `Isola ${full}`, () => isolate(n, roots), `tree-late${held ? " held" : ""}`); b.setAttribute("aria-pressed", String(held)); tools.push(b); }
         const items = carried(n, parent), dots = [...new Set(items.flatMap((id) => ownersOf(doc, id)).flatMap((o) => layerIds(doc, o)))].map((id) => layersOf(doc).find((y) => y.id === id)!);
         if (items.length) {
-          const b = icon(`layer-${n.key}`, "", `Livello di ${full}: ${dots.map((y) => y.name).join(", ")}`, (e) => layerMenu(e, items, full, dots.map((y) => y.id)));
+          const what = n.kind === "wheel" ? nameOf(n.id) : full, apart = n.kind === "wheel" ? [] : [...new Set(branch(n).filter((x) => x.kind === "wheel").map((x) => x.id))];
+          const b = icon(`layer-${n.key}`, "", `Livello di ${what}: ${dots.map((y) => y.name).join(", ")}`, (e) => layerMenu(e, items, what, dots.map((y) => y.id), apart));
           b.append(...dots.slice(0, 2).map(swatch)); tools.push(b);
         }
         tools.push(icon(`eye-${n.key}`, eyeIcon(!dim), `${dim ? "Mostra" : "Nascondi"} ${full}`, () => {
@@ -2117,14 +2123,14 @@ export function start() {
     }
     look(); refresh();
   }
-  /** sposta gli elementi del ramo in un livello solo */
-  function layerMenu(e: MouseEvent, items: string[], what: string, now: string[]) {
+  /** sposta gli elementi del ramo in un livello solo. `apart`: le sue trasmissioni, che uniscono anche altri rami e restano dove sono */
+  function layerMenu(e: MouseEvent, items: string[], what: string, now: string[], apart: string[]) {
     const move = (name: string, to: () => string) => edit(() => {
       const id = to();
       putInLayer(doc, items, id, true);
       for (const o of layersOf(doc)) if (o.id !== id) putInLayer(doc, items, o.id, false);
-      const y = layersOf(doc).find((x) => x.id === id)!;
-      toast(`${what}: ${items.length === 1 ? "spostato" : `spostati ${items.length} elementi`} in «${name || y.name}»${y.hidden ? ", che ora è nascosto" : ""}`);
+      const y = layersOf(doc).find((x) => x.id === id)!, left = apart.filter((b) => layerIds(doc, beltOf(doc, b)!).join() !== id).map((b) => nameOf(b));
+      toast(`${what.replace(/^./, (c) => c.toUpperCase())}: ${items.length === 1 ? "spostato" : `spostati ${items.length} elementi`} in «${name || y.name}»${y.hidden ? ", che ora è nascosto" : ""}${left.length ? `. Non cambia livello: ${left.join(", ")}` : ""}`);
     }, true);
     const at = (e.currentTarget as HTMLElement).getBoundingClientRect();
     openMenu(at.left, at.bottom + 2, `Livello di ${what}`, [layersOf(doc).map((y): MenuItem => ({ label: `${y.name}${now.length > 1 && now.includes(y.id) ? " (una parte)" : ""}`, radio: true, checked: now.length === 1 && now[0] === y.id, run: () => { if (now.length > 1 || now[0] !== y.id) move(y.name, () => y.id); } })),
@@ -3067,13 +3073,13 @@ export function start() {
     part.motions = doc.motions.filter((m) => (m.on.type !== "turn" ? ids.has(m.on.point) : has.has(m.on.link)));
     part.loads = doc.loads.filter((l) => ids.has(l.point));
     // una trasmissione si copia intera: senza uno dei centri gli alberi tengono un motore con la loro velocità
-    part.belts = doc.belts.filter((b) => b.wheels.every((w) => ids.has(w.point))).map((b) => ({ ...b, wheels: b.wheels.map((w) => {
+    part.belts = layered(doc.belts).filter((b) => b.wheels.every((w) => ids.has(w.point))).map((b) => ({ ...b, wheels: b.wheels.map((w) => {
       const { link: _l, shaft, ...rest } = w;
       return { ...rest, ...(shaft && axles.has(shaft) ? { shaft } : {}) };
     }) }));
     // senza livelli propri le copie vanno in quello attivo, come ogni elemento nuovo
     const bare = <T extends { layers?: string[] }>(list: T[]) => list.map((e) => { const c = { ...e }; delete c.layers; return c; });
-    part.points = bare(part.points); part.links = bare(part.links); part.cylinders = bare(part.cylinders);
+    part.points = bare(part.points); part.links = bare(part.links); part.cylinders = bare(part.cylinders); part.belts = bare(part.belts);
     // un motore ricavato da un movimento non può muovere anche la copia
     part.motors = part.motors.map((m) => { const c = { ...m }; if (motionOf(doc, m.id)) delete c.name; return c; });
     const kept = part.motors.flatMap((m) => (m.belt || motionOf(doc, m.id) ? [] : leadOf(doc, m)?.name ?? m.name ?? []));

@@ -102,10 +102,14 @@ export function buildTree(d: MechDoc): TreeNode[] {
 
 /** righe vere di un ramo, compresa la prima */
 export const branch = (n: TreeNode): TreeNode[] => (n.ref ? [] : [n, ...n.kids.flatMap(branch)]);
-/** elementi del ramo che portano un livello; per motori e ruote sono quelli del loro albero, indicato da `parent` */
+/**
+ * Elementi del ramo che portano un livello; per un motore sono quelli del suo albero, indicato da `parent`. Una trasmissione unisce più rami:
+ * non segue nessuno di loro, il suo livello si cambia dalla riga di una ruota.
+ */
 export function carried(n: TreeNode, parent?: TreeNode): string[] {
   const of = (x: TreeNode) => branch(x).filter((y) => y.kind === "link" || y.kind === "cam" || y.kind === "cylinder" || y.kind === "point").map((y) => y.id);
-  return (n.kind === "motor" || n.kind === "wheel") && parent ? of(parent) : of(n);
+  if (n.kind === "wheel") return [n.id];
+  return n.kind === "motor" && parent ? of(parent) : of(n);
 }
 /** elementi da non disegnare quando sono spente le righe `off`. Una trasmissione sparisce solo con tutte le sue ruote; con la camma il corpo che serve solo a lei */
 export function hiddenBy(d: MechDoc, off: ReadonlySet<string>): Set<string> {

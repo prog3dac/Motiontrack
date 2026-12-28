@@ -40,7 +40,7 @@ export interface RenderOptions {
   turn?(shaft: string): number | undefined;
   /** disegno da mettere sopra gli elementi e sotto le traiettorie */
   over?: string;
-  /** colori dei livelli di aste, cilindri, camme e punti isolati: con più di uno si alternano */
+  /** colori dei livelli di aste, cilindri, camme, trasmissioni e punti isolati: con più di uno si alternano */
   tints?: ReadonlyMap<string, string[]>;
 }
 
@@ -98,9 +98,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
   for (const t of o.traces ?? []) front.push(`<path class="m-trace" stroke="${t.color}" stroke-width="${f(1.8 * k)}"${t.dashed ? ` stroke-dasharray="${f(5 * k)} ${f(4 * k)}"` : ""} d="${pathOf(t.points, t.closed)}"/>`);
   // un elemento scelto o con un errore tiene il colore che lo segnala
   const tintOf = (id: string) => (sel.has(id) || o.bad?.has(id) ? [] : o.tints?.get(id) ?? []);
-  const paint = (c: string | undefined) => (c ? ` style="stroke:${c}"` : "");
-  /** la linea intera nel primo colore, poi un tratto per ognuno degli altri */
-  const striped = (c: string[], w: number, d: string, fill = false) => c.map((x, i) => `<path fill="${fill && !i ? x : "none"}" stroke="${x}" stroke-width="${f(w)}" stroke-linejoin="round" stroke-linecap="${i ? "butt" : "round"}"${i ? ` stroke-dasharray="${f(14 * k)} ${f((c.length - 1) * 14 * k)}" stroke-dashoffset="${f(-i * 14 * k)}"` : ""} d="${d}"/>`).join("");
+  const striped = (c: string[], w: number, d: string, fill = false) => stripes(c, w, d, k, fill);
   const wash = (body: string) => (body ? `<g class="m-tint" opacity="0.4">${body}</g>` : "");
   const shown = <T extends { id: string }>(list: T[]) => (o.show ? list.filter((e) => o.show!.has(e.id)) : list);
 
@@ -124,7 +122,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const place = camPlace(doc, c, m, pos);
     for (const cut of camShape(c, m, 1).cuts) out.push(`<path class="m-under" stroke-width="${f(1.2 * k)}" stroke-dasharray="${f(5 * k)} ${f(4 * k)}" d="${pathOf(cut.points.map(place), cut.closed)}"/>`);
   });
-  for (const b of shown(doc.belts)) out.push(drawBelt(doc, b, pos, k, sel.has(b.id), !!o.bad?.has(b.id), o.turn));
+  for (const b of shown(doc.belts)) out.push(drawBelt(doc, b, pos, k, sel.has(b.id), !!o.bad?.has(b.id), o.turn, tintOf(b.id)));
   for (const g of shown(doc.guides)) if (g.on.type === "ground" && rollers.has(g.point)) {
     // la guida del rullo cade sulla camma: se ne segna solo l'asse
     const p = pointOf(doc, g.point)!, [lo, hi] = o.travel?.get(g.point) ?? [0, 0], th = (g.on.angle * Math.PI) / 180, on = (t: number): Pt => ({ x: p.x + t * Math.cos(th), y: p.y + t * Math.sin(th) });
@@ -358,8 +356,13 @@ export function followerShape(doc: MechDoc, c: MCam, m: CamMotion, pos: (id: str
   const p = m.mate.at(camAngle(doc, c, m, pos)), B = { x: O.x + p.x, y: O.y + p.y };
   return { rollers: [{ ...Q, r: c.roller }, { ...B, r: c.roller }], arms: [[c.type === "twin" && m.type === "rocker" && m.body ? pos(m.body.point) : Q, B]] };
 }
+const paint = (c: string | undefined) => (c ? ` style="stroke:${c}"` : "");
+/** la linea intera nel primo colore, poi un tratto per ognuno degli altri */
+const stripes = (c: string[], w: number, d: string, k: number, fill = false) => c.map((x, i) => `<path fill="${fill && !i ? x : "none"}" stroke="${x}" stroke-width="${f(w)}" stroke-linejoin="round" stroke-linecap="${i ? "butt" : "round"}"${i ? ` stroke-dasharray="${f(14 * k)} ${f((c.length - 1) * 14 * k)}" stroke-dashoffset="${f(-i * 14 * k)}"` : ""} d="${d}"/>`).join("");
+/** pieno appena tinto e contorno nei colori dei livelli */
+const tinted = (c: string[], w: number, d: string, k: number) => (c.length ? `<path class="m-tint" opacity="0.25" fill="${c[0]}" fill-rule="evenodd" d="${d}"/>${stripes(c, w, d, k)}` : "");
 /** pulegge e cinghia in scala. Una razza segue l'albero; un rinvio non ne ha */
-export function drawBelt(doc: MechDoc, b: MBelt, pos: (id: string) => Pt, k: number, on: boolean, hurt: boolean, spin?: RenderOptions["turn"]): string {
+export function drawBelt(doc: MechDoc, b: MBelt, pos: (id: string) => Pt, k: number, on: boolean, hurt: boolean, spin?: RenderOptions["turn"], tint: string[] = []): string {
   const run = beltRun(doc, b), m = b.module;
   const turnAt = (w: MBelt["wheels"][number]): number | null => {
     const far = w.link && linkOf(doc, w.link)?.points.find((p) => p !== w.point);
@@ -369,9 +372,9 @@ export function drawBelt(doc: MechDoc, b: MBelt, pos: (id: string) => Pt, k: num
   };
   const phases = m ? gearPhases(doc, b, b.wheels.map(turnAt)) : [];
   const wheels = b.wheels.map((w, i) => {
-    const q = pos(w.point), r = w.d / 2, turn = turnAt(w), spokes = turn !== null ? [0, 1, 2].map((i) => { const t = turn + Math.PI / 2 + (i * 2 * Math.PI) / 3; return `M0 0L${f(r * Math.cos(t))} ${f(-r * Math.sin(t))}`; }).join("") : "";
-    if (m) return drawGear(q, r, m, w.z!, !!w.ring, phases[i]!, turn, k);
-    return `<g transform="translate(${f(q.x)} ${f(-q.y)})"><circle class="m-pulley" stroke-width="${f(1.4 * k)}" r="${f(r)}"/>${spokes ? `<path class="m-spoke" stroke-width="${f(1.2 * k)}" d="${spokes}"/>` : ""}</g>`;
+    const q = pos(w.point), r = w.d / 2, turn = turnAt(w), rim = `M${f(r)} 0A${f(r)} ${f(r)} 0 1 0 ${f(-r)} 0A${f(r)} ${f(r)} 0 1 0 ${f(r)} 0Z`, spokes = turn !== null ? [0, 1, 2].map((i) => { const t = turn + Math.PI / 2 + (i * 2 * Math.PI) / 3; return `M0 0L${f(r * Math.cos(t))} ${f(-r * Math.sin(t))}`; }).join("") : "";
+    if (m) return drawGear(q, r, m, w.z!, !!w.ring, phases[i]!, turn, k, tint);
+    return `<g transform="translate(${f(q.x)} ${f(-q.y)})"><circle class="m-pulley" stroke-width="${f(1.4 * k)}"${paint(tint[0])} r="${f(r)}"/>${tinted(tint, 1.8 * k, rim, k)}${spokes ? `<path class="m-spoke" stroke-width="${f(1.2 * k)}" d="${spokes}"/>` : ""}</g>`;
   });
   if (m) return `<g class="m-belt m-gears${on ? " sel" : ""}${hurt ? " bad" : ""}">${wheels.join("")}</g>`;
   let belt = "";
@@ -384,7 +387,7 @@ export function drawBelt(doc: MechDoc, b: MBelt, pos: (id: string) => Pt, k: num
       if (i === s.length - 1) belt += `L${f(y.from.x)} ${f(-y.from.y)}Z`;
     });
   } else belt = pathOf(b.wheels.map((w) => pos(w.point)), b.wheels.length > 2);
-  return `<g class="m-belt${on ? " sel" : ""}${hurt ? " bad" : ""}">${wheels.join("")}<path class="m-strap" stroke-width="${f(2.6 * k)}"${typeof run === "string" ? ` stroke-dasharray="${f(6 * k)} ${f(5 * k)}"` : ""} d="${belt}"/></g>`;
+  return `<g class="m-belt${on ? " sel" : ""}${hurt ? " bad" : ""}">${wheels.join("")}<path class="m-strap" stroke-width="${f(2.6 * k)}"${typeof run === "string" ? ` stroke-dasharray="${f(6 * k)} ${f(5 * k)}"` : ""}${paint(tint[0])} d="${belt}"/>${tint.length > 1 && typeof run !== "string" ? stripes(tint, 2.6 * k, belt, k) : ""}</g>`;
 }
 /** angolo di un dente di ogni ruota, perché i denti di due ruote vicine si alternino. Un rinvio gira come lo fanno girare le vicine */
 function gearPhases(doc: MechDoc, b: MBelt, turns: (number | null)[]): number[] {
@@ -400,12 +403,13 @@ function gearPhases(doc: MechDoc, b: MBelt, turns: (number | null)[]): number[] 
   return out.map((p, i) => p + (turn[i] ?? 0));
 }
 /** ruota dentata: denti schematici e primitiva a tratto e punto. Se i denti sono troppo fitti per vederli resta la circonferenza di testa. Le razze, o le tacche di una corona, seguono l'albero */
-function drawGear(q: Pt, r: number, m: number, z: number, ring: boolean, phase: number, turn: number | null, k: number): string {
+function drawGear(q: Pt, r: number, m: number, z: number, ring: boolean, phase: number, turn: number | null, k: number, tint: string[]): string {
   const tip = ring ? Math.max(r - m, r / 2) : r + m, root = ring ? r + 1.2 * m : Math.max(r - 1.2 * m, r / 2), rim = r + 3 * m, disc = (x: number) => `M${f(x)} 0A${f(x)} ${f(x)} 0 1 0 ${f(-x)} 0A${f(x)} ${f(x)} 0 1 0 ${f(x)} 0Z`;
   const at = (R: number, t: number) => `${f(R * Math.cos(t))} ${f(-R * Math.sin(t))}`, h = Math.PI / z, fine = Math.PI * m < 5 * k;
   const edge = fine ? disc(tip) : `M${Array.from({ length: z }, (_, i) => { const c = phase + 2 * h * i; return [at(root, c - 0.7 * h), at(tip, c - 0.27 * h), at(tip, c + 0.27 * h), at(root, c + 0.7 * h)].join("L"); }).join("L")}Z`;
   const spokes = turn === null ? "" : [0, 1, 2].map((i) => { const t = turn + Math.PI / 2 + (i * 2 * Math.PI) / 3; return `M${at(ring ? root : 0, t)}L${at(ring ? rim : root, t)}`; }).join("");
-  return `<g transform="translate(${f(q.x)} ${f(-q.y)})"><path class="m-pulley" fill-rule="evenodd" stroke-linejoin="round" stroke-width="${f(1.3 * k)}" d="${ring ? disc(rim) : ""}${edge}"/><circle class="m-pitch" stroke-width="${f(1.1 * k)}" stroke-dasharray="${f(9 * k)} ${f(3 * k)} ${f(1.5 * k)} ${f(3 * k)}" r="${f(r)}"/>${spokes ? `<path class="m-spoke" stroke-width="${f(1.2 * k)}" d="${spokes}"/>` : ""}</g>`;
+  const body = `${ring ? disc(rim) : ""}${edge}`;
+  return `<g transform="translate(${f(q.x)} ${f(-q.y)})"><path class="m-pulley" fill-rule="evenodd" stroke-linejoin="round" stroke-width="${f(1.3 * k)}"${paint(tint[0])} d="${body}"/>${tinted(tint, 1.7 * k, body, k)}<circle class="m-pitch" stroke-width="${f(1.1 * k)}" stroke-dasharray="${f(9 * k)} ${f(3 * k)} ${f(1.5 * k)} ${f(3 * k)}" r="${f(r)}"/>${spokes ? `<path class="m-spoke" stroke-width="${f(1.2 * k)}" d="${spokes}"/>` : ""}</g>`;
 }
 /** ingombro delle pulegge */
 export const beltExtent = (doc: MechDoc): Pt[] => doc.belts.flatMap((b) => b.wheels.flatMap((w) => { const p = pointOf(doc, w.point)!, r = w.d / 2 + (b.module ?? 0) * (w.ring ? 3 : 1); return [{ x: p.x - r, y: p.y - r }, { x: p.x + r, y: p.y + r }]; }));

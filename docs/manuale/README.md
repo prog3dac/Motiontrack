@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.32.1**.
+Aggiornato alla versione **0.33.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -156,12 +156,14 @@ Cambiano solo la vista. **Il calcolo comprende sempre tutto il foglio**, anche i
 2. Per dividere a mano, seleziona gli elementi e usa le spunte **Livelli** nel pannello a destra, oppure **Sposta in un livello nuovo**.
 3. L'occhio mostra o nasconde un livello, **Solo** nasconde tutti gli altri. Il menu **Livelli** in basso fa lo stesso, e riapre la finestra anche in Simula.
 
-- Ogni livello ha un **colore**, che si cambia facendo clic sul quadratino: otto proposti, oppure **Altro**. Con almeno due livelli aste, cilindri, camme e punti isolati lo prendono sul foglio e nell'SVG.
+- Ogni livello ha un **colore**, che si cambia facendo clic sul quadratino: otto proposti, oppure **Altro**. Con almeno due livelli aste, cilindri, camme, trasmissioni, ingranaggi e punti isolati lo prendono sul foglio e nell'SVG.
   Un elemento in più livelli visibili ne alterna i colori. Le cerniere restano neutre, perché possono unire livelli diversi. Selezione ed errori coprono il colore del livello. **Colori dei livelli sul foglio** li toglie.
 - Se la finestra copre il disegno, **Adatta** (F) lo sposta nella parte libera del foglio.
 - Il numero di elementi è un pulsante: seleziona tutto quello che sta in quel livello.
 - Un elemento può stare in **più livelli insieme**: si vede se almeno uno è visibile. Sta sempre in almeno un livello.
-- Un punto segue gli elementi che unisce: resta visibile finché ne resta visibile uno. Asole e camme seguono l'elemento che le porta, i motori l'asta che muovono.
+- Un punto segue gli elementi che unisce: resta visibile finché ne resta visibile uno. Asole e camme seguono l'elemento che le porta, i motori l'albero che muovono.
+- **Trasmissioni flessibili e ingranaggi** hanno un livello loro, che si sceglie dal loro pannello come per un'asta: si possono nascondere lasciando le manovelle, o vedere da soli con i loro supporti. Il livello vale per tutta la trasmissione, non per una ruota sola.
+  Nei progetti salvati prima della 0.33.0 ricevono i livelli degli elementi che collegano, quindi si vede quello che si vedeva.
 - Gli elementi nuovi, comprese le copie fatte con **Duplica**, vanno nel livello evidenziato, che si cambia con la matita. Deve essere visibile: se lo nascondi, passa a un altro.
 - Quello che è nascosto non si seleziona, non si aggancia e non compare in misure, risultati, grafici, SVG e DXF. Il CSV contiene tutto.
 - Con **Elementi nascosti in trasparenza** il resto del foglio si vede appena, senza poterlo toccare.
@@ -196,7 +198,7 @@ Ogni riga ha i suoi pulsanti. Isola e occhio compaiono passando sopra la riga o 
 | Pulsante | Effetto |
 |---|---|
 | **Isola** | Restano solo il ramo e ciò su cui poggia, il resto va in trasparenza. Un secondo clic riporta la vista di prima. Manca su motori, ruote e attuatori |
-| **Livello**, il quadratino colorato | Sposta tutti gli elementi del ramo in un livello solo, anche nuovo. Due quadratini: il ramo sta in più livelli. Supporti, alberi, motori e ruote non hanno un livello proprio: si spostano gli elementi che l'albero porta |
+| **Livello**, il quadratino colorato | Sposta tutti gli elementi del ramo in un livello solo, anche nuovo. Due quadratini: il ramo sta in più livelli. Supporti, alberi e motori non hanno un livello proprio: si spostano gli elementi che l'albero porta. Una trasmissione unisce più rami, quindi non segue nessuno di loro: si sposta tutta intera dalla riga di una sua ruota |
 | **Occhio** | Nasconde il ramo o lo mostra di nuovo. Una trasmissione sparisce quando sono nascoste tutte le sue ruote |
 
 **Mostra tutto** compare quando qualcosa è nascosto da qui. Isola e occhio si sommano ai livelli e al filtro per tipo, valgono anche in Simula e nei file SVG e DXF, e il menu **Tipi** lo ricorda con «vista parziale».
