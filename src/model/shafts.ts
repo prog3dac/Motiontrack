@@ -84,18 +84,33 @@ export function alignShafts(d: MechDoc): void {
     return !!m.belt || (!busy.has(s.id) && !!busy.add(s.id));
   });
   for (const b of d.belts) for (const w of b.wheels) {
-    const s = w.idle ? undefined : shaftOf(d, w.shaft ?? (w.link && linkOf(d, w.link)?.shaft)), link = s?.at === w.point ? carrier(s.id, w.link) : undefined;
+    // un rullo folle ha un albero suo; appena l'albero porta un elemento, un motore o un'altra ruota il rullo gira con lui
+    if (w.idle && w.shaft && (linksOn(d, w.shaft).length || d.motors.some((m) => !m.belt && m.shaft === w.shaft) || d.belts.some((x) => x.wheels.some((y) => y !== w && y.shaft === w.shaft)))) delete w.idle;
+    const s = shaftOf(d, w.shaft ?? (w.link && linkOf(d, w.link)?.shaft)), link = s?.at === w.point ? carrier(s.id, w.link) : undefined;
     if (s?.at === w.point) w.shaft = s.id; else delete w.shaft;
     if (link) w.link = link; else delete w.link;
   }
   d.shafts = d.shafts.filter((s) => s.keep || linksOn(d, s.id).length || motorOn(d, s.id) || d.belts.some((b) => b.wheels.some((w) => w.shaft === s.id)));
 }
 
-/** sposta una ruota su un albero, o la rende un rinvio folle */
+/** l'albero serve solo a un rullo folle: non trasmette niente */
+export const isRoller = (d: MechDoc, shaft: string): boolean =>
+  !linksOn(d, shaft).length && !motorOn(d, shaft) && d.belts.some((b) => b.wheels.some((w) => w.idle && w.shaft === shaft));
+/** sposta una ruota su un albero, o la rende un rullo folle: se il suo albero non porta altro resta lì, altrimenti ne riceve uno */
 export function setWheel(d: MechDoc, w: MBeltWheel, shaft: string | null): void {
+  const own = w.shaft, wheels = d.belts.flatMap((b) => b.wheels);
   delete w.link; delete w.idle; delete w.shaft;
-  if (shaft) w.shaft = shaft; else w.idle = true;
+  if (shaft) w.shaft = shaft;
+  else {
+    w.idle = true;
+    if (own && !linksOn(d, own).length && !d.motors.some((m) => !m.belt && m.shaft === own) && !wheels.some((x) => x.shaft === own)) w.shaft = own;
+    seatRollers(d);
+  }
   alignShafts(d);
+}
+/** ogni ruota sta su un albero: quella che non ne ha uno diventa un rullo folle, con un albero suo */
+export function seatRollers(d: MechDoc): void {
+  for (const b of d.belts) for (const w of b.wheels) if (!shaftOf(d, w.shaft) && pointOf(d, w.point)?.kind === "ground") { w.idle = true; w.shaft = addShaft(d, w.point).id; }
 }
 
 /** elementi che girano attorno allo stesso centro, anche se le cerniere sono solo sovrapposte: si possono calettare */
@@ -139,12 +154,13 @@ export function renameShaft(d: MechDoc, shaft: string, name: string): boolean {
   s.name = name.trim();
   return true;
 }
-/** toglie un albero senza elementi, con il suo motore; le sue ruote diventano rinvii folli */
+/** toglie un albero senza elementi, con il suo motore; le sue ruote diventano rulli folli */
 export function removeShaft(d: MechDoc, shaft: string): void {
   if (linksOn(d, shaft).length) return;
   d.motors = d.motors.filter((m) => m.shaft !== shaft);
   for (const b of d.belts) for (const w of b.wheels) if (w.shaft === shaft) { delete w.shaft; w.idle = true; }
   d.shafts = d.shafts.filter((s) => s.id !== shaft);
+  seatRollers(d);
 }
 
 /** file fino alla 0.28: `link.shaft` era il nome dell'albero, e il centro si ricavava dagli elementi. Il nome resta al supporto che ne ha di più */

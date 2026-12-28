@@ -186,7 +186,7 @@ export interface MMotor {
 /** puleggia di una trasmissione, sulla cerniera a telaio `point` */
 export interface MBeltWheel {
   point: string;
-  /** albero su cui è calettata; manca se la puleggia è un rinvio */
+  /** albero su cui sta: ce l'ha anche un rullo folle */
   shaft?: string;
   /** un elemento di quell'albero, se ne ha: si ricava */
   link?: string;
@@ -194,7 +194,7 @@ export interface MBeltWheel {
   d: number;
   /** la cinghia ci passa dal lato esterno: gira al contrario delle altre */
   out?: boolean;
-  /** rinvio folle anche se sul supporto c'è un albero */
+  /** rullo folle: il suo albero non porta altro, e la trasmissione non lo muove. Finisce appena l'albero porta qualcosa */
   idle?: boolean;
   /** ingranaggi: numero di denti. `d` e `out` si ricavano (vedi `gears.ts`) */
   z?: number;
@@ -833,7 +833,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
   d.belts = arr<MBelt>(r.belts).filter((b) => Array.isArray(b.wheels) && fresh(b.id)).map((b) => {
     const module = num(b.module) && b.module > 0 ? b.module : 0, teeth = (w: MBeltWheel) => Math.max(MIN_TEETH, Math.round(num(w.z) ? w.z : w.d / module));
     return { id: b.id, name: String(b.name ?? b.id).slice(0, 60), ...(module ? { module } : {}),
-      wheels: arr<MBeltWheel>(b.wheels).filter((w) => typeof w.point === "string" && num(w.d) && w.d > 0).map((w) => ({ point: w.point, ...(typeof w.link === "string" && w.idle !== true ? { link: w.link } : {}), ...(typeof w.shaft === "string" && w.idle !== true ? { shaft: w.shaft } : {}), d: w.d, ...(w.out === true ? { out: true } : {}), ...(w.idle === true ? { idle: true } : {}), ...(module ? { z: teeth(w), ...(w.ring === true ? { ring: true } : {}) } : {}) })), ...(b.sketch ? { sketch: readSketch(b.sketch) } : {}) };
+      wheels: arr<MBeltWheel>(b.wheels).filter((w) => typeof w.point === "string" && num(w.d) && w.d > 0).map((w) => ({ point: w.point, ...(typeof w.link === "string" && w.idle !== true ? { link: w.link } : {}), ...(typeof w.shaft === "string" ? { shaft: w.shaft } : {}), d: w.d, ...(w.out === true ? { out: true } : {}), ...(w.idle === true ? { idle: true } : {}), ...(module ? { z: teeth(w), ...(w.ring === true ? { ring: true } : {}) } : {}) })), ...(b.sketch ? { sketch: readSketch(b.sketch) } : {}) };
   });
   const n0 = (v: unknown) => (num(v) ? v : 0);
   for (const l of arr<MLoad>(r.loads)) if (has.has(l.point)) setLoad(d, l.point, { fx: n0(l.fx), fy: n0(l.fy), resist: Math.max(0, n0(l.resist)), mass: Math.max(0, n0(l.mass)) });

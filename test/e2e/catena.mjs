@@ -46,9 +46,9 @@ await page.keyboard.press("Escape");
 // un rinvio dice di che trasmissione fa parte, e togliere un centro dice che cosa va via
 await load("Trasmissione flessibile");
 await click(...(await at("H")));
-assert.match((await rows()).join("|"), /Rinvio in trasmissione T1: gira folle/);
+assert.match((await rows()).join("|"), /^Rullo folle di T1, Ø 24\|/);
 await page.keyboard.press("Escape"); await click(...(await at("A")));
-assert.match((await rows())[0], /^A telaio \(toglie motore M1 e centro A di T1\)$/, "lo dice prima");
+assert.match((await rows()).at(-1), /^A telaio \(toglie motore M1 e centro A di T1\)$/, "lo dice prima");
 await shot("catena-perdite");
 await page.keyboard.press("Delete");
 assert.match(await toast(), /Tolta la cerniera a telaio da A.*vanno via anche il motore M1 e il centro A della trasmissione T1/);

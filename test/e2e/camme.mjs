@@ -177,8 +177,8 @@ assert.match(await page.textContent("#toast"), /muove altri elementi/); assert.m
 // il punto centrale elenca la camma tra i collegamenti
 await page.selectOption("#examples", "camma-gola");
 const pin = await page.locator(".m-pin, .m-shaft").first().boundingBox(); await page.mouse.click(pin.x + pin.width / 2, pin.y + pin.height / 2);
-assert.match(await props(), /Camma K1/);
-await page.getByLabel("Apri: camma K1").click(); assert.match(await props(), /La gola guida il rullo/);
+assert.match(await props(), /Albero AL1 con moto.*Camma K1/);
+await page.getByLabel("Apri: K1").click(); assert.match(await props(), /La gola guida il rullo/);
 for (const id of ["camma-gola", "camme-coniugate", "camma-nervatura", "camma-lineare", "camma-lineare-cava", "camma-lineare-doppia"]) {
   await page.selectOption("#examples", id); assert.match(await status(), /1 GDL/);
   await page.click("#btn-sim"); await page.selectOption("#graph-q", "contact"); await page.waitForTimeout(200); await shot(id); await page.click("#btn-draw");

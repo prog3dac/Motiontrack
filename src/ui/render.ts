@@ -2,7 +2,7 @@
 import { camMarks, corePoints, isDriving, linkOf, isCamBody, type MBelt, type MCam, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf } from "../model/doc";
 import { beltRatio, beltRun } from "../model/belts";
 import { leadOf } from "../model/motors";
-import { linksOn, motorOn, pivotOf } from "../model/shafts";
+import { isRoller, linksOn, motorOn, pivotOf } from "../model/shafts";
 import { lawTime, targetLaw } from "../sim/drive";
 import { camAngle, type CamMotion, camMotion, camPlace, camShape, turnOf } from "../sim/cam";
 import { features, onArc } from "../model/skeleton";
@@ -244,8 +244,8 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     out.push(`<g${m.belt ? ' class="m-driven"' : ""} transform="translate(${f(q.x)} ${f(-q.y)}) scale(${f(k * ccw)} ${f(k)})"><path class="m-motor" stroke-width="${m.belt ? 1.4 : 2.6}" d="M${f(x)} ${f(y)}A${r} ${r} 0 0 0 ${f(-x)} ${f(y)}${ticks}"/>${tip(-1)}${m.swing || m.law ? tip(1) : ""}</g>`);
   }
   // un albero che porta qualcosa ha il perno pieno, con una tacca verso ogni elemento calettato
-  const axles = shown(doc.shafts).map((s) => ({ s, on: linksOn(doc, s.id) })).filter(({ s, on }) => on.length !== 1 || motorOn(doc, s.id) ||
-    doc.cams.some((c) => c.link === on[0]!.id) || doc.belts.some((b) => b.wheels.some((w) => w.shaft === s.id)));
+  const axles = shown(doc.shafts).map((s) => ({ s, on: linksOn(doc, s.id) })).filter(({ s, on }) => (on.length !== 1 && !isRoller(doc, s.id)) || motorOn(doc, s.id) ||
+    doc.cams.some((c) => c.link === on[0]?.id) || doc.belts.some((b) => b.wheels.some((w) => !w.idle && w.shaft === s.id)));
   const hubs = new Set<string>(), chosen = new Set<string>();
   for (const { s, on } of axles) {
     const at = s.at, q = pos(at);

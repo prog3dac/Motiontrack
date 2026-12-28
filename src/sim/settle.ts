@@ -2,7 +2,8 @@
  * Sistema il disegno dopo che si sono spostati dei punti: gli elementi vincolati del tutto e quelli con asole restano rigidi,
  * quelli vincolati in parte rispettano le loro quote, i perni restano nelle asole e i corsoi sulla loro guida. Le altre aste si adattano.
  */
-import { corePoints, degrees, type MechDoc, guideLink, linkOf, pointOf, slotOf, slotsOf } from "../model/doc";
+import { corePoints, degrees, isCamBody, type MechDoc, type MLink, guideLink, linkOf, pointOf, slotOf, slotsOf } from "../model/doc";
+import { linksOn } from "../model/shafts";
 import { slotPath } from "../model/slots";
 import { project } from "./project";
 import { canTurn, isDefined, shapeOf, sketchSystem } from "./sketch";
@@ -136,13 +137,46 @@ export function settle(before: MechDoc, doc: MechDoc, moved: ReadonlySet<string>
 interface Pt { x: number; y: number }
 interface Part { at: number; count: number; sys: ReturnType<typeof sketchSystem>; /** inclinazione, in radianti */ turn: number; /** mm per radiante; 0 se l'inclinazione resta com'è */ unit: number }
 
+/**
+ * Elementi calettati: l'angolo tra loro è bloccato. Se `moved` ne gira o ne sposta uno, gli altri dello stesso albero lo seguono interi, con le loro misure.
+ * Una camma non segue: la sua posizione sull'albero è scritta nella fase. Restituisce i punti spostati in più.
+ */
+export function turnKeyed(before: MechDoc, doc: MechDoc, moved: ReadonlySet<string>): Set<string> {
+  const more = new Set<string>();
+  for (const s of doc.shafts) {
+    const on = linksOn(doc, s.id).filter((l) => !isCamBody(doc, l)), touched = (l: MLink) => l.points.some((p) => p !== s.at && moved.has(p));
+    const lead = on.find(touched) ?? (moved.has(s.at) ? on[0] : undefined);
+    if (on.length < 2 || !lead) continue;
+    const far = lead.points.find((p) => p !== s.at && moved.has(p)) ?? lead.points.find((p) => p !== s.at)!;
+    const [O0, P0, O, P] = [pointOf(before, s.at)!, pointOf(before, far)!, pointOf(doc, s.at)!, pointOf(doc, far)!];
+    const t = Math.atan2(P.y - O.y, P.x - O.x) - Math.atan2(P0.y - O0.y, P0.x - O0.x), c = Math.cos(t), n = Math.sin(t);
+    for (const l of on) if (l !== lead && !touched(l)) for (const id of l.points) if (id !== s.at && !more.has(id) && !lead.points.includes(id)) {
+      const w = pointOf(before, id)!, p = pointOf(doc, id)!, dx = w.x - O0.x, dy = w.y - O0.y;
+      p.x = O.x + c * dx - n * dy; p.y = O.y + n * dx + c * dy;
+      more.add(id);
+    }
+  }
+  return more;
+}
+/** gli elementi calettati hanno ancora tra loro l'angolo di prima; quelli in `moved` lo possono aver cambiato apposta */
+export function keyedHold(before: MechDoc, doc: MechDoc, turned: ReadonlySet<string>): boolean {
+  const dir = (d: MechDoc, at: string, p: string) => { const a = pointOf(d, at)!, b = pointOf(d, p)!; return Math.atan2(b.y - a.y, b.x - a.x); };
+  return doc.shafts.every((s) => {
+    const on = linksOn(doc, s.id).filter((l) => !isCamBody(doc, l));
+    if (!on.some((l) => l.points.some((p) => turned.has(p)))) return true;
+    const t = on.map((l) => { const p = l.points.find((x) => x !== s.at)!; return dir(doc, s.at, p) - dir(before, s.at, p); });
+    return t.every((x) => Math.abs(Math.sin((x - t[0]!) / 2)) < 1e-6);
+  });
+}
+
 /** sposta i punti di (dx, dy) come farebbe il trascinamento: le cerniere «Fisso» restano ferme e il resto si riassesta. Falso se non si muove niente: `doc` allora non cambia */
 export function nudge(doc: MechDoc, ids: Iterable<string>, dx: number, dy: number): boolean {
   const before = structuredClone(doc), moved = new Set([...ids].filter((id) => !pointOf(doc, id)?.locked));
   // tanti passi da un decimo non devono lasciare code di cifre nelle coordinate
   const add = (v: number, d: number) => (d ? Math.round((v + d) * 1e9) / 1e9 : v);
   for (const p of doc.points) if (moved.has(p.id)) { p.x = add(p.x, dx); p.y = add(p.y, dy); }
-  if (moved.size && settle(before, doc, moved) && doc.points.some((p, i) => Math.hypot(p.x - before.points[i]!.x, p.y - before.points[i]!.y) > 1e-6)) return true;
+  const turned = turnKeyed(before, doc, moved);
+  if (moved.size && settle(before, doc, new Set([...moved, ...turned])) && keyedHold(before, doc, turned) && doc.points.some((p, i) => Math.hypot(p.x - before.points[i]!.x, p.y - before.points[i]!.y) > 1e-6)) return true;
   Object.assign(doc, before);
   return false;
 }

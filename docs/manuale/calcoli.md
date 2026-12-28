@@ -222,4 +222,4 @@ Per le camme a rullo confrontano moto, velocità e accelerazione del cedente con
 rullo; l'angolo di pressione con la formula; la spinta con l'equilibrio della punteria e la potenza con il lavoro virtuale.
 Per le trasmissioni confrontano lunghezza e avvolgimento con le formule della cinghia aperta e incrociata, la velocità di ogni albero con il rapporto, la durata del ciclo (anche 21:40 e 17:43) e la potenza del motore con quella chiesta da carichi, masse e pesi, calcolata a parte.
 Per le trasmissioni mosse da un bilanciere, da un cilindro o da un movimento voluto controllano il rapporto a ogni passo per angolo, velocità e accelerazione, le derivate con le differenze finite e la potenza dell'azionamento.
-Per gli ingranaggi controllano rapporto e verso con ruote esterne, rinvii e corone, gli interassi dopo un cambio di denti anche con centri fissi, quote e più stadi, e la coppia al motore.
+Per gli ingranaggi controllano rapporto e verso con ruote esterne, ruote folli e corone, gli interassi dopo un cambio di denti anche con centri fissi, quote e più stadi, e la coppia al motore.

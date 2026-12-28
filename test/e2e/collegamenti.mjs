@@ -57,8 +57,8 @@ assert.deepEqual(await count(), [3, 2, 1, 1], "di nuovo unite");
 // punto: motore e telaio si tolgono dalle loro righe
 await page.keyboard.press("Escape");
 await page.mouse.click(...await at("A"));
-assert.deepEqual(await rows(), ["A telaio (toglie motore M1)", "Motore M1 su asta A–B", "Albero AL1, con asta A–B. Moto: M1 → AL1"]);
-await press("Motore M1 su"); assert.deepEqual(await count(), [3, 2, 0, 1]);
+assert.deepEqual(await rows(), ["Motore M1: 30 g/min antiorario", "Asta A–B", "A telaio (toglie motore M1)"]);
+await press("Motore M1:"); assert.deepEqual(await count(), [3, 2, 0, 1]);
 await press("A telaio"); assert.equal((await draft()).points.filter((p) => p.kind === "ground").length, 0);
 assert.deepEqual(await count(), [3, 2, 0, 1]);
 

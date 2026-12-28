@@ -3,6 +3,15 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.31.0 · 2026-12-28
+
+- **Gerarchia**, nella barra a sinistra: chi è collegato a chi, dal supporto all'albero agli elementi. Un clic sceglie l'elemento sul foglio, e viceversa. C'è anche la ricerca per nome.
+- Ogni ramo si può **isolare**, **spostare in un livello** o **nascondere**; **Mostra tutto** riporta la vista intera. Cambia solo quello che si vede, mai il calcolo.
+- **Pannello del supporto**: un elenco per ogni albero, con motore, elementi calettati e ruote. Accanto al nome c'è scritto se l'albero è **folle** o con moto.
+- **Angolo bloccato** tra elementi calettati: trascinando un elemento gira tutto l'albero. L'angolo di uno solo si scrive nel pannello dell'albero. Prima trascinare una punta lo cambiava.
+- Il **rullo folle** di una trasmissione, o tenditore, ha un albero folle suo, come tutto quello che gira sul telaio. Due trasmissioni sullo stesso centro vuoto stanno su un albero solo e il moto passa.
+- I movimenti e le forze dei progetti di prima non cambiano.
+
 ## 0.30.1 · 2026-12-28
 
 - **Supporto a telaio** e **Corsoio su guida**, usati su un punto che lo è già, lo selezionano soltanto. Prima lo toglievano, con motore, camme e attuatore.
