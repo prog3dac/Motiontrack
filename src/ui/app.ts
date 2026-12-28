@@ -3,7 +3,7 @@ import readmeText from "../../docs/manuale/README.md?raw";
 import calcoliText from "../../docs/manuale/calcoli.md?raw";
 import { EXAMPLES } from "../examples";
 import {
-  addCam, addCamBody, addCylinder, addMotion, addSlide, retagCylinder, AXIS_LIMITS, defaultSteps, driverIds, driverName, type MAxis, type MMotion, type MotionStep, type MMotor, motionOf, isTied, motorMates, sourceIds, sameTarget, isDriving, motionDrivers, releaseDriver, slideAt, targetId, targetName, camOf, defaultLaw, isCamBody, type CamType, type MCam, type MCamStep, addGroundGuide, addLink, addPoint, addSlot, corePoints, cylinderOf, defaultProgram, dist, emptyDoc, freePoints, guideLink, guideOf, heldPoints, isEmptySketch, linkOf, linksAt, loadOf, mergePoints, type MBelt, type MBeltWheel, type MCylinder,
+  addCam, addCamBody, addCylinder, addMotion, addSlide, retagCylinder, AXIS_LIMITS, defaultSteps, driverIds, driverName, type MAxis, type MMotion, type MotionStep, type MMotor, motionOf, isTied, motorMates, sourceIds, sameTarget, isDriving, motionDrivers, releaseDriver, slideAt, targetId, targetName, camOf, defaultLaw, isCamBody, type CamType, type MCam, type MCamStep, addGroundGuide, addLink, addPoint, addSlot, corePoints, cylinderOf, defaultProgram, dist, emptyDoc, freePoints, guideLink, guideOf, heldPoints, isEmptySketch, linkOf, linksAt, loadOf, mergedInto, mergePoints, type MBelt, type MBeltWheel, type MCylinder,
   type MechDoc, mergeDoc, type MGuide, type MLayer, type MLink, type MPoint, type MShaft, mirrorSketch, type MSlot, newId, pointOf, type Profile, type Program, prune, putInSlot, reframeSketch, removeItems, setLoad, slotEnds, slotOf, slotsOf, usedPoints,
 } from "../model/doc";
 import { toDxf } from "../model/dxf";
@@ -273,7 +273,8 @@ export function start() {
       if (o.sketch?.cons.some((c) => !b.sketch?.cons.some((x) => x.id === c.id))) return no(`Trasmissione ${o.name}: ci sono quote o vincoli su quello che vuoi togliere. Toglili prima nell'Editor`);
       if (!beltHolds(doc, b)) return no(tiedText(b));
     }
-    const still = before.points.find((p) => p.locked && (!pointOf(doc, p.id) || dist(pointOf(doc, p.id)!, p) > 1e-6));
+    // unita a un'altra nello stesso posto la cerniera non si è mossa: quella che resta prende il vincolo
+    const still = before.points.find((p) => { const q = pointOf(doc, p.id) ?? mergedInto(before, doc, p.id); return p.locked && (!q || dist(q, p) > 1e-6); });
     return !still || no(`La cerniera ${still.name} ha il vincolo Fisso: toglilo dal suo pannello per spostarla`);
   }
   /** centri che una trasmissione rimasta sul foglio ha perso perché la loro cerniera a telaio non c'è più */

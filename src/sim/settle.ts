@@ -2,7 +2,7 @@
  * Sistema il disegno dopo che si sono spostati dei punti: gli elementi vincolati del tutto e quelli con asole restano rigidi,
  * quelli vincolati in parte rispettano le loro quote, i perni restano nelle asole e i corsoi sulla loro guida. Le altre aste si adattano.
  */
-import { camOf, corePoints, degrees, guideOf, isCamBody, linksAt, type MechDoc, type MLink, type MShaft, guideLink, linkOf, pointOf, slotOf, slotsOf } from "../model/doc";
+import { mergedInto, camOf, corePoints, degrees, guideOf, isCamBody, linksAt, type MechDoc, type MLink, type MShaft, guideLink, linkOf, pointOf, slotOf, slotsOf } from "../model/doc";
 import { linksOn } from "../model/shafts";
 import { slotPath } from "../model/slots";
 import { camMotion, followerOf } from "./cam";
@@ -218,10 +218,12 @@ function localVector(x: Float64Array, points: number[], part: Part): Float64Arra
 export function shapeChange(before: MechDoc, doc: MechDoc, link: string): number {
   const l = linkOf(doc, link), o = linkOf(before, link);
   if (!l || !o) return Infinity;
-  if (l.points.length !== o.points.length || o.points.some((p) => !l.points.includes(p))) return Infinity;
+  // una cerniera unita a un'altra nello stesso posto ha cambiato solo nome
+  const now = o.points.map((p) => pointOf(doc, p)?.id ?? mergedInto(before, doc, p)?.id);
+  if (l.points.length !== o.points.length || now.some((p) => !p || !l.points.includes(p))) return Infinity;
   let m = 0;
-  for (let i = 0; i < l.points.length; i++) for (let j = i + 1; j < l.points.length; j++) {
-    const d = (k: MechDoc) => { const a = pointOf(k, l.points[i]!)!, b = pointOf(k, l.points[j]!)!; return Math.hypot(a.x - b.x, a.y - b.y); };
+  for (let i = 0; i < now.length; i++) for (let j = i + 1; j < now.length; j++) {
+    const d = (k: MechDoc) => { const ids = k === doc ? now : o.points, a = pointOf(k, ids[i]!)!, b = pointOf(k, ids[j]!)!; return Math.hypot(a.x - b.x, a.y - b.y); };
     m = Math.max(m, Math.abs(d(doc) - d(before)));
   }
   return m;

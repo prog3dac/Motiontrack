@@ -3,6 +3,10 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.32.1 · 2026-12-28
+
+- Corretto: due elementi su supporti **sovrapposti** con il vincolo **Fisso** non si potevano calettare, perché il programma credeva che una cerniera si spostasse. Ora i due supporti diventano uno solo, nello stesso posto e ancora fisso. Vale anche per gli elementi quotati del tutto.
+
 ## 0.32.0 · 2026-12-28
 
 - **Scelta dell'albero mentre disegni**: se il supporto porta già altri alberi, accanto all'asta nuova compare **Albero nuovo** o **Calettata su AL1**. Si può ignorare: l'asta resta su un albero folle suo.
