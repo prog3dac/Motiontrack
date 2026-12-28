@@ -5,7 +5,7 @@ import { nameMotors } from "../src/model/motors";
 import { alignShafts } from "../src/model/shafts";
 import { analyse } from "../src/sim/analysis";
 import { applyShape } from "../src/sim/apply";
-import { camAngle, camMotion, camPlace, camReport, camShape, followerOf, lawAt, ribRange } from "../src/sim/cam";
+import { camAngle, camMotion, camPitch, camPlace, camReport, camShape, followerOf, lawAt, ribRange } from "../src/sim/cam";
 import { computeCycle, type Cycle, type Sample, withBase } from "../src/sim/cycle";
 import { computeForces } from "../src/sim/forces";
 import { fixDrive } from "../src/sim/inverse";
@@ -71,7 +71,8 @@ describe("tutti i tipi di camma", () => {
     expect(a.dof).toBe(1);
     // il cedente segue la legge
     const s0 = lawAt(k.law, k.phase, m.linear)[0], Q0 = d.points.find((p) => p.id === k.point)!;
-    const Fz = computeForces(d, cy)!, shape = camShape(k, m, 0.2);
+    const Fz = computeForces(d, cy)!, shape = camShape(k, m, 0.2), pitch = camPitch(k, m, 0.2);
+    expect(pitch.length).toBe(m.mate ? 2 : 1);
     let seen = 0;
     cy.samples.forEach((s, n) => {
       const pos = posOf(cy, s), phi = camAngle(d, k, m, pos), [l] = lawAt(k.law, phi / m.per, m.linear), Q = pos(k.point);
@@ -86,9 +87,16 @@ describe("tutti i tipi di camma", () => {
       if (n % 7) return;
       const inv = camPlace(d, k, m, pos), O = inv({ x: 0, y: 0 }), back = (w: XY): XY => { const e = inv({ x: 1, y: 0 }), c = e.x - O.x, z = e.y - O.y; return { x: c * (w.x - O.x) + z * (w.y - O.y), y: -z * (w.x - O.x) + c * (w.y - O.y) }; };
       for (const cut of shape.cuts.slice(0, k.type === "groove" ? 2 : 1)) expect(toCurve(cut.points, back(Q))).toBeCloseTo(k.roller, 2);
+      // l'asse di ogni rullo sta sempre sul percorso disegnato
+      followerShape(d, k, m, pos).rollers.forEach((r, i) => expect(toCurve(pitch[i]!.points, back(r))).toBeCloseTo(0, 2));
       if (m.mate) { const B = followerShape(d, k, m, pos).rollers[1]!, O1 = { x: B.x, y: B.y }; expect(toCurve(shape.cuts[1]!.points, back(O1))).toBeCloseTo(k.roller, 2); }
     });
     expect(seen).toBeGreaterThan(0.95 * camReport(k, m).lift);
+  });
+  it("una punta non ha un percorso dell'asse distinto dal profilo", () => {
+    const d = tappet("roller", {}), k = d.cams[0]!;
+    k.roller = 0;
+    expect(camPitch(k, camMotion(d, k)!)).toEqual([]);
   });
   for (const [name, make] of all) it(`${name}: velocità, accelerazioni e jacobiano`, () => {
     const d = make(), k = d.cams[0]!;

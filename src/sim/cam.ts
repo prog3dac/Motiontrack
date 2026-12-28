@@ -257,6 +257,11 @@ export function camProfile(c: MCam, m: CamMotion, step = 0.5, inset = c.roller, 
   return (lead ? [-lead, ...list, list[list.length - 1]! + lead] : list).map((a) => { const p = k.at(a); return onCam(m, a, p.x - inset * p.nx, p.y - inset * p.ny); });
 }
 
+/** percorso dell'asse di ogni rullo visto dalla camma, nella posizione disegnata. Con una punta (raggio 0) coincide con il profilo e non c'è */
+export function camPitch(c: MCam, m: CamMotion, step = 0.5): { points: XY[]; closed: boolean }[] {
+  return c.roller > 0 ? (m.mate ? [m, m.mate] : [m]).map((k) => ({ points: camProfile(c, m, step, 0, k), closed: !m.linear })) : [];
+}
+
 const circle = (r: number): XY[] => Array.from({ length: 180 }, (_, i) => turned(r, 0, (i * TAU) / 180));
 const reachOf = (p: XY[]) => p.reduce((a, q) => Math.max(a, Math.hypot(q.x, q.y)), 0);
 /**

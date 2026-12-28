@@ -3,6 +3,12 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.37.0 · 2026-12-28
+
+- **Percorso dell'asse del rullo**: su ogni camma, a disco o lineare, una linea a tratto e punto mostra la curva che il centro del rullo percorre rispetto alla camma. Gira o trasla con lei, in Disegno e in Simula.
+- Nelle camme a nervatura e coniugate ce n'è una per ogni rullo. Con raggio rullo 0 la curva è il profilo stesso, e non si ripete.
+- Si nasconde dal menu **Mostra**. Se è visibile entra anche nell'SVG e nel DXF, qui sul layer a parte `CAMME_ASSE_RULLO`.
+
 ## 0.36.0 · 2026-12-28
 
 - **Blocca il raggio base**, nel pannello della camma e nel menu del tasto destro: il valore resta quello qualunque cosa sposti. Nelle camme lineari vale per l'altezza base.

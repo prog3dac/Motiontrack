@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.36.0**.
+Aggiornato alla versione **0.37.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -101,6 +101,7 @@ La **forma** dice che elemento è, il **colore** che ruolo ha. Con più livelli 
 | Sigla «M2 = M1», bianca con il bordo blu | Il motore M2 segue M1. Con il meno, «M2 = −M1», gira al contrario |
 | Arco nero sottile | Albero trascinato da una trasmissione: non ha un motore suo |
 | Puleggia con le razze | Gira con l'albero. Senza razze è un rullo folle |
+| Linea a tratto e punto su una camma | Percorso dell'asse del rullo rispetto alla camma |
 | Ruota dentata | Denti schematici, circonferenza primitiva a tratto e punto. Se i denti sono troppo fitti per lo zoom resta la circonferenza di testa |
 
 | Colore | Significato |
@@ -300,6 +301,15 @@ Un cedente quotato nell'Editor si sposta intero e tiene le sue quote. Cambiando 
 - Se il cedente non può arrivare a quel raggio la modifica non si fa, e un messaggio dice quale camma la ferma.
 - Da bloccato il valore si legge soltanto: per cambiarlo togli il blocco. **Proponi il raggio base** in quel caso dice il valore senza applicarlo.
 - Delle coniugate si blocca il raggio della prima camma: il **Raggio base 2** è già un valore scritto, e non cambia da solo.
+
+### Percorso dell'asse del rullo
+
+Sulla camma una linea a **tratto e punto** mostra la curva che il centro del rullo percorre rispetto alla camma, detta anche curva primitiva. È solidale alla camma: in Simula gira o trasla con lei, e il centro del rullo ci resta sempre sopra.
+
+- Le camme a nervatura e le coniugate ne hanno due, una per rullo. Con raggio rullo 0 coincide con il profilo e non si disegna.
+- È anche il percorso del centro di una fresa con lo stesso diametro del rullo. Con una fresa diversa si parte dal profilo.
+- Non è la traiettoria sul foglio: lì il centro del rullo va solo avanti e indietro, lungo la guida o l'arco della leva.
+- Si nasconde da **Mostra**, con *Percorso dell'asse del rullo nelle camme*. Da nascosta non entra in SVG e DXF.
 
 ### Avvisi e spinta
 
@@ -644,7 +654,7 @@ Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori man
 - I progetti salvati con una versione di prima si aprono come prima. Al contrario no: un file salvato dalla 0.29 non si apre con la 0.28 o precedenti.
 - **Salva** conserva il progetto nel browser, solo su quel dispositivo. **Esporta file .motiontrack** serve per copie e altri computer.
 - **Esporta disegno SVG** è in scala: un millimetro del meccanismo è un millimetro sul foglio.
-- **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, camme, trasmissioni, cerniere, guide, traiettorie, quote, nomi e scheletro. Contiene gli assi delle aste, non i contorni; le asole hanno il contorno vero.
+- **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, camme, percorso dell'asse dei rulli (`CAMME_ASSE_RULLO`), trasmissioni, cerniere, guide, traiettorie, quote, nomi e scheletro. Contiene gli assi delle aste, non i contorni; le asole hanno il contorno vero.
 - **Esporta dati CSV** contiene tutto il ciclo, forze comprese se ci sono carichi, con punto e virgola e virgola decimale, da aprire con Excel.
 
 ## Installare l'app
