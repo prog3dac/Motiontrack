@@ -3,7 +3,8 @@ import { fourBar } from "../src/examples";
 import { addBelt, addWheel, alignBelts, beltBar, beltNet, beltRun, leadFrom } from "../src/model/belts";
 import { addLink, addPoint, emptyDoc, linkOf, type MBeltWheel, type MechDoc, mergeDoc, parseDoc, pointOf, removeItems, setLoad } from "../src/model/doc";
 import { nameMotors } from "../src/model/motors";
-import { joinShaft, motorAt, setWheel, splitShaft } from "../src/model/shafts";
+import { isLoose } from "../src/model/chain";
+import { isRoller, joinShaft, motorAt, setWheel, splitShaft } from "../src/model/shafts";
 import { applyBelt } from "../src/sim/apply";
 import { analyse } from "../src/sim/analysis";
 import { beltTurns, computeCycle, type Cycle } from "../src/sim/cycle";
@@ -177,10 +178,12 @@ describe("trasmissioni: disegno", () => {
     expect(pointOf(d, ground[1]!)).toBeTruthy();
     expect(d.motors).toMatchObject([{ id: "m1" }, { belt: "t1", rpm: 30, link: "" }]);
     expect(analyse(d)).toMatchObject({ dof: 1, drivers: 1, ok: true });
-    // un rinvio folle è una scelta, e resta tale
+    // reso folle resta sul suo albero, che la trasmissione non muove più
+    const own = w.shaft;
     setWheel(d, w, null); alignBelts(d);
-    expect(d.belts[0]!.wheels[1]).toEqual({ point: ground[1], d: 40, idle: true });
-    expect([d.motors.length, d.shafts.length]).toEqual([1, 1]);
+    expect(d.belts[0]!.wheels[1]).toEqual({ point: ground[1], d: 40, shaft: own, idle: true });
+    expect([d.motors.length, d.shafts.length, isRoller(d, own!), isLoose(d, own!)]).toEqual([1, 2, true, true]);
+    expect(parseDoc(JSON.stringify(d))).toEqual(d);
   });
   it("il moto passa da un albero intermedio senza elementi", () => {
     const { d, wheel, links, ground } = cranks([[0, 0], [100, 0], [200, 0]]);
@@ -198,6 +201,27 @@ describe("trasmissioni: disegno", () => {
     splitShaft(d, links[1]!); alignBelts(d);
     expect([rpm(d, l), rpm(d, links[1]!)]).toEqual([30, undefined]);
   });
+  it("due trasmissioni sullo stesso centro vuoto stanno su un albero solo, e il moto passa", () => {
+    const { d, wheel, links } = cranks([[0, 0], [200, 0]]), mid = addPoint(d, 100, 0, "ground").id;
+    addBelt(d, [wheel(0, 20), { point: mid, d: 40 }]);
+    expect(d.belts[0]!.wheels[1]!.idle).toBe(true);
+    addBelt(d, [{ point: mid, d: 20 }, wheel(1, 40)]);
+    expect(d.shafts.filter((s) => s.at === mid)).toHaveLength(1);
+    expect(d.belts[0]!.wheels[1]!.idle).toBeUndefined();
+    expect(rpm(d, links[1]!)).toBe(15);
+  });
+  it("un rinvio di un file di prima riceve il suo albero folle; eliminato l'albero ne ha uno nuovo", () => {
+    const { d, wheel } = cranks([[0, 0], [100, 0], [50, 90]]);
+    addBelt(d, [wheel(0, 20), wheel(1, 40)]);
+    const o = addPoint(d, 50, -90, "ground");
+    addWheel(d, "t1", { point: o.id, d: 10 });
+    const old = structuredClone(d), w = old.belts[0]!.wheels[2]!, was = w.shaft;
+    delete w.shaft; old.shafts = old.shafts.filter((s) => s.id !== was);
+    const now = parseDoc(JSON.stringify(old)), x = now.belts[0]!.wheels[2]!;
+    expect([x.idle, isRoller(now, x.shaft!)]).toEqual([true, true]);
+    removeItems(now, new Set([x.shaft!])); alignBelts(now);
+    expect(isRoller(now, now.belts[0]!.wheels[2]!.shaft!)).toBe(true);
+  });
   it("un centro aggiunto entra nella stessa trasmissione, anche vuoto", () => {
     const { d, wheel, links } = cranks([[0, 0], [100, 0], [50, 90]]);
     addBelt(d, [wheel(0, 20), wheel(1, 40)]);
@@ -206,7 +230,8 @@ describe("trasmissioni: disegno", () => {
     addWheel(d, "t1", { point: o.id, d: 10 });
     expect(rpm(d, links[2]!)).toBe(60);
     expect(d.motors).toHaveLength(3);
-    // un'asta messa sul rinvio prende il moto
+    // il rullo ha un albero folle; un'asta messa lì prende il moto
+    expect(d.belts[0]!.wheels[3]).toMatchObject({ idle: true, shaft: d.shafts.find((s) => s.at === o.id)!.id });
     const l = addLink(d, [o.id, addPoint(d, 70, -90).id]).id;
     alignBelts(d);
     expect(rpm(d, l)).toBe(120);

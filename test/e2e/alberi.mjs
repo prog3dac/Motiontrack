@@ -46,10 +46,10 @@ await page.keyboard.press("Control+z");
 assert.deepEqual(await shafts(), ["AL1", undefined, "AL2", "AL3"], "un solo Annulla");
 await page.keyboard.press("Control+y");
 
-// trascinando la punta cambia l'angolo di calettamento e l'altra leva resta dov'è
+// l'angolo tra due elementi calettati è bloccato: trascinando la punta di una leva gira anche l'altra
 await page.keyboard.press("Escape");
 await page.mouse.move(...(await px(160, -50))); await page.mouse.down(); await page.mouse.move(...(await px(170, -20)), { steps: 5 }); await page.mouse.up();
-{ const p = (await draft()).points; assert.ok(p[4].y > -45, "la punta si è spostata"); assert.ok(Math.hypot(p[2].x - C[0], p[2].y - C[1]) < 1e-3); }
+{ const p = (await draft()).points; assert.ok(p[4].y > -45, "la punta si è spostata"); const dir = (q) => Math.atan2(q.y - p[3].y, q.x - p[3].x); assert.ok(Math.hypot(p[2].x - C[0], p[2].y - C[1]) > 5, "gira tutto l'albero"); assert.ok(Math.abs(Math.sin((dir(p[2]) - dir(p[4]) - (Math.atan2(C[1], C[0] - 100) - Math.atan2(-50, 60))) / 2)) < 1e-6, "l'angolo tra le leve resta"); }
 assert.match(await status(), /1 GDL/);
 await page.keyboard.press("Control+z");
 

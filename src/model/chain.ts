@@ -10,12 +10,15 @@ export interface ShaftInfo {
   links: MLink[];
   motor?: MMotor;
   cams: MCam[];
+  /** trasmissioni che lo fanno girare o che muove */
   belts: MBelt[];
+  /** trasmissioni di cui porta un rullo folle */
+  rollers: MBelt[];
 }
 /** tutti gli alberi, con quello che portano */
 export const shaftInfos = (d: MechDoc): ShaftInfo[] => d.shafts.map(({ id, name, at }) => {
   const links = linksOn(d, id), ids = new Set(links.map((l) => l.id)), motor = motorOn(d, id);
-  return { id, name, at, links, ...(motor ? { motor } : {}), cams: d.cams.filter((c) => !c.linear && ids.has(c.link)), belts: d.belts.filter((b) => b.wheels.some((w) => wheelShaft(d, w) === id)) };
+  return { id, name, at, links, ...(motor ? { motor } : {}), cams: d.cams.filter((c) => !c.linear && ids.has(c.link)), belts: d.belts.filter((b) => b.wheels.some((w) => wheelShaft(d, w) === id)), rollers: d.belts.filter((b) => b.wheels.some((w) => w.idle && w.shaft === id)) };
 });
 
 /** passo della catena: un motore o il meccanismo, un albero, o una trasmissione con i giri che dà per ogni giro ricevuto */
@@ -48,6 +51,9 @@ export function chainTo(d: MechDoc, me: string): ChainStep[] {
   }
   return [shaftStep(me)];
 }
+
+/** folle: non lo muovono né un motore, né una trasmissione. Può muoverlo il resto del meccanismo */
+export const isLoose = (d: MechDoc, shaft: string): boolean => !netSource(d, shaft)?.motor && !d.belts.some((b) => b.wheels.some((w) => wheelShaft(d, w) === shaft));
 
 /** ruota da cui il moto entra in una trasmissione: la più vicina a chi lo dà. Senza niente che la muova non c'è */
 export function leadWheel(d: MechDoc, b: MBelt): MBeltWheel | undefined {

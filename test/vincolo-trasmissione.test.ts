@@ -79,7 +79,6 @@ describe("trasmissione: moto dal meccanismo", () => {
     const y = addCylinder(d, base.id, a.tip); y.stroke = 20;
     const mid = addPoint(d, 120, 0, "ground"), z = crank(d, 240, 0);
     addBelt(d, [wheel(a.at, 60), wheel(mid.id, 30)]);
-    d.shafts.push({ id: "h9", name: "AL9", at: mid.id, keep: true }); alignBelts(d);
     addBelt(d, [wheel(mid.id, 40), wheel(z.at, 20, { out: true })]);
     expect(errors(d)).toEqual([]);
     d.gravity = true; setLoad(d, z.tip, { mass: 2, fx: 3 });
@@ -89,7 +88,7 @@ describe("trasmissione: moto dal meccanismo", () => {
     expect(F.map((x) => x.type)).toEqual(["cylinder"]);
     for (let i = 0; i < c.samples.length; i += 13) expect(F[0]!.power[i]!).toBeCloseTo(needed(d, c, i), 6);
     // anche l'albero vuoto ha il suo angolo
-    const t = c.turns.get("h9")!, x = angles(d, c, a.link);
+    const t = c.turns.get(d.shafts.find((s) => s.at === mid.id)!.id)!, x = angles(d, c, a.link);
     c.samples.forEach((s, i) => expect(((s.q[t.i]! / t.r) * 180) / Math.PI).toBeCloseTo(2 * x[i]!, 5));
   });
   it("se l'uscita del meccanismo fa giri interi il ciclo dura finché tutti tornano alla partenza", () => {

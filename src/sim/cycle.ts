@@ -323,19 +323,21 @@ export function withRotation(doc: MechDoc, link: string, pivot: string, deg: num
  * Porta una misura tra elementi diversi al valore dato, lasciando rigidi tutti i corpi: l'angolo dal primo al secondo
  * corpo (gradi), oppure la distanza tra due punti (mm). Null se il meccanismo non ci arriva.
  */
-export function withPose(doc: MechDoc, m: { type: "angle"; a: string; b: string } | { type: "distance"; a: string; b: string }, value: number): Float64Array | null {
-  // tra due elementi calettati si cambia l'angolo di calettamento
-  const loose = m.type === "angle" && shaftLinks(doc, m.a).some((l) => l.id === m.b) ? { ...doc, links: doc.links.map((l) => { const c = { ...l }; if (l.id === m.b) delete c.shaft; return c; }) } : doc;
+export function withPose(doc: MechDoc, m: { type: "angle"; a: string; b: string } | { type: "distance"; a: string; b: string }, value: number, still = true): Float64Array | null {
+  // tra due elementi calettati si cambia l'angolo di calettamento: si sposta solo `b`, se il meccanismo lo permette
+  const keyed = m.type === "angle" && shaftLinks(doc, m.a).some((l) => l.id === m.b), loose = keyed ? { ...doc, links: doc.links.map((l) => { const c = { ...l }; if (l.id === m.b) delete c.shaft; return c; }) } : doc;
   const s = buildSystem(undriven(loose)), at = (id: string) => s.index.get(id)! * 2;
   if (m.type === "distance") return withDistance(s, m.a, m.b, value);
   const [a, b] = basePair(doc, m.a).map(at) as [number, number], [c, d] = basePair(doc, m.b).map(at) as [number, number];
   const now = between(s.q0, a, b, c, d);
   let turn = (value - now) % 360;
   if (turn > 180) turn -= 360; else if (turn < -180) turn += 360;
-  return morph(s.q0, (f) => {
+  const ux0 = (s.q0[b]! - s.q0[a]!) / s.size, uy0 = (s.q0[b + 1]! - s.q0[a + 1]!) / s.size;
+  const hold = keyed && still ? [{ owner: null, phi: (q: Float64Array) => (q[b]! - q[a]!) * uy0 - (q[b + 1]! - q[a + 1]!) * ux0, jac: (_q: Float64Array, _t: number, add: (i: number, v: number) => void) => { add(b, uy0); add(a, -uy0); add(b + 1, -ux0); add(a + 1, ux0); } }] : [];
+  const out = morph(s.q0, (f) => {
     const th = ((now + turn * f) * Math.PI) / 180, cs = Math.cos(th), sn = Math.sin(th), S = s.size;
     // (u × w)·cos θ − (u · w)·sin θ = 0, con u e w direzioni dei due corpi divise per la dimensione del meccanismo
-    return { t: 0, s: { ...s, rows: [...s.rows, { owner: null,
+    return { t: 0, s: { ...s, rows: [...s.rows, ...hold, { owner: null,
       phi: (q) => { const ux = q[b]! - q[a]!, uy = q[b + 1]! - q[a + 1]!, wx = q[d]! - q[c]!, wy = q[d + 1]! - q[c + 1]!; return ((ux * wy - uy * wx) * cs - (ux * wx + uy * wy) * sn) / S; },
       jac: (q, _t, add) => {
         const ux = (q[b]! - q[a]!) / S, uy = (q[b + 1]! - q[a + 1]!) / S, wx = (q[d]! - q[c]!) / S, wy = (q[d + 1]! - q[c + 1]!) / S;
@@ -343,6 +345,7 @@ export function withPose(doc: MechDoc, m: { type: "angle"; a: string; b: string 
         add(b, gx); add(b + 1, gy); add(a, -gx); add(a + 1, -gy); add(d, hx); add(d + 1, hy); add(c, -hx); add(c + 1, -hy);
       } }] } };
   });
+  return out ?? (hold.length ? withPose(doc, m, value, false) : null);
 }
 /** angolo dalla direzione a → b alla direzione c → d, gradi tra −180 e 180 */
 function between(q: Float64Array, a: number, b: number, c: number, d: number): number {

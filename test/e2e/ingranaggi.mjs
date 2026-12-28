@@ -72,7 +72,7 @@ await click(90 + 50, 0); // bordo della ruota in C, oltre la manovella
 assert.match(await props(), /Ingranaggi T1/);
 await page.getByRole("button", { name: "Aggiungi una ruota" }).click();
 await click(90, 90);
-{ const d = await draft(); assert.equal(d.belts[0].wheels.length, 3); assert.match(await props(), /Centro E, rinvio/); assert.match(await props(), /si sposta prima il rinvio E/); }
+{ const d = await draft(); assert.equal(d.belts[0].wheels.length, 3); assert.match(await props(), /Centro E, folle/); assert.match(await props(), /si sposta prima il rinvio E/); }
 await shot("ingranaggi-pannello");
 
 // Editor: i denti spostano il centro, la quota dell'interasse è già determinata
