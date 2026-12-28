@@ -2720,10 +2720,12 @@ export function start() {
       // quote, vincoli e asole restano rispettati: gli altri punti seguono
       for (const l of doc.links) if (l.sketch?.cons.length) l.sketch = structuredClone(linkOf(drag.was, l.id)!.sketch!);
       for (const b of doc.belts) { const o0 = beltOf(drag.was, b.id)!; if (o0.sketch) b.sketch = structuredClone(o0.sketch); }
+      const start = drag.was, phases = () => { for (const c of doc.cams) c.phase = camOf(start, c.id)!.phase; };
+      phases();
       const turned = turnKeyed(drag.was, doc, new Set(drag.orig.keys()));
       const free = settle(drag.was, doc, new Set([...drag.orig.keys(), ...turned])) && keyedHold(drag.was, doc, turned), tied = doc.belts.find((b) => !beltHolds(doc, b));
       drag.tied = tied && tiedText(tied);
-      if (!free || tied) for (const p of doc.points) { const w0 = pointOf(drag.was, p.id)!; p.x = w0.x; p.y = w0.y; }
+      if (!free || tied) { phases(); for (const p of doc.points) { const w0 = pointOf(drag.was, p.id)!; p.x = w0.x; p.y = w0.y; } }
       recompute();
       refresh();
     }

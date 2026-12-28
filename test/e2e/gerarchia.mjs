@@ -81,6 +81,19 @@ await angle.fill("120"); await angle.press("Enter");
 { const p = (await draft()).points; assert.ok(Math.abs(p[1].x - 60) < 1e-6 && Math.abs(p[2].x + 20) < 1e-6 && Math.abs(p[2].y - 34.641) < 1e-3 && p[3].x === -50, JSON.stringify(p)); }
 await shot("albero-angolo");
 
+// una manovella calettata con una camma: trascinandola gira anche la camma, e un solo Annulla rimette tutto
+await page.selectOption("#examples", "camma-gola");
+{ const d = await draft(), c = d.cams[0], O = d.points.find((p) => p.id === c.pivot), body = d.links.find((l) => l.id === c.link);
+  d.name = "Camma e manovella"; d.points.push({ id: "p90", name: "Z", x: O.x + 70, y: O.y, kind: "free", trace: false }); d.links.push({ id: "l90", name: "90", points: [c.pivot, "p90"], shaft: body.shaft });
+  await page.setInputFiles("#file-input", { name: "k.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(d)) });
+  await page.waitForFunction(() => /Camma e manovella/.test(localStorage.getItem("motiontrack.draft") ?? ""));
+  const was = await draft(), [x, y] = await at("Z"), [ox, oy] = await at(O.name);
+  await page.waitForTimeout(450); await page.mouse.move(x, y); await page.mouse.down(); await page.keyboard.down("Alt"); await page.mouse.move(ox + 5, oy - (x - ox), { steps: 8 }); await page.mouse.up(); await page.keyboard.up("Alt");
+  const now = await draft(), z = now.points.find((p) => p.id === "p90"), turn = Math.atan2(z.y - O.y, z.x - O.x) * 180 / Math.PI, step = now.cams[0].phase - was.cams[0].phase;
+  assert.ok(turn > 60, `la manovella è girata: ${turn}`); assert.ok([1, -1].some((s) => Math.abs(Math.sin((step - s * turn) * Math.PI / 360)) < 1e-6), `${step} ${turn}`);
+  assert.match(await page.textContent("#status"), /1 GDL/); await shot("camma-gira");
+  await page.keyboard.press("Control+z"); assert.deepEqual((await draft()).cams, was.cams); }
+
 // in Simula la barra non c'è; tornando in un'altra sezione la palette riprende la sua misura
 const width = () => page.evaluate(() => document.querySelector("#palette").getBoundingClientRect().width);
 assert.equal(await width(), 300); await page.click("[data-rail=draw]"); assert.equal(await width(), 236);

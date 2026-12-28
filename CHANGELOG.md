@@ -3,6 +3,11 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.31.1 · 2026-12-28
+
+- Trascinando un'asta calettata gira anche la **camma** sullo stesso albero: la fase avanza dello stesso angolo e il cedente si porta alla nuova alzata, con lo stesso raggio base. Prima la camma restava ferma e il suo angolo con l'asta cambiava.
+- Fa eccezione la camma ricavata da un movimento voluto, che resta legata alla posizione disegnata.
+
 ## 0.31.0 · 2026-12-28
 
 - **Gerarchia**, nella barra a sinistra: chi è collegato a chi, dal supporto all'albero agli elementi. Un clic sceglie l'elemento sul foglio, e viceversa. C'è anche la ricerca per nome.
