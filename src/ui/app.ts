@@ -35,6 +35,7 @@ import { barHtml, canRun, type Command, commandForKey, ICON, keyLabel } from "./
 import { geometries, pickDxf } from "./dxfdialog";
 import { elementOpen, openBelt, openElement, openPart, openSkeleton } from "./element";
 import { MAX_PART, withIds } from "../model/dxfread";
+import { bodyMass, computedMass, contourMoments, contourOf, STEEL } from "../model/outline";
 import { isInside, outlineOf } from "../model/refs";
 import { initPwa } from "./pwa";
 import { Graph, QUANTITIES, type Quantity, type Series, valuesOf } from "./graph";
@@ -50,6 +51,8 @@ import { MODULE_STEP, type StepOptions, stepOf, stepSeries, withSteps } from "./
 import { beltExtent, bounds, camExtent, drawMechanism, followerShape, drawRefs, drawSkeleton, fmt, hull, partExtent, partFrame, type Pt, thumbnail } from "./render";
 import { deleteDraft, deleteProject, download, leftDrafts, listProjects, loadDraft, loadInfo, loadPaletteHidden, loadProject, newProjectId, openElsewhere, persistent, projectStamp, readDraft, readFile, saveDraft, saveInfo, savePaletteHidden, saveProject } from "./storage";
 
+/** materiali più comuni, con la densità in kg/m³ */
+const MATERIALS: [string, number][] = [["Acciaio", STEEL], ["Acciaio inox", 7900], ["Alluminio", 2700], ["Ottone", 8500], ["POM", 1410], ["Nylon", 1140]];
 const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector(s) as T;
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, string | number | boolean> = {}, ...kids: (Node | string)[]) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -283,7 +286,7 @@ export function start() {
       const l = linkOf(doc, o.id);
       // un elemento quotato si può eliminare intero, non a pezzi
       if (!l || !o.sketch || !(o.sketch.cons.length || hasOutline(o))) continue;
-      if (hasOutline(o) && hasOutline(l) && (shapeChange(before, doc, o.id) > 1e-5 || JSON.stringify(slotsOf(before, o.id)) !== JSON.stringify(slotsOf(doc, o.id)))) return no(`${nameOf(o.id, before).replace(/^./, (c) => c.toUpperCase())}: ha il contorno di una parte. Per modificarlo aprilo nell'Editor`);
+      if (hasOutline(o) && hasOutline(l) && (shapeChange(before, doc, o.id) > 1e-5 || JSON.stringify(slotsOf(before, o.id)) !== JSON.stringify(slotsOf(doc, o.id)))) return no(`${nameOf(o.id, before).replace(/^./, (c) => c.toUpperCase())}: ha un contorno. Per modificarlo aprilo nell'Editor`);
       const name = nameOf(o.id, before).replace(/^./, (c) => c.toUpperCase()), full = isDefined(before, o.id);
       if (o.sketch.cons.some((c) => !l.sketch?.cons.some((x) => x.id === c.id))) return no(`${name}: ci sono quote o vincoli su quello che vuoi togliere. Toglili prima nell'Editor`);
       if (full && (shapeChange(before, doc, o.id) > 1e-5 || JSON.stringify(slotsOf(before, o.id)) !== JSON.stringify(slotsOf(doc, o.id)))) return no(`${name}: vincolato del tutto. Per modificarlo cambia o togli una quota nell'Editor`);
@@ -389,7 +392,7 @@ export function start() {
     render();
   }
   function fit() {
-    const pts: Pt[] = [...shown(doc.points), ...camExtent({ ...doc, cams: shown(doc.cams) }), ...beltExtent({ ...doc, belts: shown(doc.belts) }), ...(opts.outlines ? partExtent(shown(doc.links), posAt(sample())) : []), ...goal.pts, ...(doc.skeleton && !doc.skeletonOff ? skeletonExtent(doc.skeleton) : [])];
+    const pts: Pt[] = [...shown(doc.points), ...camExtent({ ...doc, cams: shown(doc.cams) }), ...beltExtent({ ...doc, belts: shown(doc.belts) }), ...(opts.outlines ? partExtent(doc, shown(doc.links), posAt(sample())) : []), ...goal.pts, ...(doc.skeleton && !doc.skeletonOff ? skeletonExtent(doc.skeleton) : [])];
     if (!pts.length && doc.background) { const g = doc.background; pts.push({ x: g.x, y: g.y }, { x: g.x + g.width, y: g.y - g.width * g.ratio }); }
     if (cycle) { const at = shown(doc.points).map((p) => cycle!.index.get(p.id)! * 2); for (const s of cycle.samples) for (const i of at) pts.push({ x: s.q[i]!, y: s.q[i + 1]! }); }
     const b = bounds(pts), H = canvas.clientHeight, box = $("#layers-window");
@@ -445,7 +448,8 @@ export function start() {
         d = Math.min(d, Math.hypot(w.x - a.x - t * (b.x - a.x), w.y - a.y - t * (b.y - a.y)));
         if ((b.x - a.x) * (w.y - a.y) - (b.y - a.y) * (w.x - a.x) < 0) inside = false;
       });
-      if (!inside && opts.outlines && hasOutline(l)) { const { o, turn } = partFrame(l, pos), x = w.x - o.x, y = w.y - o.y, cs = Math.cos(turn), sn = Math.sin(turn); inside = d > 5 / view.k && isInside(outlineOf(l.sketch!.refs!).polys, { x: x * cs + y * sn, y: y * cs - x * sn }); }
+      const c = !inside && opts.outlines ? contourOf(doc, l) : null;
+      if (c) { const { o, turn } = partFrame(l, pos), x = w.x - o.x, y = w.y - o.y, cs = Math.cos(turn), sn = Math.sin(turn); inside = d > 5 / view.k && isInside(outlineOf(c).polys, { x: x * cs + y * sn, y: y * cs - x * sn }); }
       if (inside || d < 9 / view.k) found.push({ l, d: inside ? 5 / view.k : d });
     }
     return found.sort((a, b) => a.d - b.d).map((f) => f.l);
@@ -726,7 +730,7 @@ export function start() {
   }
   /** quanto è vincolato un elemento, in una riga */
   function sketchNote(l: MLink) {
-    if (hasOutline(l)) return note(`Ha il contorno di una parte (${geometries(l.sketch!.refs!.length)}): la forma si cambia solo nell'Editor.`);
+    if (hasOutline(l)) return note(`Ha ${l.sketch!.refs?.length ? "il contorno di una parte" : "un contorno disegnato"} (${geometries(contourOf(doc, l)!.length)}): la forma si cambia solo nell'Editor.`);
     const n = l.sketch?.cons.length ? missing(shapeOf(doc, l.id)) : -1;
     return note(n < 0 ? "Senza quote né vincoli: si ridimensiona trascinandone i punti." : n ? `Vincolato in parte: ${n === 1 ? "manca 1 quota" : `mancano ${n} quote`}. Si può cambiare solo quello che è libero.` : "Vincolato del tutto: per modificarlo cambia o togli una quota nell'Editor.");
   }
@@ -1459,6 +1463,21 @@ export function start() {
     const x = back ? -a.x : a.x, y = back ? -a.y : a.y;
     return Math.abs(x) >= Math.abs(y) ? (x > 0 ? "Destra" : "Sinistra") : y > 0 ? "Alto" : "Basso";
   }
+  /** larghezza del contorno automatico e, con un contorno chiuso, spessore e materiale per la massa */
+  function contourFields(l: MLink): Node[] {
+    const own = hasOutline(l), c = contourOf(doc, l), full = contourMoments(doc, l), out: Node[] = [h3("Contorno")];
+    const put = (k: "width" | "thick" | "density", n: number) => { const x = linkOf(doc, l.id)!; if (n) x[k] = n; else delete x[k]; };
+    if (!own) out.push(field("Larghezza", l.width ?? 0, "mm", (n) => put("width", n), (n) => n >= 0 && n <= 1e4));
+    if (!c) return [...out, note("Con una larghezza l'elemento si disegna in misura, con le estremità tonde. Per un contorno a piacere aprilo nell'Editor.")];
+    const wide = own ? [] : slotsOf(doc, l.id).filter((s) => s.width >= l.width!);
+    if (wide.length) out.push(note(`${wide.length > 1 ? "Le asole" : "L'asola"} ${wide.map((s) => s.name).join(", ")} ${wide.length > 1 ? "sono larghe" : "è larga"} quanto il contorno o di più: aumenta la larghezza.`));
+    if (!full) return [...out, note("Il contorno non è chiuso: la massa resta quella scritta, distribuita tra i punti.")];
+    out.push(field("Spessore", l.thick ?? 0, "mm", (n) => put("thick", n), (n) => n >= 0 && n <= 1e4));
+    if (!l.thick) return [...out, note("Con lo spessore la massa si calcola da sola.")];
+    const kind = MATERIALS.find(([, d]) => d === (l.density ?? STEEL));
+    return [...out, choice("Materiale", kind ? String(kind[1]) : "", [...MATERIALS.map(([t, d]): [string, string] => [String(d), t]), ...(kind ? [] : [["", "Altro"] as [string, string]])], (v) => (v ? put("density", +v === STEEL ? 0 : +v) : false)),
+      field("Densità", l.density ?? STEEL, "kg/m³", (n) => put("density", n === STEEL ? 0 : n), (n) => n > 0 && n <= 3e4)];
+  }
   function linkPanel(l: MLink): Node[] {
     const out: Node[] = [h2(linkTitle(l)), nameField(doc.links, l),
       ...measureFields(l), sketchNote(l), el("div", { className: "actions" }, button("Apri Editor", () => editElement(l.id), "primary"))];
@@ -1479,7 +1498,9 @@ export function start() {
       out.push(...motionFields({ type: "turn", link: l.id, pivot }));
     } else out.push(table([["Angolo", `${show(deg, 2)}°`]]));
     out.push(...jointList(l.id));
-    if (grounds < l.points.length) out.push(h3("Carichi"), field("Massa", l.mass ?? 0, "kg", (n) => { const x = linkOf(doc, l.id)!; if (n) x.mass = n; else delete x.mass; }, (n) => n >= 0));
+    out.push(...contourFields(l));
+    const kg = computedMass(doc, l);
+    if (grounds < l.points.length) out.push(h3("Carichi"), kg !== null ? fixedField("Massa", kg, "kg", "Calcolata da contorno, spessore e densità. Per scriverla togli lo spessore") : field("Massa", l.mass ?? 0, "kg", (n) => { const x = linkOf(doc, l.id)!; if (n) x.mass = n; else delete x.mass; }, (n) => n >= 0));
     out.push(el("div", { className: "actions" }, button("Elimina", () => runCommand("delete"), "danger")));
     return out;
   }
@@ -1596,7 +1617,7 @@ export function start() {
         src.links = [{ id, name: "1", points: s.points.map((p) => p.id), sketch: { ...s.sketch, turn } }];
         src.slots = s.slots.map((k) => ({ ...k, link: id }));
         edit(() => {
-          const pos = (p: string) => pointOf(doc, p)!, a = bounds([...doc.points, ...partExtent(doc.links, pos)]), b = bounds([...src.points, ...partExtent(src.links, (p) => pointOf(src, p)!)])!;
+          const pos = (p: string) => pointOf(doc, p)!, a = bounds([...doc.points, ...partExtent(doc, doc.links, pos)]), b = bounds([...src.points, ...partExtent(src, src.links, (p) => pointOf(src, p)!)])!;
           mergeDoc(doc, src, a ? Math.ceil((a.x1 - b.x0 + 30) / 10) * 10 : 0, 0);
           sel = new Set([doc.links[doc.links.length - 1]!.id]);
         });
@@ -2825,7 +2846,7 @@ export function start() {
       if (live && c) { add("Velocità angolare", `${fmt(linkValue(doc, c, live, id, "omega"), 2)} rad/s`); add("Accelerazione angolare", `${fmt(linkValue(doc, c, live, id, "alpha"), 1)} rad/s²`); }
       if (!s) add("Quote", left < 0 ? "nessuna: si ridimensiona trascinandone i punti" : left ? `vincolato in parte, ${left === 1 ? "ne manca 1" : `ne mancano ${left}`}` : "vincolato del tutto");
       add("Asole", slotsOf(doc, id).map((x) => x.name).join(", "));
-      add("Massa", !!l.mass && `${show(l.mass)} kg`);
+      const kg = bodyMass(doc, l); add("Massa", !!kg && `${show(kg)} kg`);
       shaftOn(l.shaft);
       return { title: linkTitle(l), ...tail, ...(s ? {} : { note: "Doppio clic: apre l'Editor." }) };
     }
@@ -3533,7 +3554,7 @@ export function start() {
     if (anchor) box.querySelector(`[id="${CSS.escape(anchor)}"]`)?.scrollIntoView();
   }
   function exportSvg() {
-    const pts: Pt[] = [...shown(doc.points), ...traces().flatMap((t) => t.points)], s = sample(), pos = posAt(s), b = bounds([...pts, ...beltExtent({ ...doc, belts: shown(doc.belts) }), ...camExtent({ ...doc, cams: shown(doc.cams) }), ...shown(doc.points).map((p) => pos(p.id)), ...(opts.outlines ? partExtent(shown(doc.links), pos) : []), ...(doc.skeleton && !doc.skeletonOff ? skeletonExtent(doc.skeleton) : [])]);
+    const pts: Pt[] = [...shown(doc.points), ...traces().flatMap((t) => t.points)], s = sample(), pos = posAt(s), b = bounds([...pts, ...beltExtent({ ...doc, belts: shown(doc.belts) }), ...camExtent({ ...doc, cams: shown(doc.cams) }), ...shown(doc.points).map((p) => pos(p.id)), ...(opts.outlines ? partExtent(doc, shown(doc.links), pos) : []), ...(doc.skeleton && !doc.skeletonOff ? skeletonExtent(doc.skeleton) : [])]);
     if (!b) return;
     const m = 50 / view.k, w = b.x1 - b.x0 + 2 * m, h = b.y1 - b.y0 + 2 * m;
     // il file non ha il foglio di stile: si scrivono i colori effettivi del tema chiaro

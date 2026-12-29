@@ -1,8 +1,9 @@
 /** Editor: quote e vincoli di un solo elemento, oppure lo scheletro di riferimento del foglio. */
-import { type ConstraintType, degrees, emptyDoc, emptySketch, letter, type MBelt, type MConstraint, type MechDoc, type MRef } from "../model/doc";
+import { type ConstraintType, degrees, edgesOf, emptyDoc, linkOf, emptySketch, letter, type MBelt, type MConstraint, type MechDoc, type MRef } from "../model/doc";
 import { beltRun } from "../model/belts";
 import { MAX_TEETH, meshSpan, MIN_TEETH, NEW_TEETH, ringFault } from "../model/gears";
-import { boxes, distanceTo, isFull, movedRef, near, refPath, refsPath } from "../model/refs";
+import { contourOf } from "../model/outline";
+import { boxes, distanceTo, isFull, momentsOf, movedRef, near, refPath, refsPath } from "../model/refs";
 import { MAX_PART, MAX_REFS, withIds } from "../model/dxfread";
 import { curves, features, importedNear, nearestOnArc, nearestOnLine, onArc, type SkelArc } from "../model/skeleton";
 import { nearestInSlot, slotPath } from "../model/slots";
@@ -71,7 +72,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
   const world = link === null && !belt && !part, here = world ? "skeleton" : "element", tools0 = TOOLS.filter((t) => (!t.only || t.only === here) && !(belt && t.id === "slot")).map((t) => (belt && t.id === "hole" ? { ...t, ...(belt.module ? WHEEL : CENTER) } : t)), rules0 = RULES.filter((r) => !r.only || r.only === here);
   let S: Shape = part ? { points: [], slots: [], sketch: { ...emptySketch(), refs: part } } : belt ? beltShape(doc, belt) : world ? skeletonShape(doc) : shapeOf(doc, link!), second0: Anchor | null = null, sides = 6, tool: Tool = "select", sel = new Set<string>(), picks: string[] = [], first: Anchor | null = null, cursor: (Anchor & { caught?: boolean }) | null = null;
   let hover: string | null = null, undo: string[] = [], redo: string[] = [], editing: string | null = null;
-  const view = { x: 0, y: 0, k: 2 };
+  const view = { x: 0, y: 0, k: 2 }, autoWidth = link ? linkOf(doc, link)?.width : undefined;
   S = solveShape(S) ?? S;
   // una parte appena letta è già lavoro da non perdere
   const opened = part ? "" : JSON.stringify(S);
@@ -338,21 +339,23 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
   /** quelle già disegnate: possono essere migliaia e si riscrivono solo se cambiano */
   let drawnRefs: Shape["sketch"]["refs"];
   let state = freedom(S), marquee: { a: XY; b: XY } | null = null;
+  /** l'elemento da solo, com'è adesso, per disegnarlo */
+  const shapeDoc = (): MechDoc => ({ ...emptyDoc(), points: S.points.map((p) => ({ ...p, kind: "free", trace: false })), links: S.points.length > 1 ? [{ id: link ?? "", name: "", points: S.points.map((p) => p.id), ...(autoWidth ? { width: autoWidth } : {}), ...(S.sketch.refs || edgesOf(S.sketch).length ? { sketch: { ...S.sketch, turn: degrees(Math.atan2(S.points[1]!.y, S.points[1]!.x)) } } : {}) }] : [], slots: S.slots });
   function draw() {
     const k = 1 / view.k, lit = (id: string) => (sel.has(id) || picks.includes(id) ? " sel" : id === hover ? " over" : ""), W = svg.clientWidth, H = svg.clientHeight;
     const x0 = -view.x * k, x1 = (W - view.x) * k, y0 = -view.y * k, y1 = (H - view.y) * k;
-    const d: MechDoc = { ...emptyDoc(), points: S.points.map((p) => ({ ...p, kind: "free", trace: false })), links: S.points.length > 1 ? [{ id: link ?? "", name: "", points: S.points.map((p) => p.id), ...(S.sketch.refs ? { sketch: { ...emptySketch(), refs: S.sketch.refs, turn: degrees(Math.atan2(S.points[1]!.y, S.points[1]!.x)) } } : {}) }] : [], slots: S.slots };
+    const d = shapeDoc();
     let h = `<path class="e-axis${lit("X")}" stroke-width="${n2(k)}" d="M${n2(x0)} 0H${n2(x1)}"/><path class="e-axis${lit("Y")}" stroke-width="${n2(k)}" d="M0 ${n2(y0)}V${n2(y1)}"/>`;
     if (world) h += `<path class="e-origin" stroke-width="${n2(1.4 * k)}" d="M${n2(-9 * k)} 0H${n2(9 * k)}M0 ${n2(-9 * k)}V${n2(9 * k)}"/><g class="e-back">${backdrop!(k)}</g>`;
     else if (belt) h += `<g class="e-back">${backdrop!(k)}</g>` + drawMechanism(beltDoc(S), (id) => pointAt(id)!, { k, sel: new Set([...sel, ...picks]) });
     else h += drawMechanism(d, (id) => pointAt(id)!, { k, sel: new Set([...sel, ...picks]) });
     // nello scheletro le geometrie sono a tratto pieno e gli assi a tratto e punto; in un elemento servono solo a costruire
-    const dash = (aux?: boolean) => { const p = world ? (aux ? [12, 4, 2, 4] : []) : [8, 4]; return p.length ? ` stroke-dasharray="${p.map((v) => n2(v * k)).join(" ")}"` : ""; }, wide = (world ? 1.8 : 1.5) * k, solid = world ? " solid" : "";
+    const dash = ({ aux, edge }: { aux?: boolean; edge?: boolean }) => { const p = world ? (aux ? [12, 4, 2, 4] : []) : edge ? [] : [8, 4]; return p.length ? ` stroke-dasharray="${p.map((v) => n2(v * k)).join(" ")}"` : ""; }, wide = (world ? 1.8 : 1.5) * k, solid = world ? " solid" : "";
     const chosen = refs().filter((r) => lit(r.id));
     if (chosen.length) h += `<path class="e-line sel" stroke-width="${n2(2.4 * k)}" stroke-linecap="round" d="${chosen.map(refPath).join("")}"/>`;
-    for (const l of S.sketch.lines) { const a = pointAt(l.a)!, b = pointAt(l.b)!; h += `<path class="e-line${state.fixed.has(l.a) && state.fixed.has(l.b) ? " done" : ""}${solid}${lit(l.id)}" stroke-width="${n2(wide)}"${dash(l.aux)} d="M${n2(a.x)} ${n2(-a.y)}L${n2(b.x)} ${n2(-b.y)}"/>`; }
-    for (const c of S.sketch.circles) { const o = pointAt(c.c)!; h += `<circle class="e-line${state.fixed.has(c.id) ? " done" : ""}${solid}${lit(c.id)}" stroke-width="${n2(wide)}"${dash(c.aux)} cx="${n2(o.x)}" cy="${n2(-o.y)}" r="${n2(c.r)}"/>`; }
-    for (const c of curves(shapeCurves()).arcs.slice(S.sketch.circles.length)) h += `<path class="e-line${state.fixed.has(c.id) ? " done" : ""}${solid}${lit(c.id)}" stroke-width="${n2(wide)}"${dash(c.aux)} d="${arcPath(c)}"/>`;
+    for (const l of S.sketch.lines) { const a = pointAt(l.a)!, b = pointAt(l.b)!; h += `<path class="e-line${state.fixed.has(l.a) && state.fixed.has(l.b) ? " done" : ""}${solid}${lit(l.id)}" stroke-width="${n2(wide)}"${dash(l)} d="M${n2(a.x)} ${n2(-a.y)}L${n2(b.x)} ${n2(-b.y)}"/>`; }
+    for (const c of S.sketch.circles) { const o = pointAt(c.c)!; h += `<circle class="e-line${state.fixed.has(c.id) ? " done" : ""}${solid}${lit(c.id)}" stroke-width="${n2(wide)}"${dash(c)} cx="${n2(o.x)}" cy="${n2(-o.y)}" r="${n2(c.r)}"/>`; }
+    for (const c of curves(shapeCurves()).arcs.slice(S.sketch.circles.length)) h += `<path class="e-line${state.fixed.has(c.id) ? " done" : ""}${solid}${lit(c.id)}" stroke-width="${n2(wide)}"${dash(S.sketch.arcs.find((x) => x.id === c.id)!)} d="${arcPath(c)}"/>`;
     for (const p of S.sketch.nodes) if (p.mark) h += `<path class="e-line${state.fixed.has(p.id) ? " done" : ""} solid${lit(p.id)}" stroke-width="${n2(1.5 * k)}" d="M${n2(p.x - 7 * k)} ${n2(-p.y)}h${n2(14 * k)}M${n2(p.x)} ${n2(-p.y - 7 * k)}v${n2(14 * k)}"/>`;
     for (const p of S.sketch.nodes) h += `<rect class="e-node${state.fixed.has(p.id) ? " done" : ""}${lit(p.id)}" x="${n2(p.x - 3 * k)}" y="${n2(-p.y - 3 * k)}" width="${n2(6 * k)}" height="${n2(6 * k)}"/>`;
     for (const p of S.points) if (!state.fixed.has(p.id) || lit(p.id)) h += `<circle class="e-free${state.fixed.has(p.id) ? " done" : ""}${lit(p.id)}" stroke-width="${n2(1.5 * k)}" cx="${n2(p.x)}" cy="${n2(-p.y)}" r="${n2(8 * k)}"/>`;
@@ -510,17 +513,19 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     const cell = steps ? withSteps(input, steps) : input;
     return el("label", { className: "field" }, el("span", { textContent: label }), unit ? el("span", { className: "unit" }, cell, el("span", { textContent: unit })) : cell);
   }
-  function setAux(on: boolean) {
-    const set = <T extends { id: string; aux?: boolean }>(l: T[]) => l.map((x) => { if (!sel.has(x.id)) return x; const { aux: _, ...y } = x; return (on ? { ...y, aux: true } : y) as T; });
+  /** cosa si segna sulle geometrie: gli assi nello scheletro, il contorno in un elemento */
+  const flag = world ? "aux" as const : "edge" as const;
+  function setFlag(on: boolean) {
+    const set = <T extends { id: string; aux?: boolean; edge?: boolean }>(l: T[]) => l.map((x) => { if (!sel.has(x.id)) return x; const y = { ...x }; delete y[flag]; if (on) y[flag] = true; return y; });
     commit({ ...S, sketch: { ...S.sketch, lines: set(S.sketch.lines), circles: set(S.sketch.circles), arcs: set(S.sketch.arcs) } });
   }
-  /** asse o geometria piena, per le geometrie scelte */
-  function auxBox(): Node[] {
+  /** asse o contorno, per le geometrie scelte */
+  function flagBox(): Node[] {
     const all = [...S.sketch.lines, ...S.sketch.circles, ...S.sketch.arcs].filter((x) => sel.has(x.id));
-    if (!world || !all.length) return [];
-    const c = el("input", { type: "checkbox", checked: all.every((x) => x.aux) });
-    c.onchange = () => setAux(c.checked);
-    return [el("label", { className: "check" }, c, "Asse o costruzione (tratto e punto)")];
+    if (belt || !all.length) return [];
+    const c = el("input", { type: "checkbox", checked: all.every((x) => x[flag]) });
+    c.onchange = () => setFlag(c.checked);
+    return [el("label", { className: "check" }, c, world ? "Asse o costruzione (tratto e punto)" : "Fa parte del contorno")];
   }
   const whole1 = (t: string) => { const n = parseNum(t), ok = Number.isInteger(n) && n >= MIN_TEETH && n <= MAX_TEETH; if (!ok) toast("Valore non valido"); return ok ? n : null; };
   /** denti e dentatura di una ruota */
@@ -594,8 +599,17 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     return [h3("Importate da DXF"), note(`${geometries(n)}. ${world ? "Fanno da riferimento: le figure nuove ci si agganciano." : "Sono il contorno della parte: sul foglio si muovono con l'elemento. Fori e asole si agganciano a centri ed estremi."} ${some ? "I comandi valgono per quelle scelte." : "I comandi valgono per tutte, se non ne scegli."}`),
       el("div", { className: "actions" }, button("Scegli tutte", () => { setTool("select"); sel = new Set(refs().map((r) => r.id)); refresh(); }), button("Sposta…", () => { const ids = aimed(); setTool("shift"); shifting = ids; }), button("Allinea…", () => { const ids = aimed(); setTool("align"); shifting = ids; }), button("Ruota di 90°", turn))];
   }
+  /** contorno disegnato: quante geometrie ne fanno parte e se si chiude */
+  function edgePanel(): Node[] {
+    if (world || belt) return [];
+    const n = edgesOf(S.sketch).length;
+    if (S.points.length < 2) return [];
+    if (!n) return S.sketch.lines.length + S.sketch.circles.length + S.sketch.arcs.length && !S.sketch.refs ? [note("Per dare un contorno all'elemento scegli le geometrie disegnate e spunta «Fa parte del contorno».")] : [];
+    const d = shapeDoc(), c = contourOf(d, d.links[0]!), ok = !!c && !!momentsOf(c);
+    return [h3("Contorno disegnato"), note(`${geometries(n)}. ${ok ? "Il contorno è chiuso: i giri interni sono vuoti." : "Il contorno non è ancora chiuso: gli estremi devono coincidere."}`)];
+  }
   function picked(): Node[] {
-    if (sel.size !== 1) return sel.size > 1 ? [h3(`${sel.size} elementi scelti`), note([...[...sel].filter((id) => !isRef(id)).map((id) => nameOf(id)), ...(chosenRefs().length ? [`${geometries(chosenRefs().length)} da DXF`] : [])].join(", ")), ...auxBox(), el("div", { className: "actions" }, ...freeButton(), button("Elimina", () => remove(), "danger"))] : [];
+    if (sel.size !== 1) return sel.size > 1 ? [h3(`${sel.size} elementi scelti`), note([...[...sel].filter((id) => !isRef(id)).map((id) => nameOf(id)), ...(chosenRefs().length ? [`${geometries(chosenRefs().length)} da DXF`] : [])].join(", ")), ...flagBox(), el("div", { className: "actions" }, ...freeButton(), button("Elimina", () => remove(), "danger"))] : [];
     const id = [...sel][0]!, p = S.points.find((x) => x.id === id), k = S.slots.find((x) => x.id === id), c = [...S.sketch.circles, ...S.sketch.arcs].find((x) => x.id === id), n = S.sketch.nodes.find((x) => x.id === id), r = S.sketch.lines.find((x) => x.id === id), con = S.sketch.cons.find((x) => x.id === id), frame = S.points.slice(0, 2).some((x) => x.id === id);
     const out: Node[] = [h3(con ? conName(con) : p ? `${belt ? "Centro" : "Punto"} ${p.name}` : nameOf(id))];
     if (p) out.push(field("Nome", p.name, "", (t) => { const n = t.trim(); if (!n) return false; return commit({ ...S, points: S.points.map((x) => (x.id === id ? { ...x, name: n.slice(0, 60) } : x)) }); }), note(`X ${show(p.x)} mm, Y ${show(p.y)} mm`), ...(belt ? wheelFields(p) : []));
@@ -617,7 +631,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     if (r) { const a = pointAt(r.a)!, b = pointAt(r.b)!; out.push(note(`Lunghezza ${show(dist(a, b))} mm, inclinazione ${show(Math.round(((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI) * 1000) / 1000)}°`)); }
     if (n) out.push(note(`X ${show(n.x)} mm, Y ${show(n.y)} mm`));
     if (refAt(id)) out.push(...refRows(id).map(([t, v]) => note(`${t} ${v}`)));
-    out.push(...auxBox());
+    out.push(...flagBox());
     if (!frame) out.push(el("div", { className: "actions" }, ...freeButton(), button("Elimina", () => remove(), "danger")));
     return out;
   }
@@ -625,7 +639,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
   function tiltNote(): string {
     if (belt) return `L'origine è in ${S.points[0]!.name}, che resta fermo; gli assi sono quelli del foglio. Trascina un centro o quotalo: quello che c'è montato lo segue.`;
     if (S.points.length < 2) return S.points.length ? "Il primo foro è l'origine. Il secondo completa il riferimento della parte." : "Fai clic con Foro sul centro di due fori del disegno: il primo diventa l'origine.";
-    if (S.sketch.refs) return "Con un contorno la forma dell'elemento cambia solo qui: sul foglio si sposta e si ruota, ma non si allunga. Se togli tutto il contorno torna come prima.";
+    if (S.sketch.refs || edgesOf(S.sketch).length) return "Con un contorno la forma dell'elemento cambia solo qui: sul foglio si sposta e si ruota, ma non si allunga. Se togli tutto il contorno torna come prima.";
     const [a, b] = S.points as [Shape["points"][number], Shape["points"][number]], base = `${a.name}–${b.name}`, origin = `L'origine è in ${a.name}, che resta fermo.`;
     if (state.turns) return `${origin} ${b.name} si può inclinare trascinandolo: l'inclinazione di ${base} non conta tra le quote mancanti e non gira l'elemento sul foglio.`;
     const r = state.dof && Math.abs(b.y) < 1e-9 ? addConstraint(S, { type: "horizontal", a: a.id, b: b.id }) : null;
@@ -678,7 +692,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     load.dataset.info = world ? "Porta qui le geometrie di un disegno CAD, come riferimento a cui agganciarsi. Si possono eliminare, spostare o rendere quotabili." : "Dà all'elemento il contorno di una parte disegnata nel CAD. Poi lo allinei ai suoi punti.";
     tools.replaceChildren(el("div", { className: "palette-title", textContent: "Strumenti" }), g, ...(belt ? [] : [load]), ...(tool === "polygon" ? [el("label", { className: "field" }, el("span", { textContent: "Lati" }), count)] : []), el("div", { className: "palette-title", textContent: "Vincoli" }), r, el("p", { className: "palette-note", textContent: "Per i vincoli scegli prima gli elementi. Maiusc + clic ne sceglie più di uno, trascinando dal vuoto si scelgono con un riquadro. Per la simmetria: due punti e un asse." }));
     const dims = S.sketch.cons.filter(isDim), rules = S.sketch.cons.filter((c) => !isDim(c)), top = side.scrollTop;
-    side.replaceChildren(...(S.module ? [...(typeof way === "string" ? [note(`Così ${way}.`)] : []), field("Modulo", show(S.module), "mm", (t) => { const m = parseNum(t); if (!(m > 0 && m <= 1000)) { toast("Valore non valido"); return false; } return regear((n) => { n.module = m; }); }, { step: MODULE_STEP })] : way ? [note(typeof way === "string" ? `Così ${way}.` : `Lunghezza della cinghia ${fmt(way.length, 1)} mm.`)] : []), ...picked(), ...refPanel(), h3("Quote"), dims.length ? el("ul", { className: "el-list" }, ...dims.map((c) => row(c, true))) : note("Nessuna quota. Premi Quota e scegli due elementi."),
+    side.replaceChildren(...(S.module ? [...(typeof way === "string" ? [note(`Così ${way}.`)] : []), field("Modulo", show(S.module), "mm", (t) => { const m = parseNum(t); if (!(m > 0 && m <= 1000)) { toast("Valore non valido"); return false; } return regear((n) => { n.module = m; }); }, { step: MODULE_STEP })] : way ? [note(typeof way === "string" ? `Così ${way}.` : `Lunghezza della cinghia ${fmt(way.length, 1)} mm.`)] : []), ...picked(), ...edgePanel(), ...refPanel(), h3("Quote"), dims.length ? el("ul", { className: "el-list" }, ...dims.map((c) => row(c, true))) : note("Nessuna quota. Premi Quota e scegli due elementi."),
       ...(rules.length ? [h3("Vincoli"), el("ul", { className: "el-list" }, ...rules.map((c) => row(c, false)))] : []),
       ...(bare ? [] : [note(state.dof ? "Quello che è in blu si può ancora muovere: trascinalo o quotalo." : "Ogni misura è determinata.")]),
       note(world ? "Quote e vincoli possono partire anche dagli assi X e Y del foglio. Fisso blocca un punto dov'è. Il meccanismo in trasparenza qui non si modifica."
@@ -914,7 +928,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     openMenu(e.clientX, e.clientY, ids.length > 1 ? `${ids.length} elementi scelti` : con ? conName(con) : S.points.some((p) => p.id === a) ? `Punto ${nameOf(a)}` : nameOf(a).replace(/^./, (c) => c.toUpperCase()), [
       [con && isDim(con) && { label: "Cambia valore", run: () => openInput(con.id) }, geo && ids.length < 3 && (arc || !!newDimension(S, a, b)) && { label: ids.length > 1 ? "Quota tra i due" : "Quota", run: () => dimension(a, b, null) }],
       geo ? rules0.filter((x) => rulesFor(x.type).length).map((x) => ({ label: x.name, run: () => applyRule(x.type) })) : [],
-      [world && aux.length > 0 && { label: "Asse o costruzione", checked: aux.every((x) => x.aux), run: () => setAux(!aux.every((x) => x.aux)) }, chosenRefs().length > 0 && { label: ids.length > 1 ? "Rendi quotabili" : "Rendi quotabile", run: makeFree }],
+      [!belt && aux.length > 0 && { label: world ? "Asse o costruzione" : "Fa parte del contorno", checked: aux.every((x) => x[flag]), run: () => setFlag(!aux.every((x) => x[flag])) }, chosenRefs().length > 0 && { label: ids.length > 1 ? "Rendi quotabili" : "Rendi quotabile", run: makeFree }],
       [removeItem()],
     ]);
   });

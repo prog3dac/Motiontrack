@@ -2,6 +2,7 @@
  * Forze nel ciclo (dinamica inversa): dati i carichi e il moto, le forze dei vincoli λ risolvono
  * Jᵀλ = M·q̈ − F. Da λ si ricavano coppia dei motori, spinta dei cilindri e reazioni nelle cerniere.
  */
+import { bodyMass, contourMoments, frameOf, hull } from "../model/outline";
 import { corePoints, driverName, loadOf, type MechDoc, type MLink, motorMates, pointOf } from "../model/doc";
 import { linksOn } from "../model/shafts";
 import type { Cycle } from "./cycle";
@@ -29,14 +30,19 @@ export function driverTotals(doc: MechDoc, F: Forces): (Forces["drivers"][number
   });
 }
 
-export const hasLoads = (doc: MechDoc) => doc.loads.length > 0 || doc.links.some((l) => !!l.mass);
+export const hasLoads = (doc: MechDoc) => doc.loads.length > 0 || doc.links.some((l) => bodyMass(doc, l) > 0);
 
 /**
  * Come è distribuita la massa di un corpo, nel riferimento della sua base a → b lunga 1: baricentro (x, y) e media r2 di x² + y².
- * Punti allineati: asta uniforme tra i due estremi. Altrimenti: piastra uniforme con il contorno dei punti esterni.
+ * Con un contorno chiuso conta quello. Altrimenti, punti allineati: asta uniforme tra i due estremi. Non allineati: piastra uniforme con il contorno dei punti esterni.
  */
 export function massOf(doc: MechDoc, l: MLink): { a: string; b: string; x: number; y: number; r2: number } {
   const [a, b] = basePair(doc, l.id), A = pointOf(doc, a)!, B = pointOf(doc, b)!, ux = B.x - A.x, uy = B.y - A.y, L2 = ux * ux + uy * uy;
+  const c = contourMoments(doc, l);
+  if (c) {
+    const { o, turn } = frameOf(doc, l), cs = Math.cos(turn), sn = Math.sin(turn), gx = cs * c.x - sn * c.y, gy = sn * c.x + cs * c.y, dx = A.x - o.x, dy = A.y - o.y, px = gx - dx, py = gy - dy;
+    return { a, b, x: (px * ux + py * uy) / L2, y: (py * ux - px * uy) / L2, r2: (c.r2 - 2 * (dx * gx + dy * gy) + dx * dx + dy * dy) / L2 };
+  }
   const pts = corePoints(doc, l).map((id) => pointOf(doc, id)!).map((p) => ({ x: ((p.x - A.x) * ux + (p.y - A.y) * uy) / L2, y: ((p.y - A.y) * ux - (p.x - A.x) * uy) / L2 }));
   const h = hull(pts);
   let S = 0, x = 0, y = 0, r2 = 0;
@@ -49,12 +55,6 @@ export function massOf(doc: MechDoc, l: MLink): { a: string; b: string; x: numbe
   let p = pts[0]!, q = pts[1]!;
   for (const i of pts) for (const j of pts) if (Math.hypot(i.x - j.x, i.y - j.y) > Math.hypot(p.x - q.x, p.y - q.y) + 1e-12) { p = i; q = j; }
   return { a, b, x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, r2: (p.x * p.x + p.x * q.x + q.x * q.x + p.y * p.y + p.y * q.y + q.y * q.y) / 3 };
-}
-/** contorno convesso, in senso antiorario */
-function hull(pts: { x: number; y: number }[]) {
-  const s = [...pts].sort((a, b) => a.x - b.x || a.y - b.y);
-  const half = (list: typeof s) => { const h: typeof s = []; for (const p of list) { while (h.length > 1) { const a = h[h.length - 2]!, b = h[h.length - 1]!; if ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) > 0) break; h.pop(); } h.push(p); } h.pop(); return h; };
-  return [...half(s), ...half(s.reverse())];
 }
 /** vicino a un punto di cambio le forze si prendono dalle posizioni subito prima e subito dopo */
 function bridge(c: Cycle, v: number[]) {
@@ -80,7 +80,7 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
   const ownerIndex = new Map(owners.map((o, i) => [o, i]));
   const loads = doc.loads.map((l) => ({ ...l, i: at(l.point) }));
   const g = doc.gravity ? G : 0;
-  const bodies = doc.links.flatMap((l, j) => (l.mass ? [{ F: j, m: l.mass, ...massOf(doc, l) }] : [])).map((b) => ({ ...b, A: at(b.a), B: at(b.b) }));
+  const bodies = doc.links.flatMap((l, j) => { const m = bodyMass(doc, l); return m ? [{ F: j, m, ...massOf(doc, l) }] : []; }).map((b) => ({ ...b, A: at(b.a), B: at(b.b) }));
   let vmax = 0;
   for (const k of c.samples) for (let i = 0; i < 2 * doc.points.length; i++) vmax = Math.max(vmax, Math.abs(k.v[i]!));
 

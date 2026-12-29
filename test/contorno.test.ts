@@ -77,7 +77,7 @@ describe("elemento con il contorno di una parte", () => {
     expect(svg).toMatch(/class="m-part"/); expect(svg).toMatch(/translate\(10 -10\) rotate\(-90\.00000\)/);
     expect(svg.indexOf("m-part")).toBeLessThan(svg.indexOf("m-body"));
     expect(drawMechanism(d, pos, { k: 1, outlines: false })).not.toMatch(/m-part/);
-    const e = partExtent(d.links, pos); expect(Math.max(...e.map((p) => p.y))).toBeCloseTo(140); expect(Math.min(...e.map((p) => p.x))).toBeCloseTo(-5);
+    const e = partExtent(d, d.links, pos); expect(Math.max(...e.map((p) => p.y))).toBeCloseTo(140); expect(Math.min(...e.map((p) => p.x))).toBeCloseTo(-5);
   });
   it("esce nel DXF sul suo layer, nella posizione mostrata", () => {
     const d = mech(), pos = (id: string) => pointOf(d, id)!, f = readDxf(toDxf(d, pos, [], new Map(), []));
