@@ -130,6 +130,8 @@ function residual(s: Shape, c: MConstraint, r: Reader, S: number): number[] {
   }
 }
 
+/** il vincolo è rispettato dalle posizioni attuali */
+export function isMet(s: Shape, c: MConstraint): boolean { const k = setup(s); return Math.max(0, ...residual(s, c, k.read(k.x0), k.S).map(Math.abs)) < 1e-6 * k.S; }
 /** interassi fissati dai denti: valgono come quote che non si possono togliere */
 const meshes = (s: Shape) => (s.module ? s.points.slice(1).map((p, i) => ({ a: s.points[i]!.id, b: p.id, L: meshSpan(s.points[i] as { d: number }, p as { d: number }) })) : []);
 function setup(s: Shape) {

@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.43.0**.
+Aggiornato alla versione **0.44.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -147,6 +147,7 @@ Lo scheletro è uno schizzo quotato su cui posizionare gli elementi. Non entra n
 | Arco | R | I due estremi, poi un punto dell'arco |
 | Rettangolo | T | Due angoli opposti |
 | Poligono | G | Regolare, da 3 a 24 lati: centro, poi un vertice |
+| Taglia | X | Come nell'Editor degli elementi |
 | Quota, Angolo | D, A | Come nell'Editor degli elementi. Una circonferenza si quota come diametro o come raggio |
 
 - I **vincoli** sono quelli degli elementi, più **Fisso**, che tiene un punto dov'è. Per la simmetria scegli due punti e un asse.
@@ -379,7 +380,15 @@ Quote e vincoli si mettono, si cambiano e si tolgono solo nell'**Editor**: doppi
 | Angolo | A | Angolo tra due linee, o tra tre punti con il vertice per secondo |
 | Foro | F | Nuova cerniera dell'elemento. Su una linea, un cerchio o un loro incrocio ci resta sopra |
 | Asola | S | Clic sul centro dei due estremi |
-| Linea, Cerchio, Arco, Rettangolo, Poligono di costruzione | L, C, R, T, G | Geometrie di aiuto: servono a quotare e nel foglio non compaiono |
+| Linea, Cerchio, Arco, Rettangolo, Poligono di costruzione | L, C, R, T, G | Geometrie di aiuto: servono a quotare e nel foglio non compaiono, se non fanno parte del [contorno](#contorno-di-unasta-fatta-nellapp) |
+| Taglia | X | Toglie il tratto di linea, arco o cerchio su cui fai clic, fino agli incroci più vicini |
+
+**Taglia** mostra in rosso il tratto prima di toglierlo.
+
+- Quello che resta è legato alla geometria che lo ha tagliato: se la sposti, l'estremo la segue. I due pezzi di una linea restano sulla stessa retta, quelli di un arco sulla stessa circonferenza.
+- Quote e vincoli che valgono ancora restano. Quelli che perdono senso, come la lunghezza di una linea accorciata, vanno via: accanto al tratto si legge quanti sono, e dopo il taglio quali. Annulla li riporta tutti.
+- Un cerchio ha bisogno di almeno due incroci e diventa un arco. Una geometria senza incroci non si taglia: si toglie con Elimina.
+- Le geometrie importate da DXF tagliano le altre ma non si tagliano. Nello scheletro si possono prima rendere quotabili.
 
 - Fatta la quota, scrivi il valore e premi Invio. Doppio clic sul numero per cambiarlo, trascinamento per spostarlo. Tra due punti la quota può essere allineata, orizzontale o verticale.
 - Per la lunghezza di una linea o un raggio: clic sull'elemento, poi clic nel vuoto.
@@ -419,7 +428,7 @@ Eliminando tutto il contorno l'elemento torna com'era.
 Nel pannello dell'elemento c'è la sezione **Contorno**. Senza contorno tutto funziona e si disegna come sempre.
 
 - **Automatico**: scrivi la **Larghezza**. L'elemento si disegna in misura, con le estremità tonde attorno ai punti; con tre o più punti il contorno gira attorno a quelli esterni. Segue la lunghezza: l'elemento si allunga e si quota come prima. Con 0 torna la vista schematica.
-- **Disegnato**: nell'Editor traccia linee, archi e cerchi, quotali come le altre geometrie di costruzione, poi sceglili e spunta **Fa parte del contorno** (anche dal tasto destro). Da tratteggiati diventano pieni, e il pannello dice se il contorno è chiuso. Un giro dentro un altro è un vuoto. I bordi non devono incrociarsi: due figure sovrapposte non si uniscono.
+- **Disegnato**: nell'Editor traccia linee, archi e cerchi, quotali come le altre geometrie di costruzione, poi sceglili e spunta **Fa parte del contorno** (anche dal tasto destro). Da tratteggiati diventano pieni, e il pannello dice se il contorno è chiuso. Un giro dentro un altro è un vuoto. I bordi non devono incrociarsi: due figure sovrapposte non si uniscono da sole, ma con **Taglia** togli i tratti interni.
 - Un contorno disegnato si comporta come quello da DXF: l'elemento diventa rigido sul foglio e la larghezza automatica non conta. Si possono anche unire geometrie importate e disegnate.
 
 Con un contorno chiuso, di qualsiasi tipo, compaiono **Spessore**, **Materiale** e **Densità**: la massa si calcola da sola (vedi [Carichi e forze](#carichi-e-forze)).
