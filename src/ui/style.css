@@ -222,6 +222,14 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
   box-shadow: 0 8px 28px rgba(0, 0, 0, .16); padding: 8px 8px 8px 14px; font-size: 13px;
 }
 
+.update-bar.warn { right: auto; left: 16px; max-width: min(520px, calc(100vw - 32px)); background: var(--warning-soft); border-color: var(--warning); }
+.update-bar.warn button { flex: none; }
+.update-bar[hidden] { display: none; }
+#drafts-left { margin-top: 14px; }
+#drafts-left h3 { margin: 0 0 6px; font-size: 13.5px; }
+#drafts-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+#drafts-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 4px; border-bottom: 1px solid var(--border); }
+
 /* scheletro di riferimento */
 .m-skel { fill: none; stroke: var(--s7); opacity: .75; }
 .m-skel.aux { opacity: .6; }

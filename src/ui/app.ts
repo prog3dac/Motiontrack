@@ -18,10 +18,10 @@ import { lineAngleAt, skeletonExtent, type Snap, snapTo } from "../model/skeleto
 import { nearestInSlot, slotPath } from "../model/slots";
 import { type Analysis, analyse, describe, family, transmission } from "../sim/analysis";
 import { camDir, camMotion, camPitch, camPlace, camReport, camSeries, camShape, camTypes, followerOf, isPlate, isPositive, pressLimit, ribRange } from "../sim/cam";
-import { type Cycle, computeCycle, linkAngle, linkValue, pointValue, withGround, withBase, type Sample, sampleAt, withMeasure, withPose, withRotation } from "../sim/cycle";
+import { type Cycle, computeCycle, whyStuck, linkAngle, linkValue, pointValue, withGround, withBase, type Sample, sampleAt, withMeasure, withPose, withRotation } from "../sim/cycle";
 import { isSteady, lawTime, mainMotor, programTime, runLaw, targetLaw } from "../sim/drive";
 import { camLaw } from "../sim/camlaw";
-import { checkDrives, type DriveSeries, driveSeries, type Fixed, fixDrive, proposeBase } from "../sim/inverse";
+import { checkCycle, checkDrives, type DriveSeries, driveSeries, type Fixed, fixDrive, proposeBase } from "../sim/inverse";
 import { computeForces, driverTotals, type Forces, hasLoads } from "../sim/forces";
 import { crankAngle, csv, cylinderLength, extremes, movingLinks, movingPoints, peak, slotUse, swingOf, travelOf } from "../sim/results";
 import { type GuideRail, rails, ranges } from "../sim/rails";
@@ -45,7 +45,7 @@ import { closeMenu, isRight, listing, type MenuGroups, type MenuItem, openMenu }
 import { initNews, openNews } from "./news";
 import { MODULE_STEP, type StepOptions, stepOf, stepSeries, withSteps } from "./steps";
 import { beltExtent, bounds, camExtent, drawMechanism, followerShape, drawSkeleton, fmt, hull, type Pt, thumbnail } from "./render";
-import { deleteProject, download, listProjects, loadDraft, loadInfo, loadPaletteHidden, loadProject, newProjectId, persistent, readFile, saveDraft, saveInfo, savePaletteHidden, saveProject } from "./storage";
+import { deleteDraft, deleteProject, download, leftDrafts, listProjects, loadDraft, loadInfo, loadPaletteHidden, loadProject, newProjectId, openElsewhere, persistent, projectStamp, readDraft, readFile, saveDraft, saveInfo, savePaletteHidden, saveProject } from "./storage";
 
 const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector(s) as T;
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, string | number | boolean> = {}, ...kids: (Node | string)[]) => {
@@ -98,7 +98,7 @@ const HIT = 13; // pixel
 export function start() {
   // --- stato ---------------------------------------------------------------------------
   let doc: MechDoc = emptyDoc();
-  let project: { id: string | null; dirty: boolean } = { id: null, dirty: false };
+  let project: { id: string | null; dirty: boolean; stamp?: string } = { id: null, dirty: false };
   let sel = new Set<string>();
   let tool: Tool = "select";
   let sim = false, playing = false, time = 0;
@@ -172,7 +172,7 @@ export function start() {
     doc.layers.forEach((y, i) => { if (next[i]) delete y.hidden; else y.hidden = true; });
     if (JSON.stringify(doc.layers) !== was) project.dirty = true;
     look();
-    saveDraft({ id: project.id, dirty: project.dirty, doc: pack(doc) });
+    keepDraft();
     refresh();
     if (rail === "draw") renderPalette();
   }
@@ -181,7 +181,7 @@ export function start() {
     if (!doc.skeleton || on === !!doc[key]) return;
     if (on) doc[key] = true; else delete doc[key];
     project.dirty = true;
-    saveDraft({ id: project.id, dirty: project.dirty, doc: pack(doc) });
+    keepDraft();
     if (rail === "skeleton") renderPalette();
     refresh();
   }
@@ -230,13 +230,21 @@ export function start() {
   };
 
   // --- calcolo ---------------------------------------------------------------------------
-  function recompute() {
+  let redo1 = 0;
+  /** trascinando basta un calcolo per fotogramma, a passi di 3°: al rilascio si rifà per intero */
+  function recomputeSoon() {
+    cancelAnimationFrame(redo1);
+    redo1 = requestAnimationFrame(() => { recompute(drag ? 3 : 1); refresh(); });
+  }
+  function recompute(degStep = 1) {
+    cancelAnimationFrame(redo1);
     look();
     info = analyse(doc);
-    cycle = info.ok ? computeCycle(doc) : null;
+    cycle = info.ok ? computeCycle(doc, degStep) : null;
     if (info.ok && !cycle) {
-      info = { ...info, ok: false, issues: [...info.issues, { level: "error", text: "Dalla posizione disegnata il motore non riesce a muovere il meccanismo (punto morto). Sposta un po' la manovella.", ids: doc.motors.map((m) => m.pivot) }] };
+      info = { ...info, ok: false, issues: [...info.issues, { level: "error", ...whyStuck(doc) }] };
     }
+    if (cycle) info = { ...info, issues: [...info.issues, ...checkCycle(doc, cycle)] };
     if (cycle && (doc.motions.length || doc.slides.length || doc.cylinders.some((c) => c.axis))) {
       const limited = [...doc.slides, ...doc.cylinders].some((x) => x.axis?.force !== undefined);
       info = { ...info, issues: [...info.issues, ...checkDrives(doc, cycle, limited ? forces() : null)] };
@@ -336,7 +344,7 @@ export function start() {
     alignShafts(doc); nameMotors(doc); alignBelts(doc);
     recompute();
     if (sim && !cycle) setMode(false);
-    saveDraft({ id: project.id, dirty: project.dirty, doc: pack(doc) });
+    keepDraft();
     refresh();
   }
   function travelBack(from: string[], to: string[]) {
@@ -359,7 +367,7 @@ export function start() {
     if (doc.points.length || doc.skeleton) undo.push(JSON.stringify(doc)); else undo = [];
     redo = [];
     doc = unpack(d); railCache = { c: null, r: new Map() }; compare = null; goal.pts = []; goal.found = null; goal.run++; goal.busy = false; offKinds.clear(); showRows(); shut.clear();
-    project = { id, dirty }; sel.clear(); pending = null; time = 0;
+    project = { id, dirty, ...(id ? { stamp: projectStamp(id) } : {}) }; sel.clear(); pending = null; time = 0;
     setTool("select");
     afterChange();
     renderPalette();
@@ -1669,6 +1677,7 @@ export function start() {
     const deg = (n: number) => `${fmt(n, 1)}°`, wild = !!c.limits || c.stop !== null, F = forces(), ref = reference();
     out.push(table([["Ciclo", `${fmt(c.period, 3)} s`], ...(c.limits ? [["Corsa del motore", deg(c.limits.max - c.limits.min)] as [string, string]] : [])]));
     if (wild) out.push(note("Vicino al blocco velocità e forze crescono senza limite: i massimi non sono significativi."));
+    if (F && !wild && c.samples.some((s) => s.weak)) out.push(note("Il meccanismo passa da posizioni con le aste allineate. Lì, con aste perfettamente rigide, le reazioni crescerebbero senza limite: entro 3° da quelle posizioni le forze sono ricavate dai valori vicini e i massimi non le considerano."));
     if (ref) out.push(compareTable(ref));
     if (seen) out.push(note("Il calcolo comprende tutto il foglio. Qui e nel grafico ci sono solo gli elementi visibili: li scelgono i livelli e il filtro per tipo."));
     for (const y of shown(doc.cylinders)) {
@@ -3004,8 +3013,7 @@ export function start() {
       if (stuck) drag.tied = noReach(stuck);
       else if (free && dist(target, back) > 0.01) { const id = drag.grab!, by = doc.cams.find((c) => c.base !== undefined && (c.point === id || linksAt(doc, c.point).some((l) => l.points.includes(id)))) ?? doc.cams.find((c) => c.base !== undefined)!; drag.tied = `${baseLocked(by)}: il cedente resta a quella distanza`; }
       if (!free || tied || stuck) { phases(); for (const p of doc.points) { const w0 = pointOf(drag.was, p.id)!; p.x = w0.x; p.y = w0.y; } }
-      recompute();
-      refresh();
+      recomputeSoon();
     }
   });
   function endPointer(e: PointerEvent) {
@@ -3434,15 +3442,20 @@ export function start() {
   const fileName = (ext: string) => `${doc.name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "meccanismo"}.${ext}`;
   const send = (ext: string, text: string, type: string) => void download(fileName(ext), text, type).catch((e: Error) => toast(`File non salvato: ${e.message}`));
 
+  /** conserva il lavoro aperto; se non c'è spazio lo dice finché non torna al sicuro */
+  function keepDraft() {
+    $("#draft-bar").hidden = saveDraft({ id: project.id, dirty: project.dirty, stamp: project.stamp, doc: pack(doc) });
+  }
   function save(copy = false) {
-    const id = !copy && project.id ? project.id : newProjectId();
+    // un'altra scheda ha salvato lo stesso progetto: sovrascriverlo cancellerebbe quel lavoro
+    const known = project.id && project.stamp, now = known && projectStamp(project.id!), clash = !copy && !!now && now !== known;
+    const id = !copy && !clash && project.id ? project.id : newProjectId(), was = doc.name;
     try {
-      if (copy) doc.name = `${doc.name} (copia)`;
-      saveProject(id, pack(doc));
-      project = { id, dirty: false };
-      saveDraft({ id, dirty: false, doc });
-      toast(persistent ? "Progetto salvato in questo browser" : "Salvato solo finché la pagina resta aperta: esporta il file per conservarlo");
-    } catch { toast("Memoria del browser piena: esporta il file per non perdere il lavoro"); }
+      if (copy || clash) doc.name = `${doc.name} (copia)`;
+      project = { id, dirty: false, stamp: saveProject(id, pack(doc)) };
+      keepDraft();
+      toast(clash ? `«${was}» è stato salvato anche da un'altra scheda: questa versione è in «${doc.name}»` : persistent ? "Progetto salvato in questo browser" : "Salvato solo finché la pagina resta aperta: esporta il file per conservarlo");
+    } catch { doc.name = was; toast("Memoria del browser piena: esporta il file per non perdere il lavoro"); }
     refresh();
   }
   function showProjects() {
@@ -3460,7 +3473,20 @@ export function start() {
       li.append(openB, el("div", { className: "project-actions" }, rm));
       return li;
     }) : [el("li", { className: "empty", textContent: "Nessun progetto salvato." })]));
+    void showDrafts();
     $("#projects-dialog").hidden = false;
+  }
+  /** lavori mai salvati di schede chiuse: senza questo elenco non si ritroverebbero */
+  async function showDrafts() {
+    const list = await leftDrafts();
+    $("#drafts-left").hidden = !list.length;
+    $("#drafts-list").replaceChildren(...list.map((p) => {
+      const openB = el("button", { className: "project-open" }, el("div", { className: "project-name", textContent: p.name }), el("div", { className: "project-meta", textContent: p.at ? new Date(p.at).toLocaleString("it-IT") : "" }));
+      // resta nell'elenco finché non la si elimina: aprirla non la toglie
+      openB.onclick = () => { try { const d = readDraft(p.key); open(d.doc, d.id, true); if (d.stamp) project.stamp = d.stamp; keepDraft(); $("#projects-dialog").hidden = true; } catch (e) { toast(`Bozza non aperta: ${(e as Error).message}`); } };
+      const rm = button("Elimina", () => { if (rm.dataset.sure) { deleteDraft(p.key); void showDrafts(); } else { rm.dataset.sure = "1"; rm.textContent = "Elimina per sempre?"; } }, "danger");
+      return el("li", {}, openB, el("div", { className: "project-actions" }, rm));
+    }));
   }
   function showManual(file = "README.md", anchor = "") {
     const text = file === "calcoli.md" ? calcoliText : readmeText;
@@ -3606,7 +3632,7 @@ export function start() {
   syncView = () => $("#view-filter-body").replaceChildren(...labels.map(([k, t]) => check(t, opts[k], (v) => { opts[k] = v; if (k === "info") { setInfo(v); saveInfo(v); } if (k === rail) renderPalette(); refresh(); })), ...(doc.skeleton ? [check("Scheletro di riferimento", !doc.skeletonOff, showSkeleton), check("Scheletro in primo piano", !!doc.skeletonFront, raiseSkeleton)] : []));
   syncView();
   const d = loadDraft();
-  if (d && (d.doc.points.length || d.doc.background || d.doc.skeleton)) { doc = unpack(d.doc); project = { id: d.id, dirty: d.dirty }; } else doc = EXAMPLES[0]!.build();
+  if (d && (d.doc.points.length || d.doc.background || d.doc.skeleton)) { doc = unpack(d.doc); project = { id: d.id, dirty: d.dirty, stamp: d.stamp }; } else doc = EXAMPLES[0]!.build();
   recompute();
   app.classList.toggle("palette-hidden", loadPaletteHidden());
   renderPalette();
@@ -3617,5 +3643,6 @@ export function start() {
   window.addEventListener("error", simFault);
   requestAnimationFrame((t) => { last = t; frame(t); });
   initPwa({ toast, openFile, busy: () => (elementOpen() ? "Prima chiudi l'ambiente di modifica: le modifiche non applicate andrebbero perse" : null) });
+  if (openElsewhere) toast("Il lavoro di prima è aperto in un'altra scheda: questa ha una bozza sua");
   document.body.dataset.ready = "1";
 }

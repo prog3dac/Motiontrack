@@ -6,6 +6,7 @@
 - `src/model` e `src/sim` non dipendono dal browser. `src/sim/system.ts` contiene i vincoli: motori e cilindri sono le ultime righe, separate da quelle geometriche;
   le leggi di moto stanno in `drive.ts`.
 - `src/ui/base.css` e `src/ui/commands.ts` vengono da Pneutrack: le regole nuove vanno in `style.css`.
+- L'app è per computer e tablet: i telefoni non si supportano, quindi niente adattamenti né prove per i loro schermi.
 - Sii critico nelle valutazioni, anche sulle richieste e sulle proprie proposte: indica i punti deboli e un'alternativa migliore, se c'è, così il progetto migliora sempre.
 - Un comando che elimina qualcosa in più di quello che nomina deve dirlo prima, o fermarsi al passo più piccolo.
 

@@ -2,10 +2,10 @@
  * Forze nel ciclo (dinamica inversa): dati i carichi e il moto, le forze dei vincoli λ risolvono
  * Jᵀλ = M·q̈ − F. Da λ si ricavano coppia dei motori, spinta dei cilindri e reazioni nelle cerniere.
  */
-import { corePoints, driverName, loadOf, type MechDoc, motorMates } from "../model/doc";
+import { corePoints, driverName, loadOf, type MechDoc, type MLink, motorMates, pointOf } from "../model/doc";
 import { linksOn } from "../model/shafts";
 import type { Cycle } from "./cycle";
-import { buildSystem, type DriverType, Factor, jacobian } from "./system";
+import { basePair, buildSystem, type DriverType, Factor, jacobian } from "./system";
 
 export const G = 9.80665; // m/s²
 
@@ -31,6 +31,44 @@ export function driverTotals(doc: MechDoc, F: Forces): (Forces["drivers"][number
 
 export const hasLoads = (doc: MechDoc) => doc.loads.length > 0 || doc.links.some((l) => !!l.mass);
 
+/**
+ * Come è distribuita la massa di un corpo, nel riferimento della sua base a → b lunga 1: baricentro (x, y) e media r2 di x² + y².
+ * Punti allineati: asta uniforme tra i due estremi. Altrimenti: piastra uniforme con il contorno dei punti esterni.
+ */
+export function massOf(doc: MechDoc, l: MLink): { a: string; b: string; x: number; y: number; r2: number } {
+  const [a, b] = basePair(doc, l.id), A = pointOf(doc, a)!, B = pointOf(doc, b)!, ux = B.x - A.x, uy = B.y - A.y, L2 = ux * ux + uy * uy;
+  const pts = corePoints(doc, l).map((id) => pointOf(doc, id)!).map((p) => ({ x: ((p.x - A.x) * ux + (p.y - A.y) * uy) / L2, y: ((p.y - A.y) * ux - (p.x - A.x) * uy) / L2 }));
+  const h = hull(pts);
+  let S = 0, x = 0, y = 0, r2 = 0;
+  h.forEach((p, i) => {
+    const q = h[(i + 1) % h.length]!, k = p.x * q.y - q.x * p.y;
+    S += k / 2; x += (k * (p.x + q.x)) / 6; y += (k * (p.y + q.y)) / 6;
+    r2 += (k * (p.x * p.x + p.x * q.x + q.x * q.x + p.y * p.y + p.y * q.y + q.y * q.y)) / 12;
+  });
+  if (Math.abs(S) > 1e-6) return { a, b, x: x / S, y: y / S, r2: r2 / S };
+  let p = pts[0]!, q = pts[1]!;
+  for (const i of pts) for (const j of pts) if (Math.hypot(i.x - j.x, i.y - j.y) > Math.hypot(p.x - q.x, p.y - q.y) + 1e-12) { p = i; q = j; }
+  return { a, b, x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, r2: (p.x * p.x + p.x * q.x + q.x * q.x + p.y * p.y + p.y * q.y + q.y * q.y) / 3 };
+}
+/** contorno convesso, in senso antiorario */
+function hull(pts: { x: number; y: number }[]) {
+  const s = [...pts].sort((a, b) => a.x - b.x || a.y - b.y);
+  const half = (list: typeof s) => { const h: typeof s = []; for (const p of list) { while (h.length > 1) { const a = h[h.length - 2]!, b = h[h.length - 1]!; if ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) > 0) break; h.pop(); } h.push(p); } h.pop(); return h; };
+  return [...half(s), ...half(s.reverse())];
+}
+/** vicino a un punto di cambio le forze si prendono dalle posizioni subito prima e subito dopo */
+function bridge(c: Cycle, v: number[]) {
+  const n = v.length - 1, weak = (i: number) => !!c.samples[i]!.weak, src = [...v];
+  for (let i = 0; i <= n; i++) {
+    if (!weak(i)) continue;
+    let p = i, q = i, dp = 0, dq = 0;
+    const back = (k: number) => (k > 0 ? k - 1 : c.closed ? n - 1 : -1), next = (k: number) => (k < n ? k + 1 : c.closed ? 1 : -1);
+    while (p >= 0 && weak(p)) { p = back(p); dp++; }
+    while (q >= 0 && weak(q)) { q = next(q); dq++; }
+    v[i] = p < 0 ? src[q]! : q < 0 ? src[p]! : (src[p]! * dq + src[q]! * dp) / (dp + dq);
+  }
+}
+
 export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
   if (!hasLoads(doc)) return null;
   const s = buildSystem(doc);
@@ -42,6 +80,7 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
   const ownerIndex = new Map(owners.map((o, i) => [o, i]));
   const loads = doc.loads.map((l) => ({ ...l, i: at(l.point) }));
   const g = doc.gravity ? G : 0;
+  const bodies = doc.links.flatMap((l, j) => (l.mass ? [{ F: j, m: l.mass, ...massOf(doc, l) }] : [])).map((b) => ({ ...b, A: at(b.a), B: at(b.b) }));
   let vmax = 0;
   for (const k of c.samples) for (let i = 0; i < 2 * doc.points.length; i++) vmax = Math.max(vmax, Math.abs(k.v[i]!));
 
@@ -80,19 +119,14 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
       ext[i]! += l.fx - r * v[i]! - (l.mass * a[i]!) / 1000;
       ext[i + 1]! += l.fy - r * v[i + 1]! - (l.mass * a[i + 1]!) / 1000 - l.mass * g;
     }
-    doc.links.forEach((l, j) => {
-      if (!l.mass) return;
-      const F = f[j]!, m = l.mass, idx = corePoints(doc, l).map(at);
-      if (idx.length === 2) {
-        // asta uniforme: matrice di massa m/6·[2 1; 1 2]
-        const [A, B] = idx as [number, number];
-        for (const d of [0, 1]) {
-          F[A + d]! -= (m * (2 * a[A + d]! + a[B + d]!)) / 6000;
-          F[B + d]! -= (m * (a[A + d]! + 2 * a[B + d]!)) / 6000;
-        }
-      } else for (const i of idx) for (const d of [0, 1]) F[i + d]! -= (m * a[i + d]!) / 1000 / idx.length;
-      for (const i of idx) F[i + 1]! -= (m * g) / idx.length;
-    });
+    for (const { F: j, A, B, m, x, y, r2 } of bodies) {
+      // matrice di massa del corpo rigido riportata ai punti A e B; il baricentro è A + (x + i·y)·(B − A)
+      const F = f[j]!, aa = 1 - 2 * x + r2, ab = x - r2, ax = a[A]!, ay = a[A + 1]!, bx = a[B]!, by = a[B + 1]!;
+      F[A]! -= (m * (aa * ax + ab * bx - y * by)) / 1000 - m * g * y;
+      F[A + 1]! -= (m * (aa * ay + ab * by + y * bx)) / 1000 + m * g * (1 - x);
+      F[B]! -= (m * (ab * ax + y * ay + r2 * bx)) / 1000 + m * g * y;
+      F[B + 1]! -= (m * (ab * ay - y * ax + r2 * by)) / 1000 + m * g * x;
+    }
 
     const b = new Float64Array(n);
     for (let i = 0; i < N; i++) { const col = s.col[i]!; if (col >= 0) { let t = ext[i]!; for (const F of f) t += F[i]!; b[col] = -t; } }
@@ -112,7 +146,8 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
       if (r.parts) { for (const p of r.parts) { const F = f[ownerIndex.get(p.owner)!]!; p.jac(q, k.drive, (co, val) => { F[co]! += val * lam[i]!; }); } return; }
       const F = f[ownerIndex.get(r.owner)!]!;
       // sul perno del primo rullo la spinta arriva dalla camma; quella del secondo passa dal corpo del cedente
-      const apart = swap.includes(i), B = apart ? f[ownerIndex.get(r.body!)!]! : F;
+      // senza un corpo che porti i due rulli non c'è niente da ripartire
+      const apart = swap.includes(i) && !!r.body, B = apart ? f[ownerIndex.get(r.body!)!]! : F;
       jac(i)(q, k.drive, (co, val) => { (apart && !r.side!(co) ? B : F)[co]! += val * lam[i]!; });
     });
     doc.cams.forEach((x, j) => { const i = camRow.get(x.id)!, l = lam[i] ?? 0; out.cams[j]!.force.push(swap.includes(i) ? -l : l); });
@@ -133,5 +168,6 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
     });
     guideRows.forEach((x, j) => out.guides[j]!.force.push(Math.abs(lam[x.row]!)));
   }
+  if (c.samples.some((k) => k.weak)) for (const v of [...out.drivers.flatMap((d) => [d.effort, d.power]), ...out.shafts.map((x) => x.torque), ...[...out.joints, ...out.cams, ...out.guides].map((x) => x.force)]) bridge(c, v);
   return out;
 }

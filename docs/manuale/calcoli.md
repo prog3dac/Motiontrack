@@ -41,12 +41,13 @@ Spostando gli elementi sul foglio, un corsoio lungo A–B mantiene la distanza c
 ## Posizioni
 
 Il sistema si risolve con il metodo di Newton-Raphson, partendo dalla posizione precedente, a passi di 1° del motore più veloce
-e di almeno 60 passi per ogni corsa alternata
+e di almeno 60 passi per ogni corsa alternata e 24 per ogni tratto di camma in cui l'alzata cambia, così il massimo dell'accelerazione si trova a meno dell'1%
 (passi più larghi solo oltre 6000 posizioni per ciclo). La tolleranza è un miliardesimo dell'asta più lunga.
 La previsione viene dalle ultime tre posizioni o, quando un movimento parte o si ferma, dalla tangente.
 Se la soluzione si allontana dalla previsione, il passo si dimezza fino a 8 volte, per non saltare all'altra configurazione di montaggio.
 Se nemmeno così si trova una posizione vicina, quello è il fine corsa: il motore inverte. L'angolo di fine corsa si trova per bisezione, con uno scarto sotto 0,01° sul caso di prova;
 l'animazione si ferma all'ultimo passo intero.
+Mentre si trascina un punto i passi sono di 3°; al rilascio il ciclo si ricalcola per intero.
 
 ## Velocità e accelerazioni
 
@@ -148,10 +149,15 @@ Noti il moto e i carichi, le forze dei vincoli λ risolvono Jᵀ·λ = M·a − 
 - spinta di cilindri e attuatori tra due punti, positiva quando lo stelo spinge; per l'attuatore su guida è positiva nel verso della guida;
 - reazione in una cerniera a telaio: risultante sul telaio. Nelle altre cerniere: la più grande tra le forze che le aste collegate esercitano sul perno.
 
-Un'asta di due punti ha massa uniforme, con la sua inerzia di rotazione. Gli estremi delle asole non contano e il materiale tolto non si sottrae. La massa di un corpo con più punti è divisa in parti uguali sui suoi punti: è
-un'approssimazione. La gravità è 9,80665 m/s². Le cerniere e le guide sono senza attrito. La resistenza di un punto si oppone alla sua velocità e si annulla
+Un'asta di due punti ha massa uniforme, con la sua inerzia di rotazione. Gli estremi delle asole non contano e il materiale tolto non si sottrae. Se i punti sono allineati vale lo stesso, tra i due estremi: aggiungere un punto lungo
+l'asta non cambia le forze. Un corpo con punti non allineati è una piastra uniforme con il contorno dei punti esterni: contano il suo baricentro e la sua inerzia. Se il pezzo vero
+è distribuito in un altro modo, si lascia vuota la sua massa e si mettono masse concentrate sui punti. La gravità è 9,80665 m/s². Le cerniere e le guide sono senza attrito. La resistenza di un punto si oppone alla sua velocità e si annulla
 con continuità quando il punto si ferma. Con vincoli ridondanti le coppie e le spinte sono giuste, ma la ripartizione delle reazioni tra gli appoggi non è
 unica: si riporta quella di norma minima.
+
+Nei punti di cambio, con le aste allineate, un modello di aste perfettamente rigide dà reazioni che crescono senza limite. Quelle vere dipendono da giochi ed elasticità, che qui non ci sono.
+Entro 3° da un punto di cambio le forze si interpolano dai valori ai due lati, e un avviso nei risultati lo dice. Il punto si riconosce anche se cade tra due passi. Coppie e potenze non ne risentono; le reazioni massime
+sono quelle del resto del ciclo.
 
 ## Angolo di trasmissione
 
@@ -203,8 +209,8 @@ Modulo e denti non si ricavano mai dalla posizione dei supporti: sono dati, e l'
 
 ## Ciclo
 
-Il ciclo dura un giro del motore, un ciclo del cilindro o la somma dei tempi di una tabella di posizioni. Con più azionamenti dura il tempo dopo cui tornano tutti insieme alla partenza (fino a 20 volte il ciclo più lungo).
-Con una trasmissione il limite è più alto: si arriva a 6000 passi, purché l'albero più veloce non superi 6° per passo. Un moto a posizioni si ripete finché ogni albero trascinato ha fatto un numero intero di giri. Oltre il limite un avviso dice che alla ripetizione c'è un salto.
+Il ciclo dura un giro del motore, un ciclo del cilindro o la somma dei tempi di una tabella di posizioni. Con più azionamenti dura il tempo dopo cui tornano tutti insieme alla partenza (almeno fino a 20 volte il ciclo più lungo, e
+oltre finché bastano 6000 passi con l'albero più veloce a non più di 6° per passo). Per esempio due motori a 30 e 31 g/min tornano insieme dopo un minuto. Un moto a posizioni si ripete finché ogni albero trascinato ha fatto un numero intero di giri. Oltre il limite un avviso dice che alla ripetizione c'è un salto. Un altro avviso compare se le velocità sono tanto diverse che il passo supera 6°.
 Se una trasmissione prende il moto dal meccanismo, quanto girano i suoi alberi si sa solo dopo averlo mosso: il calcolo si ripete più fitto se uno supera 6° per passo, e il ciclo si allunga finché tutti hanno fatto un numero intero di giri, sempre entro 6000 passi.
 Se dopo quel tempo il meccanismo è in un'altra configurazione, il calcolo prosegue fino a 4 volte tanto.
 
@@ -218,7 +224,8 @@ e tenendo ferma la manovella.
 I test confrontano biella-manovella (40 e 120 mm, con disassamento 0, 10 e −30 mm) e quadrilatero (40, 120, 80 e telaio 100 mm) con le formule esatte:
 lo scarto massimo ammesso sulle posizioni è 0,0000001 mm.
 Per le forze confrontano la coppia del biella-manovella con il lavoro virtuale, il peso e la forza centrifuga di una manovella con le formule, la coppia J·α di un'asta
-accelerata e la spinta di un cilindro con l'equilibrio dei momenti. Per la ricerca controllano che una curva nota si ritrovi entro il 2% della sua larghezza.
+accelerata, il peso, la forza centrifuga e l'inerzia di una piastra e la spinta di un cilindro con l'equilibrio dei momenti. Per la ricerca controllano che una curva nota si ritrovi entro il 2% della sua larghezza.
+Per il parallelogramma controllano che coppia e reazioni restino regolari alle aste allineate. Provano anche varianti casuali degli esempi, che devono dare un moto valido o una spiegazione.
 Per le asole confrontano velocità e accelerazione angolare della leva con le formule del glifo oscillante, e gli angoli di arresto con quelli geometrici.
 Per le quote controllano fori, angoli e tangenze con i valori esatti, il rifiuto delle quote ripetute o incompatibili e che un elemento vincolato resti uguale trascinandone i punti.
 Per ogni tipo di camma, nei due versi, controllano che il profilo tocchi il rullo in tutto il ciclo e che la potenza dell'azionamento sia quella di carichi e inerzia.

@@ -411,6 +411,17 @@ export function jacobian(s: System, q: Vec, t: number, rows = s.rows): Float64Ar
   });
 }
 
+/** righe riutilizzate dai calcoli che non le conservano: in un ciclo se ne chiedono decine di migliaia */
+const scratch = new WeakMap<Row[], Float64Array[]>();
+function fastJacobian(s: System, q: Vec, t: number): Float64Array[] {
+  let J = scratch.get(s.rows);
+  if (!J || J.length !== s.rows.length || (J[0] && J[0].length !== s.n)) scratch.set(s.rows, J = s.rows.map(() => new Float64Array(s.n)));
+  let out = J[0]!;
+  const add = (c: number, v: number) => { const k = s.col[c]!; if (k >= 0) out[k]! += v; };
+  for (let i = 0; i < J.length; i++) { out = J[i]!; out.fill(0); s.rows[i]!.jac(q, t, add); }
+  return J;
+}
+
 /** rango numerico: ortogonalizzazione delle righe con scelta della riga più grande */
 export function rank(rowsIn: Float64Array[], tol = 1e-7): number {
   const rows = rowsIn.map((r) => Float64Array.from(r));
@@ -432,25 +443,44 @@ export function rank(rowsIn: Float64Array[], tol = 1e-7): number {
 
 /** fattorizzazione di JᵀJ + λI; regge vincoli sovrabbondanti ma compatibili (per esempio tre manovelle parallele) */
 export class Factor {
-  private L: Float64Array[];
+  /** triangolo inferiore, riga per riga in un solo blocco */
+  private L: Float64Array;
   /** vero se JᵀJ è (quasi) singolare: punto di cambio o meccanismo non determinato */
   singular = false;
+  /** quanto è lontana dall'essere singolare: a un punto di cambio arriva a zero in proporzione alla distanza */
+  readonly pivot: number;
+  /** prima colonna non nulla di ogni riga di L: a sinistra non c'è niente da calcolare */
+  private from: Int32Array;
   constructor(private J: Float64Array[], private n: number) {
-    const A = Array.from({ length: n }, () => new Float64Array(n));
-    for (const r of J) for (let i = 0; i < n; i++) {
-      const ri = r[i]!;
-      if (ri !== 0) for (let j = 0; j <= i; j++) A[i]![j]! += ri * r[j]!;
+    const A = new Float64Array(n * n), from = Int32Array.from({ length: n }, (_, i) => i), used: number[] = [];
+    let least = Infinity;
+    // ogni vincolo tocca poche coordinate: si sommano solo quelle
+    for (const r of J) {
+      used.length = 0;
+      for (let i = 0; i < n; i++) if (r[i] !== 0) used.push(i);
+      for (const i of used) {
+        const ri = r[i]!, I = i * n;
+        if (used[0]! < from[i]!) from[i] = used[0]!;
+        for (const j of used) { if (j > i) break; A[I + j]! += ri * r[j]!; }
+      }
     }
-    for (let i = 0; i < n; i++) A[i]![i]! += 1e-13;
-    for (let i = 0; i < n; i++) for (let j = 0; j <= i; j++) {
-      let s = A[i]![j]!;
-      for (let k = 0; k < j; k++) s -= A[i]![k]! * A[j]![k]!;
-      if (i === j) {
-        if (s < 1e-9) this.singular = true;
-        A[i]![i] = Math.sqrt(Math.max(s, 1e-14));
-      } else A[i]![j] = s / A[j]![j]!;
+    for (let i = 0; i < n; i++) A[i * n + i]! += 1e-13;
+    for (let i = 0; i < n; i++) {
+      const I = i * n, fi = from[i]!;
+      for (let j = fi; j <= i; j++) {
+        const Jj = j * n;
+        let s = A[I + j]!;
+        for (let k = Math.max(fi, from[j]!); k < j; k++) s -= A[I + k]! * A[Jj + k]!;
+        if (i === j) {
+          if (s < 1e-9) this.singular = true;
+          if (s < least) least = s;
+          A[I + i] = Math.sqrt(Math.max(s, 1e-14));
+        } else A[I + j] = s / A[Jj + j]!;
+      }
     }
     this.L = A;
+    this.from = from;
+    this.pivot = Math.sqrt(Math.max(0, least));
   }
   /** soluzione ai minimi quadrati di J·x = b */
   solve(b: ArrayLike<number>): Float64Array {
@@ -460,16 +490,16 @@ export class Factor {
   }
   /** soluzione di JᵀJ·x = b */
   solveNormal(b: Float64Array): Float64Array {
-    const { n, L } = this, x = Float64Array.from(b);
+    const { n, L, from } = this, x = Float64Array.from(b);
     for (let i = 0; i < n; i++) {
       let s = x[i]!;
-      for (let k = 0; k < i; k++) s -= L[i]![k]! * x[k]!;
-      x[i] = s / L[i]![i]!;
+      for (let k = from[i]!; k < i; k++) s -= L[i * n + k]! * x[k]!;
+      x[i] = s / L[i * n + i]!;
     }
     for (let i = n - 1; i >= 0; i--) {
       let s = x[i]!;
-      for (let k = i + 1; k < n; k++) s -= L[k]![i]! * x[k]!;
-      x[i] = s / L[i]![i]!;
+      for (let k = i + 1; k < n; k++) s -= L[k * n + i]! * x[k]!;
+      x[i] = s / L[i * n + i]!;
     }
     return x;
   }
@@ -485,7 +515,7 @@ export function solvePosition(s: System, guess: Vec, t: number, maxIter = 25): V
     for (const f of phi) e = Math.max(e, Math.abs(f));
     if (!Number.isFinite(e)) return null;
     if (e < tol) return q;
-    const dx = new Factor(jacobian(s, q, t), s.n).solve(phi);
+    const dx = new Factor(fastJacobian(s, q, t), s.n).solve(phi);
     // passo limitato: lontano dalla soluzione Newton può saltare su un'altra configurazione
     let m = 0;
     for (const v of dx) m = Math.max(m, Math.abs(v));
@@ -497,15 +527,15 @@ export function solvePosition(s: System, guess: Vec, t: number, maxIter = 25): V
 
 /** previsione al primo ordine della posizione al tempo t, partendo da una posizione esatta q */
 export function tangent(s: System, q: Vec, t: number): Vec {
-  const dx = new Factor(jacobian(s, q, t), s.n).solve(s.rows.map((r) => -r.phi(q, t)));
+  const dx = new Factor(fastJacobian(s, q, t), s.n).solve(s.rows.map((r) => -r.phi(q, t)));
   return q.map((x, c) => (s.col[c]! >= 0 ? x + dx[s.col[c]!]! : x));
 }
 
 /** velocità e accelerazioni di tutte le coordinate nella posizione q */
-export function solveMotion(s: System, q: Vec, t: number): { v: Vec; a: Vec; singular: boolean } {
-  const f = new Factor(jacobian(s, q, t), s.n);
+export function solveMotion(s: System, q: Vec, t: number): { v: Vec; a: Vec; singular: boolean; pivot: number } {
+  const f = new Factor(fastJacobian(s, q, t), s.n);
   const spread = (x: Float64Array) => { const out = new Float64Array(q.length); s.col.forEach((k, c) => { if (k >= 0) out[c] = x[k]!; }); return out; };
   const v = spread(f.solve(s.rows.map((r) => r.nu?.(q, t) ?? 0)));
   const a = spread(f.solve(s.rows.map((r) => r.gamma?.(q, v, t) ?? 0)));
-  return { v, a, singular: f.singular };
+  return { v, a, singular: f.singular, pivot: f.pivot };
 }
