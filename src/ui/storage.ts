@@ -51,6 +51,11 @@ const PALETTE_HIDDEN = "motiontrack.palette-hidden";
 export const loadPaletteHidden = () => get(PALETTE_HIDDEN) === "1";
 export function savePaletteHidden(hidden: boolean) { try { set(PALETTE_HIDDEN, hidden ? "1" : "0"); } catch { /* memoria piena: vale fino alla chiusura */ } }
 
+/** informazioni al passaggio del mouse: accese finché non si spengono, anche questa è una scelta del browser */
+const INFO_OFF = "motiontrack.info-off";
+export const loadInfo = () => get(INFO_OFF) !== "1";
+export function saveInfo(on: boolean) { try { set(INFO_OFF, on ? "0" : "1"); } catch { /* memoria piena: vale fino alla chiusura */ } }
+
 /* sulle pagine pubblicate su claude.ai i file si scaricano con la funzione della pagina */
 interface Downloads { save(f: { filename: string; data: Blob }): Promise<unknown> }
 interface Host { use(name: string): Promise<Downloads | null> }

@@ -18,7 +18,7 @@ import { lineAngleAt, skeletonExtent, type Snap, snapTo } from "../model/skeleto
 import { nearestInSlot, slotPath } from "../model/slots";
 import { type Analysis, analyse, describe, family, transmission } from "../sim/analysis";
 import { camDir, camMotion, camPitch, camPlace, camReport, camSeries, camShape, camTypes, followerOf, isPlate, isPositive, pressLimit, ribRange } from "../sim/cam";
-import { type Cycle, computeCycle, linkAngle, withGround, withBase, type Sample, sampleAt, withMeasure, withPose, withRotation } from "../sim/cycle";
+import { type Cycle, computeCycle, linkAngle, linkValue, pointValue, withGround, withBase, type Sample, sampleAt, withMeasure, withPose, withRotation } from "../sim/cycle";
 import { isSteady, lawTime, mainMotor, programTime, runLaw, targetLaw } from "../sim/drive";
 import { camLaw } from "../sim/camlaw";
 import { checkDrives, type DriveSeries, driveSeries, type Fixed, fixDrive, proposeBase } from "../sim/inverse";
@@ -35,6 +35,7 @@ import { barHtml, canRun, type Command, commandForKey, ICON, keyLabel } from "./
 import { elementOpen, openBelt, openElement, openSkeleton } from "./element";
 import { initPwa } from "./pwa";
 import { Graph, QUANTITIES, type Quantity, type Series, valuesOf } from "./graph";
+import { type Card, hideInfo, hoverSheet, initInfo, setInfo } from "./hover";
 import { imageData, loadImage, pack, unpack } from "./images";
 import { MANUAL_PARTS, renderManual } from "./manual";
 import { branch, buildTree, carried, hiddenBy, type TreeKind, type TreeNode } from "../model/tree";
@@ -44,7 +45,7 @@ import { closeMenu, isRight, listing, type MenuGroups, type MenuItem, openMenu }
 import { initNews, openNews } from "./news";
 import { MODULE_STEP, type StepOptions, stepOf, stepSeries, withSteps } from "./steps";
 import { beltExtent, bounds, camExtent, drawMechanism, followerShape, drawSkeleton, fmt, hull, type Pt, thumbnail } from "./render";
-import { deleteProject, download, listProjects, loadDraft, loadPaletteHidden, loadProject, newProjectId, persistent, readFile, saveDraft, savePaletteHidden, saveProject } from "./storage";
+import { deleteProject, download, listProjects, loadDraft, loadInfo, loadPaletteHidden, loadProject, newProjectId, persistent, readFile, saveDraft, saveInfo, savePaletteHidden, saveProject } from "./storage";
 
 const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector(s) as T;
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, string | number | boolean> = {}, ...kids: (Node | string)[]) => {
@@ -105,7 +106,7 @@ export function start() {
   let undo: string[] = [], redo: string[] = [];
   let info: Analysis = analyse(doc), cycle: Cycle | null = null;
   const view = { x: 0, y: 0, k: 2 };
-  const opts = { grid: true, snap: true, traces: true, names: true, lengths: true, vectors: true, loads: true, pitch: true, image: true, ghost: false, tints: true, tags: true };
+  const opts = { grid: true, snap: true, traces: true, names: true, lengths: true, vectors: true, loads: true, pitch: true, image: true, ghost: false, tints: true, tags: true, info: loadInfo() };
   let pending: { from: Pt; id: string | null; link: string | null; slot?: string; to: Pt; downAt: Pt } | null = null;
   let forcesCache: { c: Cycle | null; f: Forces | null } = { c: null, f: null };
   /** variante con cui si confronta: è solo una scelta di vista, non entra nel file */
@@ -437,6 +438,7 @@ export function start() {
     return found.sort((a, b) => a.d - b.d).map((f) => f.l);
   }
   const hit = (w: Pt): Hit => { const p = hitPoint(w); if (p) return { type: "point", p }; const c = hitCylinder(w); if (c) return { type: "cylinder", c }; const s = hitSlot(w); if (s) return { type: "slot", s }; const l = hitLinks(w)[0]; if (l) return { type: "link", l }; const t = hitBelt(w, true); if (t) return { type: "belt", b: t }; const k = hitCam(w); if (k) return { type: "cam", k }; const b = hitBelt(w); return b ? { type: "belt", b } : null; };
+  const hitId = (h: Hit) => (!h ? null : h.type === "point" ? h.p.id : h.type === "link" ? h.l.id : h.type === "cylinder" ? h.c.id : h.type === "slot" ? h.s.id : h.type === "belt" ? h.b.id : h.k.id);
   /** trasmissione sotto il puntatore: una puleggia o la cinghia. Con `edge` solo il bordo delle pulegge e la cinghia, che si scelgono anche sopra una camma */
   function hitBelt(w: Pt, edge = false): MBelt | undefined {
     return shown(doc.belts).find((b) => {
@@ -1993,6 +1995,7 @@ export function start() {
       for (const t of TOOLS) {
         const b = el("button", { className: "palette-item", title: `${t.name} (${t.key.toUpperCase()})` });
         b.dataset.tool = t.id;
+        b.dataset.info = (t.hint || "Seleziona: un clic sceglie un elemento e ne apre il pannello, trascinando si sposta. Maiusc aggiunge alla selezione, dal vuoto si sceglie con un riquadro.").replace(/^[^:]*: (.)/, (_, c: string) => c.toUpperCase());
         b.innerHTML = `<svg viewBox="0 0 36 32" width="42" height="37" aria-hidden="true">${t.icon}</svg><span></span>`;
         b.querySelector("span")!.textContent = t.name;
         b.onclick = () => { setTool(t.id); refresh(); };
@@ -2094,6 +2097,7 @@ export function start() {
       main.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${n.ref ? REF_ICON : TREE_ICONS[n.kind === "shaft" && isLoose(doc, n.id) ? "loose" : n.kind]}</svg>`;
       main.append(el("span", {}, name, ...(more ? [" ", el("i", { textContent: more })] : [])));
       main.dataset.key = `row-${n.key}`;
+      main.dataset.about = n.id;
       if (on) main.setAttribute("aria-current", "true");
       main.onclick = (e) => {
         const id = rowPick(n, parent);
@@ -2748,6 +2752,79 @@ export function start() {
     return { ids, hidden, ...(no ? { no } : {}) };
   }
 
+  // --- informazioni al passaggio del mouse ----------------------------------------------------
+  /** un elemento in breve. In Simula i valori sono quelli della posizione mostrata */
+  function about(id: string): Card | null {
+    const s = sample(), c = cycle, pos = posAt(s), rows: [string, string][] = [], add = (k: string, v: string | false | undefined | null) => { if (v) rows.push([k, v]); };
+    const up = (t: string) => t.replace(/^./, (x) => x.toUpperCase()), names = (ids: string[]) => ids.map((x) => pointOf(doc, x)!.name).join(", ");
+    const bad = info.issues.find((i) => i.ids.includes(id)), tail = { rows, ...(bad ? { bad: `${bad.level === "error" ? "Errore" : "Avviso"}: ${bad.text}` } : {}) };
+    // vicino a un blocco velocità e forze crescono senza limite: lì non dicono niente
+    const live = s && c && !c.limits && c.stop === null ? s : null, at = s && c ? Math.min(c.samples.length - 1, Math.round((s.t / c.period) * (c.samples.length - 1))) : 0, F = live && forces();
+    const shaftOn = (key?: string) => { const x = shaftOf(doc, key); if (x) add("Albero", `${x.name}, ${shaftMotion(x.id)}`); };
+    const p = pointOf(doc, id), l = linkOf(doc, id), y = cylinderOf(doc, id), k = slotOf(doc, id), cam = camOf(doc, id), b = beltOf(doc, id), axle = shaftOf(doc, id), motor = doc.motors.find((m) => m.id === id), slide = doc.slides.find((x) => x.id === id);
+    if (p) {
+      const q = pos(id), on = guideOf(doc, id)?.on, i = c?.index.get(id), load = loadOf(doc, id);
+      add("Posizione", `X ${show(q.x, 2)}, Y ${show(q.y, 2)} mm`);
+      add("Vincolo", p.kind === "ground" ? `cerniera a telaio${p.locked ? ", Fisso" : ""}` : !on ? "mobile" : on.type === "ground" ? `guida fissa a ${show(on.angle, 2)}°` : on.type === "slot" ? `perno nell'asola ${slotOf(doc, on.slot)!.name}` : `scorre lungo ${names([on.a, on.b]).replace(", ", "–")}`);
+      if (live && p.kind !== "ground" && i !== undefined) { add("Velocità", `${fmt(pointValue(live, i, "v"), 3)} m/s`); add("Accelerazione", `${fmt(pointValue(live, i, "a"), 2)} m/s²`); }
+      if (F) { const j = F.joints.find((x) => x.point === id) ?? F.guides.find((x) => x.point === id); add("Reazione", j && `${fmt(j.force[at]!, 1)} N`); }
+      add("Unisce", listing([...linksAt(doc, id).filter((x) => !isCamBody(doc, x)).map((x) => nameOf(x.id)), ...doc.cylinders.filter((x) => x.a === id || x.b === id).map((x) => nameOf(x.id)), ...doc.cams.filter((x) => x.pivot === id || x.point === id).map((x) => nameOf(x.id))]));
+      for (const x of shaftsAt(doc, id)) add(`Albero ${x.name}`, shaftMotion(x.id));
+      for (const m of doc.motors) if (m.pivot === id && !m.belt) add(`Motore ${m.name}`, m.law ? "a posizioni" : m.swing ? `avanti e indietro, ${show(m.swing.angle)}°` : turnText(m.rpm));
+      if (load) add("Carichi", [(load.fx || load.fy) && `forza X ${show(load.fx)}, Y ${show(load.fy)} N`, load.resist && `resistenza ${show(load.resist)} N`, load.mass && `massa ${show(load.mass)} kg`].filter(Boolean).join("; "));
+      return { title: pointTitle(p), ...tail };
+    }
+    if (l && !isCamBody(doc, l)) {
+      const [A, B] = basePair(doc, id).map(pos) as [Pt, Pt], core = corePoints(doc, l), left = l.sketch?.cons.length ? missing(shapeOf(doc, id)) : -1;
+      add(core.length > 2 ? `Distanza ${names(basePair(doc, id)).replace(", ", "–")}` : "Lunghezza", `${show(dist(A, B))} mm`);
+      add("Angolo", `${show((Math.atan2(B.y - A.y, B.x - A.x) * 180) / Math.PI, 2)}°`);
+      if (live && c) { add("Velocità angolare", `${fmt(linkValue(doc, c, live, id, "omega"), 2)} rad/s`); add("Accelerazione angolare", `${fmt(linkValue(doc, c, live, id, "alpha"), 1)} rad/s²`); }
+      if (!s) add("Quote", left < 0 ? "nessuna: si ridimensiona trascinandone i punti" : left ? `vincolato in parte, ${left === 1 ? "ne manca 1" : `ne mancano ${left}`}` : "vincolato del tutto");
+      add("Asole", slotsOf(doc, id).map((x) => x.name).join(", "));
+      add("Massa", !!l.mass && `${show(l.mass)} kg`);
+      shaftOn(l.shaft);
+      return { title: linkTitle(l), ...tail, ...(s ? {} : { note: "Doppio clic: apre l'Editor." }) };
+    }
+    if (y) {
+      const d = F && F.drivers.find((x) => x.id === id), own = motionOf(doc, id);
+      add("Lunghezza", `${show(dist(pos(y.a), pos(y.b)), 2)} mm`);
+      if (own) add("Comando", `ricavato dal movimento di ${targetName(doc, own.on)}`);
+      else if (y.axis) add("Ciclo", `${show(lawTime(y.axis.law))} s, tabella di posizioni`);
+      else { add("Corsa", `${show(y.stroke)} mm, disegnato con stelo ${y.from === "in" ? "dentro" : "fuori"}`); add("Ciclo", `${show(programTime(y.program))} s`); }
+      if (d) add(d.effort[at]! < 0 ? "Tiro" : "Spinta", `${fmt(Math.abs(d.effort[at]!), 1)} N`);
+      return { title: up(driverName(doc, id)), ...tail };
+    }
+    if (k) {
+      const w = pathOfSlot(k);
+      add("Elemento", linkTitle(linkOf(doc, k.link)!)); add(w.arc ? "Raggio" : "Interasse", `${show(w.arc ? w.radius : w.length)} mm`); add("Larghezza", `${show(k.width)} mm`);
+      add("Perni", names(doc.guides.filter((g) => g.on.type === "slot" && g.on.slot === id).map((g) => g.point)) || "nessuno");
+      return { title: `Asola ${k.name}`, ...tail, ...(s ? {} : { note: "Doppio clic: apre l'Editor." }) };
+    }
+    if (cam) {
+      const m = camMotion(doc, cam), f = followerOf(doc, cam);
+      add("Tipo", (cam.linear && PLATE_NAMES[cam.type]) || CAM_NAMES[cam.type]);
+      add("Cedente", f && `${f.type === "slide" ? "punteria" : "leva oscillante"}, rullo in ${pointOf(doc, cam.point)!.name}`);
+      if (m) { const r = camReport(cam, m); add(up(baseName(cam)), `${show(m.base, 2)} mm${cam.base === undefined ? "" : cam.linear ? ", bloccata" : ", bloccato"}`); add("Raggio rullo", `${show(cam.roller)} mm`); add("Alzata massima", liftText(cam, m)); add("Angolo di pressione", `${fmt(r.press, 1)}°${r.press > pressLimit(m) ? `, oltre ${pressLimit(m)}°` : ""}`); }
+      if (F) add("Spinta sul cedente", `${fmt(F.cams.find((x) => x.id === id)!.force[at]!, 1)} N`);
+      if (!cam.linear) shaftOn(linkOf(doc, cam.link)?.shaft);
+      return { title: `Camma ${cam.name}`, ...tail };
+    }
+    if (b) {
+      const run = b.module ? null : beltRun(doc, b), lead = leadWheel(doc, b);
+      add("Modulo", !!b.module && `${show(b.module)} mm`);
+      for (const w of b.wheels) { const x = wheelShaft(doc, w), r = lead && x && w !== lead ? beltRatio(lead, w) : null; add(`Centro ${pointOf(doc, w.point)!.name}`, `${b.module ? `${w.z} denti` : `Ø ${show(w.d)} mm`}${w === lead ? ", motrice" : r ? `, ${show(Math.abs(r))} giri per giro${r < 0 ? " al contrario" : ""}` : x ? "" : ", folle"}`); }
+      if (run && typeof run !== "string") add("Lunghezza della cinghia", `${fmt(run.length, 1)} mm`);
+      return { title: `${b.module ? "Ingranaggi" : "Trasmissione"} ${b.name}`, ...tail, ...(s ? {} : { note: "Doppio clic: apre l'Editor." }) };
+    }
+    if (axle) {
+      add("Supporto", pointOf(doc, axle.at)!.name); add("Porta", linksOn(doc, id).length ? up(bodies(linksOn(doc, id))) : "niente"); add("Moto", motionText(id));
+      return { title: `Albero ${axle.name}`, ...tail };
+    }
+    if (motor) { add("Comando", motorText(motor).replace(/^[^:]*: /, "")); return { title: `Motore ${motor.name}`, ...tail }; }
+    if (slide) { add("Muove", `corsoio ${pointOf(doc, slide.point)!.name}`); add("Ciclo", motionOf(doc, id) ? "ricavato da un movimento voluto" : `${show(lawTime(slide.axis.law))} s, tabella di posizioni`); return { title: `Attuatore ${slide.name}`, ...tail }; }
+    return null;
+  }
+
   /** ultima pressione: col tasto destro non si disegna e non si trascina; `held` finché è premuto il sinistro */
   let right = false, held = false;
   canvas.addEventListener("pointerdown", (e) => {
@@ -2813,7 +2890,7 @@ export function start() {
     lastClick = { t: twice || e.shiftKey ? 0 : e.timeStamp, x: e.clientX, y: e.clientY };
     if (twice && (h?.type === "link" || h?.type === "slot")) { editElement(h.type === "link" ? h.l.id : h.s.link); return; }
     if (twice && h?.type === "belt") { editBelt(h.b.id); return; }
-    const id = h ? (h.type === "point" ? h.p.id : h.type === "cylinder" ? h.c.id : h.type === "slot" ? h.s.id : h.type === "cam" ? h.k.id : h.type === "belt" ? h.b.id : h.l.id) : null;
+    const id = hitId(h);
     if (!id) {
       const keep = e.shiftKey ? new Set(sel) : new Set<string>();
       sel = new Set(keep);
@@ -2878,7 +2955,13 @@ export function start() {
       if (hitPoint(w)) hoverSnap = false; else { snapPt(w, e); hoverSnap = !!caught; }
       if (hoverSnap || was) render();
     }
-    if (!drag) { if (!e.buttons) canvas.classList.toggle("over", sim ? !!hitPoint(w) : tool === "select" && !!hit(w)); return; }
+    if (!drag) {
+      if (e.buttons) return;
+      const h = sim || tool === "select" ? hit(w) : null, id = hitId(h);
+      canvas.classList.toggle("over", sim ? h?.type === "point" : !!h);
+      hoverSheet(e, pick || offer ? null : id, () => about(id!));
+      return;
+    }
     if (drag.kind === "pan") {
       view.x += e.clientX - drag.x; view.y += e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
       render();
@@ -3012,7 +3095,7 @@ export function start() {
 
   // --- simulazione -------------------------------------------------------------------------
   function setMode(on: boolean) {
-    closeMenu();
+    closeMenu(); hideInfo();
     if (on && !cycle) { $("#issues-panel").hidden = false; toast("Il meccanismo non è ancora simulabile"); refresh(); return; }
     if (on !== sim) { sim = on; playing = on; time = 0; pending = null; if (on) { setTool("select"); sel.clear(); } }
     refresh();
@@ -3328,7 +3411,7 @@ export function start() {
     if (pick) { pick = null; refresh(); return; }
     if (pending) { pending = null; caught = null; render(); return; }
     if (tool !== "select") setTool("select");
-    const w = toWorld(e), h = hit(w), id = !h ? "" : h.type === "point" ? h.p.id : h.type === "link" ? h.l.id : h.type === "cylinder" ? h.c.id : h.type === "slot" ? h.s.id : h.type === "belt" ? h.b.id : h.k.id;
+    const w = toWorld(e), h = hit(w), id = hitId(h) ?? "";
     const all = selPoints(), many = !!id && sel.size > 1 && (sel.has(id) || [...selPoints([id])].every((i) => all.has(i)));
     if (!many) sel = new Set(id ? [id] : []);
     refresh();
@@ -3515,11 +3598,12 @@ export function start() {
   };
 
   // --- avvio ------------------------------------------------------------------------------
+  setInfo(opts.info); initInfo(about);
   initNews();
   $("#cmdbar").innerHTML = barHtml(commands, LAYOUT);
   for (const [id, icon] of [["zoom-out", ICON.zoomOut], ["zoom-in", ICON.zoomIn], ["fit", ICON.fit]] as const) $(`#view-tools [data-act="${id}"]`).innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${icon}</svg>`;
-  const labels: [keyof typeof opts, string][] = [["grid", "Griglia"], ["snap", "Aggancio alla griglia (Alt lo sospende)"], ["traces", "Traiettorie"], ["pitch", "Percorso dell'asse del rullo nelle camme"], ["names", "Nomi dei punti"], ["tags", "Sigle di motori, alberi ed elementi"], ["lengths", "Lunghezze delle aste"], ["vectors", "Vettori velocità in Simula"], ["loads", "Carichi"], ["image", "Immagine di sfondo"], ["tints", "Colori dei livelli"], ["ghost", "Elementi nascosti in trasparenza"]];
-  syncView = () => $("#view-filter-body").replaceChildren(...labels.map(([k, t]) => check(t, opts[k], (v) => { opts[k] = v; if (k === rail) renderPalette(); refresh(); })), ...(doc.skeleton ? [check("Scheletro di riferimento", !doc.skeletonOff, showSkeleton), check("Scheletro in primo piano", !!doc.skeletonFront, raiseSkeleton)] : []));
+  const labels: [keyof typeof opts, string][] = [["grid", "Griglia"], ["snap", "Aggancio alla griglia (Alt lo sospende)"], ["traces", "Traiettorie"], ["pitch", "Percorso dell'asse del rullo nelle camme"], ["names", "Nomi dei punti"], ["tags", "Sigle di motori, alberi ed elementi"], ["lengths", "Lunghezze delle aste"], ["vectors", "Vettori velocità in Simula"], ["loads", "Carichi"], ["image", "Immagine di sfondo"], ["tints", "Colori dei livelli"], ["ghost", "Elementi nascosti in trasparenza"], ["info", "Informazioni al passaggio del mouse"]];
+  syncView = () => $("#view-filter-body").replaceChildren(...labels.map(([k, t]) => check(t, opts[k], (v) => { opts[k] = v; if (k === "info") { setInfo(v); saveInfo(v); } if (k === rail) renderPalette(); refresh(); })), ...(doc.skeleton ? [check("Scheletro di riferimento", !doc.skeletonOff, showSkeleton), check("Scheletro in primo piano", !!doc.skeletonFront, raiseSkeleton)] : []));
   syncView();
   const d = loadDraft();
   if (d && (d.doc.points.length || d.doc.background || d.doc.skeleton)) { doc = unpack(d.doc); project = { id: d.id, dirty: d.dirty }; } else doc = EXAMPLES[0]!.build();

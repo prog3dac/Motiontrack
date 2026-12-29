@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.38.3**.
+Aggiornato alla versione **0.39.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -88,6 +88,18 @@ Il clic destro sceglie l'elemento sotto il puntatore e apre i suoi comandi. Se f
 - «Elimina punto» lo elimina subito, mentre Canc procede un passo alla volta.
 - Mentre disegni, il clic destro fa come Esc: interrompe l'asta, la polilinea o la quota in corso. Il successivo apre il menu.
 - Nel menu si va anche con le frecce e Invio; Esc o un clic fuori lo chiudono. Sul Mac vale anche Ctrl e clic. Sui tablet Android si apre tenendo premuto il dito, con lo strumento Seleziona.
+
+### Informazioni al passaggio del mouse
+
+Fermando il mouse per circa mezzo secondo compare un riquadro con le informazioni su quello che è indicato:
+
+- **Nei pannelli**: che cosa significa il valore, da dove si misura e che cosa succede cambiandolo. Vale per campi, caselle, tabelle dei tratti e Risultati.
+- **Sulle scelte**: la voce attuale e la spiegazione delle altre. Il riquadro compare prima di aprire l'elenco: a elenco aperto il browser non dice quale voce è indicata. Con più di sette voci diverse spiega solo quella scelta.
+- **Sul foglio e nella Gerarchia**: misure, vincoli e collegamenti dell'elemento, con il problema se ce n'è uno. In Simula i valori sono quelli dell'istante e si aggiornano.
+- **Nell'Editor**: strumenti, vincoli, quote e geometrie.
+
+Il riquadro sparisce appena si preme, si scrive o si scorre. Con il tasto Tab compare anche sul campo raggiunto da tastiera.
+Si disattiva da **Mostra**, «Informazioni al passaggio del mouse», e la scelta resta in questo browser. Con il dito, su tablet, non compare.
 
 ## Simboli sul foglio
 
