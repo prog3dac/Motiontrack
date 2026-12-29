@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { EXAMPLES } from "../src/examples";
-import { addCylinder, addGroundGuide, addPoint, defaultSteps, type MechDoc, pointOf } from "../src/model/doc";
+import { addCylinder, addGroundGuide, addPoint, defaultSteps, emptyDoc, type MechDoc, pointOf } from "../src/model/doc";
 import { analyse } from "../src/sim/analysis";
 import { derivedCurve } from "../src/sim/camlaw";
 import { computeCycle } from "../src/sim/cycle";
 import { checkDrives, driveSeries } from "../src/sim/inverse";
+import { drawMechanism } from "../src/ui/render";
 
 const errors = (d: MechDoc) => analyse(d).issues.filter((i) => i.level === "error");
 /** camma ricavata da un movimento voluto, più un attuatore a parte tra due punti */
@@ -54,5 +55,21 @@ describe("tempi degli azionamenti e camme ricavate", () => {
     const P = pointOf(d, p)!, Q = pointOf(d, q)!; b.x = (P.x + Q.x) / 2; b.y = (P.y + Q.y) / 2;
     const e = errors(d).map((x) => x.text).join("\n");
     expect(e).toMatch(/deve ripetersi a ogni suo giro, che dura .* s\. Non è così per: Attuatore A9 \(3 s\)/);
+  });
+});
+
+describe("disegno del motore dell'attuatore", () => {
+  const draw = (x: number, y: number, axis = true) => {
+    const d = emptyDoc(), a = addPoint(d, 0, 0, "ground"), b = addPoint(d, x, y), c = addCylinder(d, a.id, b.id);
+    if (axis) c.axis = { law: defaultSteps(40) };
+    return drawMechanism(d, (id) => pointOf(d, id)!, { k: 1, sel: new Set() });
+  };
+  it("ha la M solo se è elettrico, e la M resta dritta", () => {
+    expect(draw(200, 0, false)).not.toContain("m-drive");
+    expect(draw(0, 200)).toMatch(/rotate\(-90\)"[\s\S]*class="m-drive-name" transform="[^"]*rotate\(90\)"/);
+  });
+  it("il nome dell'attacco si sposta solo se coprirebbe il motore", () => {
+    expect(draw(200, 0)).toMatch(/class="m-name" text-anchor="end"/);
+    for (const s of [draw(-200, 0), draw(200, 0, false)]) expect(s).not.toMatch(/class="m-name" text-anchor/);
   });
 });

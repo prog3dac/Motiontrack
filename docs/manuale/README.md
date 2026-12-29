@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.38.2**.
+Aggiornato alla versione **0.38.3**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -104,6 +104,7 @@ La **forma** dice che elemento è, il **colore** che ruolo ha. Con più livelli 
 | Arco blu con una freccia | Motore a rotazione continua, nel suo verso |
 | Arco blu con due frecce | Motore avanti e indietro; con tre tacche è a posizioni |
 | Sigla «M2 = M1», bianca con il bordo blu | Il motore M2 segue M1. Con il meno, «M2 = −M1», gira al contrario |
+| Blocco nero con la «M» | Motore elettrico di un attuatore lineare: un cilindro pneumatico non ce l'ha |
 | Arco nero sottile | Albero trascinato da una trasmissione: non ha un motore suo |
 | Puleggia con le razze | Gira con l'albero. Senza razze è un rullo folle |
 | Linea a tratto e punto su una camma | Percorso dell'asse del rullo rispetto alla camma |
@@ -112,7 +113,7 @@ La **forma** dice che elemento è, il **colore** che ruolo ha. Con più livelli 
 | Colore | Significato |
 |---|---|
 | Nero e grigio | I pezzi |
-| Blu | Quello che muove: motori e azionamenti elettrici |
+| Blu | I motori sugli alberi. Il motore di un attuatore è nero, con la «M» |
 | Arancione | Selezione e aggancio |
 | Magenta | Quello che imponi tu: carichi, movimento voluto, traiettoria cercata |
 | Rosso | Errore |

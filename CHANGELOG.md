@@ -3,6 +3,11 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.38.3 · 2026-12-29
+
+- **Motore dell'attuatore più chiaro**: è un blocco nero con una «M», al posto del rettangolo azzurro. Vale per l'attuatore tra due punti e per quello su guida.
+- Il nome del punto d'attacco passa a sinistra quando a destra coprirebbe il motore.
+
 ## 0.38.2 · 2026-12-29
 
 - **Attuatore o cilindro con i due attacchi a telaio**: ora un errore lo nomina e dice come rimediare. Prima, con le camme ricavate da un movimento voluto, gli errori parlavano solo delle camme.
