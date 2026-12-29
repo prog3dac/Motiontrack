@@ -1,5 +1,6 @@
 /** Figure degli schizzi: punti, linee, circonferenze, archi, rettangoli e poligoni con i vincoli che le tengono in forma. */
 import type { ConstraintType, MConstraint, MSketch } from "../model/doc";
+import { isFull, keyPoints } from "../model/refs";
 import { addConstraint, type Shape, solveShape, type XY } from "./sketch";
 
 /** posizione scelta con un clic: un punto che c'è già, o un punto nuovo che sta su altre geometrie */
@@ -82,4 +83,39 @@ export function polygon(s: Shape, center: Anchor, vertex: Anchor, sides: number)
   const n = bind(patch(V.s, { nodes, lines, circles: [...V.s.sketch.circles, { id: k, c: C.id, r, aux: true }] }),
     [...v.map((q): NewCon => ({ type: "coincident", a: q, b: k })), ...edges.slice(1).map((e, i): NewCon => ({ type: "equal", a: edges[i]!, b: e }))]);
   return n && { shape: n, id: edges[0]! };
+}
+
+/** quante geometrie può avere uno schizzo quotabile prima che il calcolo delle quote rallenti il disegno */
+export const MAX_SOLVED = 300;
+/** geometrie importate rese quotabili: gli estremi che si toccano diventano un punto solo, senza altri vincoli. Le curve per punti restano riferimenti */
+export function convertRefs(s: Shape, ids: ReadonlySet<string>): { shape: Shape; made: string[]; curves: number } {
+  const n = structuredClone(s), k = n.sketch, made: string[] = [], done = new Set<string>();
+  let curves = 0;
+  const point = (p: XY) => {
+    const old = k.nodes.find((q) => Math.hypot(q.x - p.x, q.y - p.y) < 3e-5);
+    if (old) return old.id;
+    const id = freeId("n", k.nodes);
+    k.nodes.push({ id, x: p.x, y: p.y });
+    return id;
+  };
+  for (const r of k.refs ?? []) {
+    if (!ids.has(r.id)) continue;
+    if ("p" in r) { curves++; continue; }
+    done.add(r.id);
+    const [p, q, e] = keyPoints(r) as [XY, XY, XY];
+    if ("x" in r) { const id = point(p); k.nodes.find((x) => x.id === id)!.mark = true; made.push(id); }
+    else if ("l" in r) {
+      const a = point(p), b = point(q);
+      if (a === b || k.lines.some((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a))) continue;
+      const id = freeId("r", k.lines); k.lines.push({ id, a, b }); made.push(id);
+    } else if (isFull(r.a)) { const id = freeId("k", k.circles); k.circles.push({ id, c: point(p), r: r.a[2]! }); made.push(id); }
+    else {
+      const c = point(p), a = point(q), b = point(e);
+      if (new Set([a, b, c]).size < 3) { done.delete(r.id); curves++; continue; }
+      const id = freeId("a", k.arcs); k.arcs.push({ id, c, a, b }); made.push(id);
+    }
+  }
+  k.refs = k.refs?.filter((r) => !done.has(r.id));
+  if (!k.refs?.length) delete k.refs;
+  return { shape: n, made, curves };
 }

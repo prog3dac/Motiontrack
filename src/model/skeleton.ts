@@ -1,5 +1,6 @@
 /** Scheletro di riferimento visto dal foglio: punti notevoli e curve a cui si agganciano gli elementi. */
 import type { MSketch } from "./doc";
+import { boxes, keyPoints, near, parts } from "./refs";
 
 interface XY { x: number; y: number }
 export interface SkelArc { id: string; c: XY; r: number; from: number; sweep: number; aux: boolean }
@@ -77,22 +78,36 @@ export function features(k: MSketch): Features {
   }
   return f;
 }
+/** geometrie importate vicine a un punto, con i loro punti notevoli e gli incroci tra loro e con quelle disegnate: con migliaia di geometrie non si calcolano tutti */
+export function importedNear(k: MSketch, f: Features, w: XY, d: number): Features {
+  const list = near(k.refs, w, d), out: Features = { lines: [], arcs: [], points: [] };
+  if (!list.length) return out;
+  const touches = (l: { a: XY; b: XY }) => { const q = nearestOnLine(l, w); return Math.hypot(q.x - w.x, q.y - w.y) < d; };
+  for (const r of list) {
+    const p = parts(r);
+    out.points.push(...keyPoints(r));
+    for (const l of p.lines) if (touches(l)) out.lines.push({ id: r.id, ...l, aux: false });
+    for (const a of p.arcs) out.arcs.push({ id: r.id, ...a, aux: false });
+  }
+  out.points.push(...crossings([...out.lines, ...f.lines.filter(touches)], [...out.arcs, ...f.arcs]).filter((p) => Math.hypot(p.x - w.x, p.y - w.y) < d));
+  return out;
+}
 export interface Snap { p: XY; kind: "point" | "curve" }
 /** aggancio più vicino: prima i punti entro `tp`, poi le curve entro `tc` */
 export function snapTo(k: MSketch, w: XY, tp: number, tc: number): Snap | null {
-  const f = features(k);
+  const f = features(k), r = importedNear(k, f, w, Math.max(tp, tc));
   const best = (list: XY[], max: number) => { let out: XY | null = null, d = max; for (const p of list) { const e = Math.hypot(p.x - w.x, p.y - w.y); if (e < d) { d = e; out = p; } } return out; };
-  const p = best(f.points, tp);
+  const p = best([...f.points, ...r.points], tp);
   if (p) return { p, kind: "point" };
-  const c = best([...f.lines.map((l) => nearestOnLine(l, w)), ...f.arcs.map((a) => nearestOnArc(a, w))], tc);
+  const c = best([...f.lines, ...r.lines].map((l) => nearestOnLine(l, w)).concat([...f.arcs, ...r.arcs].map((a) => nearestOnArc(a, w))), tc);
   return c && { p: c, kind: "curve" };
 }
 /** direzione in gradi della linea che passa per il punto, tra −90° e 90°; null se non ce n'è */
 export function lineAngleAt(k: MSketch, p: XY): number | null {
-  const l = features(k).lines.find((x) => { const q = nearestOnLine(x, p); return Math.hypot(q.x - p.x, q.y - p.y) < 1e-6; });
+  const f = features(k), l = [...f.lines, ...importedNear(k, f, p, 1e-3).lines].find((x) => { const q = nearestOnLine(x, p); return Math.hypot(q.x - p.x, q.y - p.y) < 1e-6; });
   if (!l) return null;
   const t = (Math.atan2(l.b.y - l.a.y, l.b.x - l.a.x) * 180) / Math.PI;
   return t > 90 ? t - 180 : t <= -90 ? t + 180 : t;
 }
 /** ingombro, con circonferenze e archi */
-export const skeletonExtent = (k: MSketch): XY[] => { const f = features(k); return [...k.nodes.map((n) => ({ x: n.x, y: n.y })), ...f.points.slice(k.nodes.length + k.lines.length)]; };
+export const skeletonExtent = (k: MSketch): XY[] => { const f = features(k); return [...k.nodes.map((n) => ({ x: n.x, y: n.y })), ...f.points.slice(k.nodes.length + k.lines.length), ...(k.refs ? boxes(k.refs).flatMap((b) => [{ x: b.x0, y: b.y0 }, { x: b.x1, y: b.y1 }]) : [])]; };

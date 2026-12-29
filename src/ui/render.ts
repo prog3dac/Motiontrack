@@ -7,6 +7,7 @@ import { isRoller, linksOn } from "../model/shafts";
 import { lawTime, targetLaw } from "../sim/drive";
 import { camAngle, type CamMotion, camMotion, camPitch, camPlace, camShape, turnOf } from "../sim/cam";
 import { features, onArc } from "../model/skeleton";
+import { refsPath } from "../model/refs";
 import { isDefined } from "../sim/sketch";
 import { type SlotPath, slotPath } from "../model/slots";
 
@@ -359,6 +360,8 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
 }
 
 /** scheletro di riferimento sul foglio: linee sottili sotto il meccanismo, assi a tratto e punto */
+/** geometrie importate; senza `k` lo spessore è in pixel e non cambia con lo zoom */
+export const drawRefs = (s: MSketch, k?: number) => (s.refs ? `<path class="m-skel m-skel-ref" ${k === undefined ? `vector-effect="non-scaling-stroke" stroke-width="1.2"` : `stroke-width="${f(1.2 * k)}"`} d="${refsPath(s.refs)}"/>` : "");
 export function drawSkeleton(s: MSketch, k: number): string {
   const { lines, arcs } = features(s), attr = (aux: boolean) => `class="m-skel${aux ? " aux" : ""}" stroke-width="${f((aux ? 1 : 1.5) * k)}"${aux ? ` stroke-dasharray="${[12, 4, 2, 4].map((v) => f(v * k)).join(" ")}"` : ""}`;
   return lines.map((l) => `<path ${attr(l.aux)} d="${pathOf([l.a, l.b], false)}"/>`).join("") +

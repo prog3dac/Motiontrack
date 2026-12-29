@@ -3,6 +3,7 @@ import { camMarks, corePoints, isCamBody, type MechDoc, dist, guideOf, pointOf, 
 import { beltRun } from "./belts";
 import { features, onArc } from "./skeleton";
 import { slotPath } from "./slots";
+import { isFull, keyPoints } from "./refs";
 
 interface XY { x: number; y: number }
 const n = (v: number) => (Math.abs(v) < 5e-7 ? 0 : v).toFixed(6);
@@ -72,6 +73,13 @@ export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], tra
     const k = features(doc.skeleton);
     for (const l of k.lines) line("SCHELETRO", l.a, l.b);
     for (const a of k.arcs) if (a.sweep > 6.283) circle("SCHELETRO", a.c, a.r); else arc("SCHELETRO", a.c, a.r, onArc(a, a.from), onArc(a, a.from + a.sweep));
+    for (const r of doc.skeleton.refs ?? []) {
+      const [p, q, z] = keyPoints(r) as [XY, XY, XY];
+      if ("l" in r) line("SCHELETRO", p, q);
+      else if ("a" in r) { if (isFull(r.a)) circle("SCHELETRO", p, r.a[2]!); else arc("SCHELETRO", p, r.a[2]!, q, z); }
+      else if ("p" in r) poly("SCHELETRO", Array.from({ length: r.p.length / 2 }, (_, i) => ({ x: r.p[2 * i]!, y: r.p[2 * i + 1]! })));
+      else e.push(`0\nPOINT\n8\nSCHELETRO\n10\n${n(p.x)}\n20\n${n(p.y)}\n30\n0.0`);
+    }
     for (const q of doc.skeleton.nodes) if (q.mark) e.push(`0\nPOINT\n8\nSCHELETRO\n10\n${n(q.x)}\n20\n${n(q.y)}\n30\n0.0`);
   }
   for (const t of traces) if (t.length > 1) poly("TRAIETTORIE", t);

@@ -1,0 +1,107 @@
+/** Geometrie importate nello scheletro: forma, ingombro, agganci e conversione. Non passano mai dal calcolo di quote e vincoli. */
+import type { MRef } from "./doc";
+
+interface XY { x: number; y: number }
+interface Line { a: XY; b: XY }
+interface Arc { c: XY; r: number; from: number; sweep: number }
+export const TAU = 2 * Math.PI;
+export type RefShape = MRef extends infer R ? (R extends unknown ? Omit<R, "id"> : never) : never;
+
+export const isFull = (a: number[]) => a[4]! >= TAU - 1e-9;
+const at = (a: number[], t: number): XY => ({ x: a[0]! + a[2]! * Math.cos(t), y: a[1]! + a[2]! * Math.sin(t) });
+const arcEnds = (a: number[]): [XY, XY] => [at(a, a[3]!), at(a, a[3]! + a[4]!)];
+/** la direzione `t` cade dentro l'arco */
+const holds = (a: number[], t: number) => isFull(a) || ((((t - a[3]! + 1e-9) % TAU) + TAU) % TAU) <= a[4]! + 2e-9;
+
+/** linee e archi di cui è fatta: una curva per punti dà i suoi tratti */
+export function parts(r: RefShape): { lines: Line[]; arcs: Arc[] } {
+  if ("l" in r) return { lines: [{ a: { x: r.l[0]!, y: r.l[1]! }, b: { x: r.l[2]!, y: r.l[3]! } }], arcs: [] };
+  if ("a" in r) return { lines: [], arcs: [{ c: { x: r.a[0]!, y: r.a[1]! }, r: r.a[2]!, from: r.a[3]!, sweep: r.a[4]! }] };
+  const lines: Line[] = [];
+  if ("p" in r) for (let i = 2; i < r.p.length; i += 2) lines.push({ a: { x: r.p[i - 2]!, y: r.p[i - 1]! }, b: { x: r.p[i]!, y: r.p[i + 1]! } });
+  return { lines, arcs: [] };
+}
+/** punti a cui agganciarsi: estremi, centri, punti medi, quadranti. Di una curva per punti contano solo gli estremi */
+export function keyPoints(r: RefShape): XY[] {
+  if ("x" in r) return [{ x: r.x[0]!, y: r.x[1]! }];
+  if ("l" in r) { const [x1, y1, x2, y2] = r.l as [number, number, number, number]; return [{ x: x1, y: y1 }, { x: x2, y: y2 }, { x: (x1 + x2) / 2, y: (y1 + y2) / 2 }]; }
+  if ("p" in r) return [{ x: r.p[0]!, y: r.p[1]! }, { x: r.p[r.p.length - 2]!, y: r.p[r.p.length - 1]! }];
+  return [{ x: r.a[0]!, y: r.a[1]! }, ...(isFull(r.a) ? [] : arcEnds(r.a)), ...quadrants(r.a)];
+}
+const quadrants = (a: number[]) => [0, 1, 2, 3].map((i) => (i * Math.PI) / 2).filter((t) => holds(a, t)).map((t) => at(a, t));
+
+export interface Box { x0: number; y0: number; x1: number; y1: number }
+export function boxOf(r: RefShape): Box {
+  const p: XY[] = "a" in r ? [...arcEnds(r.a), ...quadrants(r.a)] : "p" in r ? parts(r).lines.flatMap((l) => [l.a, l.b]) : keyPoints(r), b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (const q of p) { b.x0 = Math.min(b.x0, q.x); b.y0 = Math.min(b.y0, q.y); b.x1 = Math.max(b.x1, q.x); b.y1 = Math.max(b.y1, q.y); }
+  return b;
+}
+const cache = new WeakMap<readonly MRef[], Box[]>();
+/** ingombro di ognuna. Il risultato vale finché l'elenco resta lo stesso: chi lo cambia ne fa uno nuovo */
+export function boxes(refs: readonly MRef[]): Box[] {
+  let b = cache.get(refs);
+  if (!b) cache.set(refs, b = refs.map(boxOf));
+  return b;
+}
+export function extentOf(all: Box[]): Box | null {
+  if (!all.length) return null;
+  const b = { ...all[0]! };
+  for (const q of all) { b.x0 = Math.min(b.x0, q.x0); b.y0 = Math.min(b.y0, q.y0); b.x1 = Math.max(b.x1, q.x1); b.y1 = Math.max(b.y1, q.y1); }
+  return b;
+}
+/** quelle che possono passare entro `d` da un punto; il centro di un arco conta anche se è fuori dal suo ingombro */
+export function near(refs: readonly MRef[] | undefined, w: XY, d: number): MRef[] {
+  if (!refs?.length) return [];
+  const b = boxes(refs);
+  return refs.filter((r, i) => { const q = b[i]!; return (w.x > q.x0 - d && w.x < q.x1 + d && w.y > q.y0 - d && w.y < q.y1 + d) || ("a" in r && Math.abs(w.x - r.a[0]!) < d && Math.abs(w.y - r.a[1]!) < d); });
+}
+/** distanza dal tratto disegnato */
+export function distanceTo(r: RefShape, w: XY): number {
+  if ("x" in r) return Math.hypot(w.x - r.x[0]!, w.y - r.x[1]!);
+  if ("a" in r) {
+    const [cx, cy, R] = r.a as [number, number, number];
+    if (holds(r.a, Math.atan2(w.y - cy, w.x - cx))) return Math.abs(Math.hypot(w.x - cx, w.y - cy) - R);
+    return Math.min(...arcEnds(r.a).map((p) => Math.hypot(w.x - p.x, w.y - p.y)));
+  }
+  let out = Infinity;
+  for (const { a, b } of parts(r).lines) {
+    const dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((w.x - a.x) * dx + (w.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+    out = Math.min(out, Math.hypot(a.x + t * dx - w.x, a.y + t * dy - w.y));
+  }
+  return out;
+}
+/** sposta e gira attorno all'origine: prima la rotazione, in radianti, poi lo spostamento */
+export function movedRef(r: MRef, dx: number, dy: number, turn = 0): MRef {
+  // un quarto di giro esatto non lascia code di arrotondamento
+  const q = turn / (Math.PI / 2), whole = Math.abs(q - Math.round(q)) < 1e-12, cs = whole ? [1, 0, -1, 0][((Math.round(q) % 4) + 4) % 4]! : Math.cos(turn), sn = whole ? [0, 1, 0, -1][((Math.round(q) % 4) + 4) % 4]! : Math.sin(turn);
+  const all = (v: number[]) => v.map((_, i) => tidy(i % 2 ? sn * v[i - 1]! + cs * v[i]! + dy : cs * v[i]! - sn * v[i + 1]! + dx));
+  if ("l" in r) return { id: r.id, l: all(r.l) };
+  if ("p" in r) return { id: r.id, p: all(r.p) };
+  if ("x" in r) return { id: r.id, x: all(r.x) };
+  return { id: r.id, a: [...all(r.a.slice(0, 2)), r.a[2]!, isFull(r.a) ? 0 : angle(r.a[3]! + turn), r.a[4]!] };
+}
+/** un centomillesimo di millimetro basta, e il file resta corto */
+export const tidy = (v: number) => Math.round(v * 1e5) / 1e5 || 0;
+export const angle = (t: number) => ((t % TAU) + TAU) % TAU;
+/** tracciato SVG, con la Y verso il basso. Un punto è un tratto nullo, che con le estremità tonde si vede a ogni zoom */
+export function refPath(r: RefShape): string {
+  const n = (v: number) => String(Math.round(v * 1e4) / 1e4 || 0);
+  if ("x" in r) return `M${n(r.x[0]!)} ${n(-r.x[1]!)}h0`;
+  if ("a" in r) {
+    const [x, y, R] = r.a as [number, number, number];
+    if (isFull(r.a)) return `M${n(x + R)} ${n(-y)}A${n(R)} ${n(R)} 0 1 0 ${n(x - R)} ${n(-y)}A${n(R)} ${n(R)} 0 1 0 ${n(x + R)} ${n(-y)}`;
+    const [p, q] = arcEnds(r.a);
+    return `M${n(p.x)} ${n(-p.y)}A${n(R)} ${n(R)} 0 ${r.a[4]! > Math.PI ? 1 : 0} 0 ${n(q.x)} ${n(-q.y)}`;
+  }
+  const v = "l" in r ? r.l : r.p;
+  let s = "M";
+  for (let i = 0; i < v.length; i += 2) s += `${i ? "L" : ""}${n(v[i]!)} ${n(-v[i + 1]!)}`;
+  return s;
+}
+const drawn = new WeakMap<readonly MRef[], string>();
+/** tracciato di tutte: si rifà solo quando cambia l'elenco */
+export function refsPath(refs: readonly MRef[]): string {
+  let d = drawn.get(refs);
+  if (d === undefined) drawn.set(refs, d = refs.map(refPath).join(""));
+  return d;
+}

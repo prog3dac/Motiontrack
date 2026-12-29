@@ -113,6 +113,10 @@ Lo scheletro usa le stesse equazioni, nelle coordinate del foglio e senza un rif
 dagli assi, oppure Fisso. Un arco ha un'equazione in più, che tiene i due estremi alla stessa distanza dal centro. Un poligono regolare ha i vertici su una
 circonferenza e i lati uguali. Lo scheletro non aggiunge vincoli né gradi di libertà al meccanismo.
 
+Le geometrie importate da un DXF non entrano nelle equazioni dello scheletro. Coordinate e raggi sono arrotondati a 0,00001 mm.
+Ellissi, spline e cerchi con scale diverse sui due assi diventano spezzate, con uno scarto intorno a 1/8000 dell'ingombro della curva (0,025 mm su 200 mm).
+Rendendole quotabili, gli estremi a meno di 0,00003 mm diventano lo stesso punto.
+
 ## Movimento voluto
 
 Il sistema resta quadrato: la riga dell'azionamento da ricavare si toglie e al suo posto entra quella del movimento imposto. Posizioni, velocità e accelerazioni si

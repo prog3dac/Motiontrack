@@ -2,18 +2,21 @@
 import { type ConstraintType, emptyDoc, letter, type MBelt, type MConstraint, type MechDoc } from "../model/doc";
 import { beltRun } from "../model/belts";
 import { MAX_TEETH, meshSpan, MIN_TEETH, NEW_TEETH, ringFault } from "../model/gears";
-import { curves, nearestOnArc, onArc, type SkelArc } from "../model/skeleton";
+import { boxes, distanceTo, isFull, movedRef, near, refPath, refsPath } from "../model/refs";
+import { MAX_REFS, withIds } from "../model/dxfread";
+import { curves, features, importedNear, nearestOnArc, nearestOnLine, onArc, type SkelArc } from "../model/skeleton";
 import { nearestInSlot, slotPath } from "../model/slots";
-import { type Anchor, arc as arcFigure, circle, circumcenter, freeId as free, line, type Made, mark, polygon, rectangle } from "../sim/figures";
+import { type Anchor, arc as arcFigure, circle, circumcenter, convertRefs, freeId as free, line, type Made, mark, MAX_SOLVED, polygon, rectangle } from "../sim/figures";
 import { addConstraint, beltShape, dimAnchor, entity, freedom, isDim, newDimension, removeFromShape, setValue, type Shape, meshShape, missing, shapeOf, skeletonShape, solveShape, type XY } from "../sim/sketch";
 import { ICON } from "./commands";
+import { geometries, pickDxf } from "./dxfdialog";
 import { type Card, hideInfo, hoverSheet } from "./hover";
 import { RULE_INFO } from "./infos";
 import { closeMenu, isRight, listing, type MenuItem, openMenu } from "./menu";
 import { bounds, drawMechanism, fmt } from "./render";
 import { MODULE_STEP, type StepOptions, stepSeries, withSteps } from "./steps";
 
-type Tool = "select" | "hole" | "slot" | "point" | "line" | "poly" | "axis" | "circle" | "arc" | "rect" | "polygon" | "dim" | "angle";
+type Tool = "select" | "hole" | "slot" | "point" | "line" | "poly" | "axis" | "circle" | "arc" | "rect" | "polygon" | "dim" | "angle" | "shift";
 type RuleId = ConstraintType | "concentric";
 
 /** `only`: strumento del solo elemento o del solo scheletro; `short` è il nome nello scheletro */
@@ -52,8 +55,8 @@ const dist = (a: XY, b: XY) => Math.hypot(a.x - b.x, a.y - b.y);
 
 /** editor di un elemento. `done` rimette la forma nel meccanismo: restituisce un messaggio se non è possibile */
 export const openElement = (doc: MechDoc, link: string, done: (s: Shape) => string | null) => openEditor(doc, link, done);
-/** scheletro del foglio. `backdrop` disegna sotto il meccanismo, che qui non si può toccare */
-export const openSkeleton = (doc: MechDoc, backdrop: (k: number) => string, done: (s: Shape) => string | null) => openEditor(doc, null, done, backdrop);
+/** scheletro del foglio. `backdrop` disegna sotto il meccanismo, che qui non si può toccare; `load` chiede subito un DXF da importare */
+export const openSkeleton = (doc: MechDoc, backdrop: (k: number) => string, done: (s: Shape) => string | null, load = false) => openEditor(doc, null, done, backdrop, undefined, load);
 
 /** centri di una trasmissione, con il diametro e il lato di ognuno. `backdrop` disegna il meccanismo, con l'origine nel primo centro */
 export const openBelt = (doc: MechDoc, belt: MBelt, backdrop: (k: number) => string, done: (s: Shape) => string | null) => openEditor(doc, null, done, backdrop, belt);
@@ -61,9 +64,9 @@ export const openBelt = (doc: MechDoc, belt: MBelt, backdrop: (k: number) => str
 const CENTER = { name: "Centro", hint: "Centro: fai clic su un supporto del meccanismo per aggiungerlo alla trasmissione, con una puleggia sul suo albero." };
 const WHEEL = { name: "Ruota", hint: "Ruota: fai clic su un supporto del meccanismo per montarci una ruota che ingrana con l'ultima. Il supporto si sposta a contatto." };
 
-function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => string | null, backdrop?: (k: number) => string, belt?: MBelt): void {
+function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => string | null, backdrop?: (k: number) => string, belt?: MBelt, load = false): void {
   const world = link === null && !belt, here = world ? "skeleton" : "element", tools0 = TOOLS.filter((t) => (!t.only || t.only === here) && !(belt && t.id === "slot")).map((t) => (belt && t.id === "hole" ? { ...t, ...(belt.module ? WHEEL : CENTER) } : t)), rules0 = RULES.filter((r) => !r.only || r.only === here);
-  let S = belt ? beltShape(doc, belt) : world ? skeletonShape(doc) : shapeOf(doc, link!), second0: Anchor | null = null, sides = 6, tool: Tool = "select", sel = new Set<string>(), picks: string[] = [], first: Anchor | null = null, cursor: Anchor | null = null;
+  let S = belt ? beltShape(doc, belt) : world ? skeletonShape(doc) : shapeOf(doc, link!), second0: Anchor | null = null, sides = 6, tool: Tool = "select", sel = new Set<string>(), picks: string[] = [], first: Anchor | null = null, cursor: (Anchor & { caught?: boolean }) | null = null;
   let hover: string | null = null, undo: string[] = [], redo: string[] = [], editing: string | null = null;
   const view = { x: 0, y: 0, k: 2 };
   S = solveShape(S) ?? S;
@@ -74,11 +77,11 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
   root.setAttribute("aria-label", world ? "Scheletro di riferimento" : "Editor");
   root.innerHTML = `<header class="el-bar"><b id="el-title"></b><span id="el-state" class="status ok" role="status"></span><span class="spacer"></span><span id="el-actions" class="el-actions"></span></header>
     <aside class="el-tools" aria-label="Strumenti"></aside>
-    <main class="el-stage"><svg class="el-canvas" aria-label="${world ? "Scheletro di riferimento" : "Elemento da quotare"}"><g></g></svg><div class="hint" role="status" hidden></div><form class="el-input" hidden></form>
+    <main class="el-stage"><svg class="el-canvas" aria-label="${world ? "Scheletro di riferimento" : "Elemento da quotare"}"><g class="el-refs"></g><g></g></svg><div class="hint" role="status" hidden></div><form class="el-input" hidden></form>
       <div class="floating el-zoom"><button type="button" class="ic" aria-label="Riduci" title="Riduci"><svg viewBox="0 0 20 20">${ICON.zoomOut}</svg></button><button type="button" class="ic" aria-label="Ingrandisci" title="Ingrandisci"><svg viewBox="0 0 20 20">${ICON.zoomIn}</svg></button><button type="button" class="ic" aria-label="Adatta" title="Adatta la vista"><svg viewBox="0 0 20 20">${ICON.fit}</svg></button></div></main>
     <aside class="el-side" aria-label="Quote e vincoli"></aside><div class="el-toast" role="status" aria-live="polite"></div>`;
   const q = <T extends Element = HTMLElement>(s: string) => root.querySelector(s) as unknown as T;
-  const svg = q<SVGSVGElement>(".el-canvas"), layer = q<SVGGElement>(".el-canvas g"), side = q(".el-side"), tools = q(".el-tools"), hint = q(".hint"), box = q<HTMLFormElement>(".el-input");
+  const svg = q<SVGSVGElement>(".el-canvas"), refLayer = q<SVGGElement>(".el-refs"), layer = q<SVGGElement>(".el-refs + g"), side = q(".el-side"), tools = q(".el-tools"), hint = q(".hint"), box = q<HTMLFormElement>(".el-input");
   root.hidden = false; open = true;
   /** la trasmissione come foglio a parte, con le coordinate di qui */
   const beltDoc = (s: Shape): MechDoc => ({ ...emptyDoc(), points: s.points.map((p) => ({ id: p.id, name: p.name, x: p.x, y: p.y, kind: "ground", trace: false })), belts: [{ id: belt!.id, name: belt!.name, ...(s.module ? { module: s.module } : {}), wheels: s.points.map((p) => ({ point: p.id, d: p.d!, ...(p.out ? { out: true } : {}), ...(p.z ? { z: p.z } : {}), ...(p.ring ? { ring: true } : {}) })) }] });
@@ -108,7 +111,10 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
   }
   function step(from: string[], to: string[]) { const s = from.pop(); if (!s) return; to.push(JSON.stringify(S)); S = JSON.parse(s) as Shape; clean(); refresh(); }
   function clean() { sel = new Set([...sel].filter((id) => exists(id))); picks = []; first = null; second0 = null; closeInput(); }
-  const exists = (id: string) => [...S.points, ...S.slots, ...S.sketch.nodes, ...S.sketch.lines, ...S.sketch.circles, ...S.sketch.arcs, ...S.sketch.cons].some((x) => x.id === id);
+  const exists = (id: string) => [...S.points, ...S.slots, ...S.sketch.nodes, ...S.sketch.lines, ...S.sketch.circles, ...S.sketch.arcs, ...S.sketch.cons].some((x) => x.id === id) || !!refAt(id);
+  /** geometrie importate: solo lo scheletro ne ha */
+  const refs = () => S.sketch.refs ?? [], isRef = (id: string) => /^d\d/.test(id), refAt = (id: string) => { if (!isRef(id)) return undefined; if (indexed !== S.sketch.refs) { indexed = S.sketch.refs; index = new Map(refs().map((r) => [r.id, r])); } return index.get(id); };
+  let indexed: Shape["sketch"]["refs"], index = new Map<string, NonNullable<Shape["sketch"]["refs"]>[number]>();
   const freeName = () => { const used = new Set([...doc.points, ...S.points].map((p) => p.name)); let n = 0; while (used.has(letter(n))) n++; return letter(n); };
   const usedPoints = () => [...doc.points, ...S.points, ...undo.flatMap((u) => (JSON.parse(u) as Shape).points)];
 
@@ -222,15 +228,30 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     const t = document.elementsFromPoint(e.clientX, e.clientY).find((x) => x instanceof SVGElement && x.closest("[data-dim]"));
     return t?.closest<SVGElement>("[data-dim]")?.dataset.dim ?? null;
   }
-  const pick = (w: XY): string | null => nearPoint(w) ?? nearCurves(w)[0] ?? slotAt(w) ?? nearCurves(w, true)[0] ?? null;
-  function anchor(w: XY, e: { altKey: boolean }): Anchor {
+  const pick = (w: XY): string | null => nearPoint(w) ?? nearCurves(w)[0] ?? slotAt(w) ?? nearRef(w) ?? nearCurves(w, true)[0] ?? null;
+  function nearRef(w: XY): string | null {
+    let best: string | null = null, d = 7 / view.k;
+    for (const r of near(S.sketch.refs, w, d)) { const e = distanceTo(r, w); if (e < d) { d = e; best = r.id; } }
+    return best;
+  }
+  /** punto notevole importato, o il più vicino su una geometria importata */
+  function onRef(w: XY, point: boolean): XY | null {
+    if (!S.sketch.refs) return null;
+    const max = (point ? 9 : 7) / view.k, f = importedNear(S.sketch, features(S.sketch), w, max), list = point ? f.points : [...f.lines.map((l) => nearestOnLine(l, w)), ...f.arcs.map((a) => nearestOnArc(a, w))];
+    let best: XY | null = null, d = max;
+    for (const p of list) { const e = dist(p, w); if (e < d) { d = e; best = { x: p.x, y: p.y }; } }
+    return best;
+  }
+  function anchor(w: XY, e: { altKey: boolean }): Anchor & { caught?: boolean } {
     const ref = nearPoint(w);
     if (ref) { const { x, y } = pointAt(ref)!; return { ref, p: { x, y }, on: [] }; }
     const g = grid(), r = (v: number) => (e.altKey ? Math.round(v * 1000) / 1000 : Math.round(v / g) * g);
-    if (world && !e.altKey) { const q = doc.points.find((x) => dist(x, w) < 9 / view.k); if (q) return { p: { x: q.x, y: q.y }, on: [] }; }
+    if (world && !e.altKey) { const q = doc.points.find((x) => dist(x, w) < 9 / view.k); if (q) return { p: { x: q.x, y: q.y }, on: [] }; const r = onRef(w, true); if (r) return { p: r, on: [], caught: true }; }
     if (belt && tool === "hole") { const o = doc.points.find((x) => x.id === S.points[0]!.id)!, q = doc.points.find((x) => x.kind === "ground" && dist({ x: x.x - o.x, y: x.y - o.y }, w) < 11 / view.k); if (q) return { p: { x: q.x - o.x, y: q.y - o.y }, on: [] }; }
     const on = e.altKey ? [] : nearCurves(w, world).slice(0, 2);
     if (on.length) return { p: on.every((x) => x === "X" || x === "Y") ? { x: on.includes("Y") ? 0 : r(w.x), y: on.includes("X") ? 0 : r(w.y) } : w, on };
+    const along = e.altKey ? null : onRef(w, false);
+    if (along) return { p: along, on: [], caught: true };
     const p = { x: r(w.x), y: r(w.y) };
     if (first && (tool === "line" || tool === "poly" || tool === "axis") && !e.altKey) {
       // allineamento con il primo estremo
@@ -302,6 +323,8 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     }
     return seg([a, b]) + label(r1(d));
   }
+  /** quelle già disegnate: possono essere migliaia e si riscrivono solo se cambiano */
+  let drawnRefs: Shape["sketch"]["refs"];
   let state = freedom(S), marquee: { a: XY; b: XY } | null = null;
   function draw() {
     const k = 1 / view.k, lit = (id: string) => (sel.has(id) || picks.includes(id) ? " sel" : id === hover ? " over" : ""), W = svg.clientWidth, H = svg.clientHeight;
@@ -313,6 +336,8 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     else h += drawMechanism(d, (id) => pointAt(id)!, { k, sel: new Set([...sel, ...picks]) });
     // nello scheletro le geometrie sono a tratto pieno e gli assi a tratto e punto; in un elemento servono solo a costruire
     const dash = (aux?: boolean) => { const p = world ? (aux ? [12, 4, 2, 4] : []) : [8, 4]; return p.length ? ` stroke-dasharray="${p.map((v) => n2(v * k)).join(" ")}"` : ""; }, wide = (world ? 1.8 : 1.5) * k, solid = world ? " solid" : "";
+    const chosen = refs().filter((r) => lit(r.id));
+    if (chosen.length) h += `<path class="e-line sel" stroke-width="${n2(2.4 * k)}" stroke-linecap="round" d="${chosen.map(refPath).join("")}"/>`;
     for (const l of S.sketch.lines) { const a = pointAt(l.a)!, b = pointAt(l.b)!; h += `<path class="e-line${state.fixed.has(l.a) && state.fixed.has(l.b) ? " done" : ""}${solid}${lit(l.id)}" stroke-width="${n2(wide)}"${dash(l.aux)} d="M${n2(a.x)} ${n2(-a.y)}L${n2(b.x)} ${n2(-b.y)}"/>`; }
     for (const c of S.sketch.circles) { const o = pointAt(c.c)!; h += `<circle class="e-line${state.fixed.has(c.id) ? " done" : ""}${solid}${lit(c.id)}" stroke-width="${n2(wide)}"${dash(c.aux)} cx="${n2(o.x)}" cy="${n2(-o.y)}" r="${n2(c.r)}"/>`; }
     for (const c of curves(shapeCurves()).arcs.slice(S.sketch.circles.length)) h += `<path class="e-line${state.fixed.has(c.id) ? " done" : ""}${solid}${lit(c.id)}" stroke-width="${n2(wide)}"${dash(c.aux)} d="${arcPath(c)}"/>`;
@@ -321,14 +346,15 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     for (const p of S.points) if (!state.fixed.has(p.id) || lit(p.id)) h += `<circle class="e-free${state.fixed.has(p.id) ? " done" : ""}${lit(p.id)}" stroke-width="${n2(1.5 * k)}" cx="${n2(p.x)}" cy="${n2(-p.y)}" r="${n2(8 * k)}"/>`;
     h += S.sketch.cons.filter(isDim).map(dimSvg).join("") + marks();
     if (first && cursor) h += ghost(first.p, cursor.p, k);
-    if (cursor && (cursor.ref || cursor.on.length)) h += `<circle class="e-snap" stroke-width="${n2(1.5 * k)}" cx="${n2(cursor.p.x)}" cy="${n2(-cursor.p.y)}" r="${n2(10 * k)}"/>`;
-    layer.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.k})`);
+    if (cursor && (cursor.ref || cursor.on.length || cursor.caught)) h += `<circle class="e-snap" stroke-width="${n2(1.5 * k)}" cx="${n2(cursor.p.x)}" cy="${n2(-cursor.p.y)}" r="${n2(10 * k)}"/>`;
+    for (const g of [refLayer, layer]) g.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.k})`);
+    if (drawnRefs !== S.sketch.refs) { drawnRefs = S.sketch.refs; refLayer.innerHTML = drawnRefs ? `<path class="e-ref" vector-effect="non-scaling-stroke" d="${refsPath(drawnRefs)}"/>` : ""; }
     layer.innerHTML = h;
     if (marquee) { const { a, b } = marquee; layer.insertAdjacentHTML("beforeend", `<rect class="marquee" style="vector-effect:non-scaling-stroke" x="${Math.min(a.x, b.x)}" y="${Math.min(-a.y, -b.y)}" width="${Math.abs(a.x - b.x)}" height="${Math.abs(a.y - b.y)}"/>`); }
     if (editing) seatInput();
   }
   function fit() {
-    const pts: XY[] = [...(world ? doc.points : S.points), ...(belt ? S.points.flatMap((p) => [{ x: p.x - p.d! / 2, y: p.y - p.d! / 2 }, { x: p.x + p.d! / 2, y: p.y + p.d! / 2 }]) : []), ...S.sketch.nodes, ...S.sketch.circles.flatMap((c) => { const o = pointAt(c.c)!; return [{ x: o.x - c.r, y: o.y - c.r }, { x: o.x + c.r, y: o.y + c.r }]; }), ...curves(shapeCurves()).arcs.slice(S.sketch.circles.length).map((c) => onArc(c, c.from + c.sweep / 2))], b = bounds(pts.length ? pts : [{ x: -100, y: -75 }, { x: 100, y: 75 }])!, W = svg.clientWidth, H = svg.clientHeight;
+    const pts: XY[] = [...(world ? doc.points : S.points), ...(belt ? S.points.flatMap((p) => [{ x: p.x - p.d! / 2, y: p.y - p.d! / 2 }, { x: p.x + p.d! / 2, y: p.y + p.d! / 2 }]) : []), ...(S.sketch.refs ? boxes(S.sketch.refs).flatMap((r) => [{ x: r.x0, y: r.y0 }, { x: r.x1, y: r.y1 }]) : []), ...S.sketch.nodes, ...S.sketch.circles.flatMap((c) => { const o = pointAt(c.c)!; return [{ x: o.x - c.r, y: o.y - c.r }, { x: o.x + c.r, y: o.y + c.r }]; }), ...curves(shapeCurves()).arcs.slice(S.sketch.circles.length).map((c) => onArc(c, c.from + c.sweep / 2))], b = bounds(pts.length ? pts : [{ x: -100, y: -75 }, { x: 100, y: 75 }])!, W = svg.clientWidth, H = svg.clientHeight;
     view.k = Math.min(12, Math.max(0.05, Math.min((W - 190) / Math.max(20, b.x1 - b.x0), (H - 220) / Math.max(20, b.y1 - b.y0))));
     view.x = W / 2 - ((b.x0 + b.x1) / 2) * view.k; view.y = H / 2 + ((b.y0 + b.y1) / 2) * view.k;
     draw();
@@ -432,15 +458,24 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
   }
 
   // --- pannelli ------------------------------------------------------------------------------
-  const nameOf = (id: string): string => id === "X" ? "asse X" : id === "Y" ? "asse Y" : S.points.find((p) => p.id === id)?.name ?? (S.slots.find((k) => k.id === id) ? `asola ${S.slots.find((k) => k.id === id)!.name}` : /^r/.test(id) ? `linea ${id.slice(1)}` : /^k/.test(id) ? `cerchio ${id.slice(1)}` : /^a/.test(id) ? `arco ${id.slice(1)}` : `${world ? "punto" : "nodo"} ${id.slice(1)}`);
+  const refName = (id: string) => { const r = refAt(id); return !r ? "" : `${"l" in r ? "linea importata" : "x" in r ? "punto importato" : "p" in r ? "curva importata" : isFull(r.a) ? "circonferenza importata" : "arco importato"} ${id.slice(1)}`; };
+  const nameOf = (id: string): string => isRef(id) ? refName(id) : id === "X" ? "asse X" : id === "Y" ? "asse Y" : S.points.find((p) => p.id === id)?.name ?? (S.slots.find((k) => k.id === id) ? `asola ${S.slots.find((k) => k.id === id)!.name}` : /^r/.test(id) ? `linea ${id.slice(1)}` : /^k/.test(id) ? `cerchio ${id.slice(1)}` : /^a/.test(id) ? `arco ${id.slice(1)}` : `${world ? "punto" : "nodo"} ${id.slice(1)}`);
   const conName = (c: MConstraint) => c.type === "radius" ? `${c.dia ? "Diametro" : "Raggio"} ${nameOf(c.a)}` : c.type === "angle" ? `Angolo ${nameOf(c.a)} / ${nameOf(c.b!)}` : c.type === "distance"
     ? c.b === undefined ? `Lunghezza ${nameOf(c.a)}` : `${c.axis === "x" ? "Orizzontale" : c.axis === "y" ? "Verticale" : "Distanza"} ${nameOf(c.a)} – ${nameOf(c.b)}`
     : `${RULES.find((r) => r.type === c.type)!.name}: ${nameOf(c.a)}${c.b ? `, ${nameOf(c.b)}` : ""}${c.c ? ` rispetto a ${nameOf(c.c)}` : ""}`;
+  function refRows(id: string): [string, string][] {
+    const r = refAt(id)!, at = (x: number, y: number) => `X ${show(x)}, Y ${show(y)} mm`;
+    if ("x" in r) return [["Posizione", at(r.x[0]!, r.x[1]!)]];
+    if ("a" in r) return [["Raggio", `${show(r.a[2]!)} mm`], ["Centro", at(r.a[0]!, r.a[1]!)]];
+    if ("l" in r) { const [x, y, z, t] = r.l as [number, number, number, number]; return [["Lunghezza", `${show(Math.hypot(z - x, t - y))} mm`], ["Inclinazione", `${show((Math.atan2(t - y, z - x) * 180) / Math.PI)}°`]]; }
+    return [["Da", at(r.p[0]!, r.p[1]!)], ["A", at(r.p[r.p.length - 2]!, r.p[r.p.length - 1]!)]];
+  }
   /** un elemento dello schizzo in breve, per il passaggio del mouse */
   function about(id: string): Card | null {
     const con = S.sketch.cons.find((c) => c.id === id);
     if (con) return { title: conName(con), value: `${show(shown(con))}${con.type === "angle" ? "°" : " mm"}`, note: "Doppio clic: cambia il valore. Trascinando si sposta il numero." };
-    const e = entity(S, id), k = S.slots.find((x) => x.id === id), rows: [string, string][] = [];
+    const e = entity(S, id), k = S.slots.find((x) => x.id === id), rows: [string, string][] = [], ref = refAt(id);
+    if (ref) return { title: refName(id).replace(/^./, (c) => c.toUpperCase()), rows: refRows(id), note: "Fa da riferimento: ci si aggancia, ma non si quota." };
     if (!e || (id !== "X" && id !== "Y" && !exists(id))) return null;
     if (id === "X" || id === "Y") return { title: `Asse ${id}`, text: "Riferimento fisso: quote e vincoli possono partire da qui." };
     if (e.kind === "point") rows.push(["Posizione", `X ${show(e.p.x)}, Y ${show(e.p.y)} mm`]);
@@ -495,8 +530,46 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     return [field("Diametro", show(p.d!), "mm", (t) => { const n = parseNum(t); if (!(n > 0 && n <= 1e5)) { toast("Valore non valido"); return false; } return set((x) => ({ ...x, d: n })); }, { exact: p.d! }),
       el("label", { className: "field" }, el("span", { textContent: "Cinghia" }), s), ...(at ? [note(`Avvolgimento ${fmt((at.wrap * 180) / Math.PI, 0)}°`)] : [])];
   }
+  // --- geometrie importate --------------------------------------------------------------------
+  const chosenRefs = () => (S.sketch.refs ? [...sel].filter((id) => refAt(id)) : []);
+  const freeButton = () => (chosenRefs().length ? [button(sel.size > 1 ? "Rendi quotabili" : "Rendi quotabile", makeFree)] : []);
+  const withRefs = (list: NonNullable<Shape["sketch"]["refs"]>): Shape => ({ ...S, sketch: { ...S.sketch, refs: list } });
+  function importDxf() {
+    pickDxf(MAX_REFS - refs().length, (list) => {
+      if (!open || !root.contains(svg)) return;
+      setTool("select");
+      if (commit(withRefs([...refs(), ...withIds(list, refs())]))) { fit(); toast(`Importate ${geometries(list.length)}`); }
+    }, toast);
+  }
+  /** da riferimento a geometria dello scheletro, che si quota e si sposta */
+  function makeFree() {
+    const ids = new Set(chosenRefs()), k = S.sketch, total = ids.size + k.lines.length + k.circles.length + k.arcs.length;
+    if (total > MAX_SOLVED) { toast(`Le geometrie quotabili possono essere al massimo ${MAX_SOLVED}, qui sarebbero ${total}: scegline meno`); return; }
+    const r = convertRefs(S, ids), left = r.curves ? (r.curves === 1 ? "1 curva resta riferimento: non si può quotare" : `${r.curves} curve restano riferimenti: non si possono quotare`) : "";
+    if (r.curves === ids.size) { toast(left); return; }
+    if (!commit(solveShape(r.shape), "Queste geometrie non si possono rendere quotabili")) return;
+    sel = new Set(r.made); refresh();
+    if (left) toast(left);
+  }
+  /** quelle scelte, o tutte */
+  const aimed = () => { const c = chosenRefs(); return new Set(c.length ? c : refs().map((r) => r.id)); };
+  let shifting = new Set<string>();
+  function moveRefs(ids: ReadonlySet<string>, dx: number, dy: number, turn = 0) {
+    const some = ids.size < refs().length;
+    if (commit(withRefs(refs().map((r) => (ids.has(r.id) ? movedRef(r, dx, dy, turn) : r))))) { sel = new Set(some ? ids : []); refresh(); }
+  }
+  function refPanel(): Node[] {
+    const n = refs().length, some = chosenRefs().length;
+    if (!n) return [];
+    const turn = () => {
+      const ids = aimed(), b = boxes(refs().filter((r) => ids.has(r.id))), cx = (Math.min(...b.map((x) => x.x0)) + Math.max(...b.map((x) => x.x1))) / 2, cy = (Math.min(...b.map((x) => x.y0)) + Math.max(...b.map((x) => x.y1))) / 2;
+      moveRefs(ids, cx + cy, cy - cx, Math.PI / 2);
+    };
+    return [h3("Importate da DXF"), note(`${geometries(n)}. Fanno da riferimento: le figure nuove ci si agganciano. ${some ? "I comandi valgono per quelle scelte." : "I comandi valgono per tutte, se non ne scegli."}`),
+      el("div", { className: "actions" }, button("Scegli tutte", () => { setTool("select"); sel = new Set(refs().map((r) => r.id)); refresh(); }), button("Sposta…", () => { const ids = aimed(); setTool("shift"); shifting = ids; }), button("Ruota di 90°", turn))];
+  }
   function picked(): Node[] {
-    if (sel.size !== 1) return sel.size > 1 ? [h3(`${sel.size} elementi scelti`), note([...sel].map((id) => nameOf(id)).join(", ")), ...auxBox(), el("div", { className: "actions" }, button("Elimina", () => remove(), "danger"))] : [];
+    if (sel.size !== 1) return sel.size > 1 ? [h3(`${sel.size} elementi scelti`), note([...[...sel].filter((id) => !isRef(id)).map((id) => nameOf(id)), ...(chosenRefs().length ? [`${geometries(chosenRefs().length)} da DXF`] : [])].join(", ")), ...auxBox(), el("div", { className: "actions" }, ...freeButton(), button("Elimina", () => remove(), "danger"))] : [];
     const id = [...sel][0]!, p = S.points.find((x) => x.id === id), k = S.slots.find((x) => x.id === id), c = [...S.sketch.circles, ...S.sketch.arcs].find((x) => x.id === id), n = S.sketch.nodes.find((x) => x.id === id), r = S.sketch.lines.find((x) => x.id === id), con = S.sketch.cons.find((x) => x.id === id), frame = S.points.slice(0, 2).some((x) => x.id === id);
     const out: Node[] = [h3(con ? conName(con) : p ? `${belt ? "Centro" : "Punto"} ${p.name}` : nameOf(id))];
     if (p) out.push(field("Nome", p.name, "", (t) => { const n = t.trim(); if (!n) return false; return commit({ ...S, points: S.points.map((x) => (x.id === id ? { ...x, name: n.slice(0, 60) } : x)) }); }), note(`X ${show(p.x)} mm, Y ${show(p.y)} mm`), ...(belt ? wheelFields(p) : []));
@@ -517,8 +590,9 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     if (c && !S.sketch.cons.some((x) => x.type === "radius" && x.a === id)) out.push(note(`Raggio ${show((entity(S, id) as { r: number }).r)} mm, non quotato`));
     if (r) { const a = pointAt(r.a)!, b = pointAt(r.b)!; out.push(note(`Lunghezza ${show(dist(a, b))} mm, inclinazione ${show(Math.round(((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI) * 1000) / 1000)}°`)); }
     if (n) out.push(note(`X ${show(n.x)} mm, Y ${show(n.y)} mm`));
+    if (refAt(id)) out.push(...refRows(id).map(([t, v]) => note(`${t} ${v}`)));
     out.push(...auxBox());
-    if (!frame) out.push(el("div", { className: "actions" }, button("Elimina", () => remove(), "danger")));
+    if (!frame) out.push(el("div", { className: "actions" }, ...freeButton(), button("Elimina", () => remove(), "danger")));
     return out;
   }
   /** che cosa si sa dell'inclinazione della base di un elemento */
@@ -548,9 +622,9 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     q("#el-title").textContent = title();
     const st = q("#el-state");
     // per un elemento contano i suoi punti: la costruzione può restare libera
-    const blank = world && !S.sketch.nodes.length, left = world || belt ? state.dof + (state.turns ? 1 : 0) : missing(S), way = belt ? runOf(S) : null;
-    st.className = `status ${blank || !left ? "ok" : "warning"}`;
-    st.textContent = blank ? "Vuoto" : left ? (left === 1 ? "Manca 1 quota" : `Mancano ${left} quote`) : world ? "Definito del tutto" : "Vincolato del tutto";
+    const blank = world && !S.sketch.nodes.length && !S.sketch.refs, bare = world && !S.sketch.nodes.length, left = world || belt ? state.dof + (state.turns ? 1 : 0) : missing(S), way = belt ? runOf(S) : null;
+    st.className = `status ${bare || !left ? "ok" : "warning"}`;
+    st.textContent = blank ? "Vuoto" : bare ? "Solo riferimenti" : left ? (left === 1 ? "Manca 1 quota" : `Mancano ${left} quote`) : world ? "Definito del tutto" : "Vincolato del tutto";
     const acts = q("#el-actions"), icon = (name: string, path: string, run: () => void, off: boolean) => { const b = button("", run, "ic", off); b.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${path}</svg>`; b.title = name; b.setAttribute("aria-label", name); return b; };
     const cancel = button("Annulla", () => { if (JSON.stringify(S) !== opened && !cancel.dataset.sure) { cancel.dataset.sure = "1"; cancel.textContent = "Scarto le modifiche?"; return; } close(); });
     const steps = () => [icon("Annulla l'ultima modifica", ICON.undo, () => step(undo, redo), !undo.length), icon("Ripeti", ICON.redo, () => step(redo, undo), !redo.length), cancel];
@@ -571,15 +645,17 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     count.setAttribute("aria-label", "Lati del poligono");
     count.onchange = () => { sides = Math.min(24, Math.max(3, Math.round(Number(count.value)) || 6)); count.value = String(sides); };
     count.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") count.blur(); };
-    tools.replaceChildren(el("div", { className: "palette-title", textContent: "Strumenti" }), g, ...(tool === "polygon" ? [el("label", { className: "field" }, el("span", { textContent: "Lati" }), count)] : []), el("div", { className: "palette-title", textContent: "Vincoli" }), r, el("p", { className: "palette-note", textContent: "Per i vincoli scegli prima gli elementi. Maiusc + clic ne sceglie più di uno, trascinando dal vuoto si scelgono con un riquadro. Per la simmetria: due punti e un asse." }));
+    const load = button("Importa DXF…", importDxf, "el-load");
+    load.dataset.info = "Porta qui le geometrie di un disegno CAD, come riferimento a cui agganciarsi. Si possono eliminare, spostare o rendere quotabili.";
+    tools.replaceChildren(el("div", { className: "palette-title", textContent: "Strumenti" }), g, ...(world ? [load] : []), ...(tool === "polygon" ? [el("label", { className: "field" }, el("span", { textContent: "Lati" }), count)] : []), el("div", { className: "palette-title", textContent: "Vincoli" }), r, el("p", { className: "palette-note", textContent: "Per i vincoli scegli prima gli elementi. Maiusc + clic ne sceglie più di uno, trascinando dal vuoto si scelgono con un riquadro. Per la simmetria: due punti e un asse." }));
     const dims = S.sketch.cons.filter(isDim), rules = S.sketch.cons.filter((c) => !isDim(c)), top = side.scrollTop;
-    side.replaceChildren(...(S.module ? [...(typeof way === "string" ? [note(`Così ${way}.`)] : []), field("Modulo", show(S.module), "mm", (t) => { const m = parseNum(t); if (!(m > 0 && m <= 1000)) { toast("Valore non valido"); return false; } return regear((n) => { n.module = m; }); }, { step: MODULE_STEP })] : way ? [note(typeof way === "string" ? `Così ${way}.` : `Lunghezza della cinghia ${fmt(way.length, 1)} mm.`)] : []), ...picked(), h3("Quote"), dims.length ? el("ul", { className: "el-list" }, ...dims.map((c) => row(c, true))) : note("Nessuna quota. Premi Quota e scegli due elementi."),
+    side.replaceChildren(...(S.module ? [...(typeof way === "string" ? [note(`Così ${way}.`)] : []), field("Modulo", show(S.module), "mm", (t) => { const m = parseNum(t); if (!(m > 0 && m <= 1000)) { toast("Valore non valido"); return false; } return regear((n) => { n.module = m; }); }, { step: MODULE_STEP })] : way ? [note(typeof way === "string" ? `Così ${way}.` : `Lunghezza della cinghia ${fmt(way.length, 1)} mm.`)] : []), ...picked(), ...refPanel(), h3("Quote"), dims.length ? el("ul", { className: "el-list" }, ...dims.map((c) => row(c, true))) : note("Nessuna quota. Premi Quota e scegli due elementi."),
       ...(rules.length ? [h3("Vincoli"), el("ul", { className: "el-list" }, ...rules.map((c) => row(c, false)))] : []),
-      ...(blank ? [] : [note(state.dof ? "Quello che è in blu si può ancora muovere: trascinalo o quotalo." : "Ogni misura è determinata.")]),
+      ...(bare ? [] : [note(state.dof ? "Quello che è in blu si può ancora muovere: trascinalo o quotalo." : "Ogni misura è determinata.")]),
       note(world ? "Quote e vincoli possono partire anche dagli assi X e Y del foglio. Fisso blocca un punto dov'è. Il meccanismo in trasparenza qui non si modifica."
         : `${tiltNote()} Le geometrie tratteggiate servono solo a quotare: nel foglio non compaiono.`));
     side.scrollTop = top;
-    const tip = tools0.find((t) => t.id === tool)!.hint, extra = tool === "dim" && picks.length ? `Hai scelto ${nameOf(picks[0]!)}: fai clic sul secondo elemento, o nel vuoto per quotarne la misura.` : tool === "angle" && picks.length === 1 ? "Ora la seconda linea, o il punto al vertice." : tool === "angle" && picks.length === 2 ? "Ora il terzo punto." : tool === "arc" && second0 ? "Ora un punto dell'arco." : "";
+    const tip = tool === "shift" ? "Sposta: fai clic su un punto del disegno importato, poi dove deve arrivare." : tools0.find((t) => t.id === tool)!.hint, extra = tool === "dim" && picks.length ? `Hai scelto ${nameOf(picks[0]!)}: fai clic sul secondo elemento, o nel vuoto per quotarne la misura.` : tool === "angle" && picks.length === 1 ? "Ora la seconda linea, o il punto al vertice." : tool === "angle" && picks.length === 2 ? "Ora il terzo punto." : tool === "arc" && second0 ? "Ora un punto dell'arco." : "";
     hint.hidden = !tip; hint.textContent = `${extra || tip} Esc per finire.`;
     svg.classList.toggle("tool", tool !== "select");
     draw();
@@ -613,11 +689,13 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     const is = (p: XY) => p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x) && p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y), at = (id: string) => is(pointAt(id)!);
     const arcs = curves(shapeCurves()).arcs.slice(S.sketch.circles.length).filter((c) => Array.from({ length: 25 }, (_, i) => onArc(c, c.from + (c.sweep * i) / 24)).every(is));
     const figures = [...S.sketch.lines.filter((l) => at(l.a) && at(l.b)), ...S.slots.filter((k) => at(k.a) && at(k.b)), ...arcs, ...S.sketch.circles.filter((c) => { const o = pointAt(c.c)!; return is({ x: o.x - c.r, y: o.y - c.r }) && is({ x: o.x + c.r, y: o.y + c.r }); })].map((x) => x.id);
+    if (S.sketch.refs) { const all = boxes(S.sketch.refs); S.sketch.refs.forEach((r, i) => { const q = all[i]!; if (is({ x: q.x0, y: q.y0 }) && is({ x: q.x1, y: q.y1 })) figures.push(r.id); }); }
     const own = pointsOf(figures), slotted = ends();
     return [...S.points.filter((p) => is(p) && !(own.has(p.id) && slotted.has(p.id))), ...S.sketch.nodes.filter((p) => is(p) && !own.has(p.id))].map((p) => p.id).concat(figures);
   }
   /** perché più geometrie insieme non si possono spostare: con un punto fermo si deformerebbero */
   function stuck(): string | undefined {
+    if (chosenRefs().length) return "Le geometrie importate non si trascinano: usa Sposta nel pannello a destra";
     const pts = pointsOf(sel), origin = world ? undefined : S.points[0]!, still = [...pts].filter((id) => state.fixed.has(id));
     if (origin && pts.has(origin.id)) return `${origin.name} è l'origine ${whole} e resta fermo: per spostare il resto toglilo dalla selezione, con le geometrie che vi si appoggiano`;
     return still.length ? `La selezione non si sposta: ${listing(still.map(nameOf))} ${still.length > 1 ? "sono fermi" : "è fermo"} per quote e vincoli` : undefined;
@@ -662,7 +740,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
         // si può afferrare la selezione anche da un suo estremo: si sposta comunque tutta
         const part = partOfSel(id);
         if (!sel.has(id) && !part) sel = new Set([id]);
-        const group = [...sel].filter((x) => pointsOf([x]).size).length > 1, no = group ? stuck() : undefined;
+        const group = [...sel].filter((x) => pointsOf([x]).size).length > 1, no = group || chosenRefs().length ? stuck() : undefined;
         drag = { kind: "move", id, group, ...(sel.size > 1 ? { only: id } : {}), ...(no ? { no } : {}), before: JSON.stringify(S), start: w, moved: false };
       }
       refresh();
@@ -671,6 +749,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     if (tool === "dim" || tool === "angle") {
       const id = pick(w);
       if (!id) { if (tool === "dim" && picks.length === 1) dimension(picks[0]!, undefined, w); return; }
+      if (isRef(id)) { toast("Le geometrie importate non si quotano: sceglile e usa Rendi quotabile"); return; }
       if (picks.includes(id)) { if (tool === "dim") dimension(id, undefined, null); return; }
       picks.push(id);
       const kinds = picks.map((x) => entity(S, x)?.kind);
@@ -693,7 +772,8 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     const f = first!, e = second0;
     if (tool !== "arc" || e) { first = null; second0 = null; cursor = null; }
     if (dist(f.p, a.p) * view.k < 4) { if (tool === "poly") first = f; draw(); return; }
-    if (tool === "slot") addSlotHere(f, a);
+    if (tool === "shift") { const ids = shifting; setTool("select"); moveRefs(ids, a.p.x - f.p.x, a.p.y - f.p.y); }
+    else if (tool === "slot") addSlotHere(f, a);
     else if (tool === "circle") put(circle(S, f, a));
     else if (tool === "rect") put(rectangle(S, f, a), "Scegli due angoli che non siano sulla stessa linea");
     else if (tool === "polygon") put(polygon(S, f, a, sides));
@@ -796,7 +876,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     openMenu(e.clientX, e.clientY, ids.length > 1 ? `${ids.length} elementi scelti` : con ? conName(con) : S.points.some((p) => p.id === a) ? `Punto ${nameOf(a)}` : nameOf(a).replace(/^./, (c) => c.toUpperCase()), [
       [con && isDim(con) && { label: "Cambia valore", run: () => openInput(con.id) }, geo && ids.length < 3 && (arc || !!newDimension(S, a, b)) && { label: ids.length > 1 ? "Quota tra i due" : "Quota", run: () => dimension(a, b, null) }],
       geo ? rules0.filter((x) => rulesFor(x.type).length).map((x) => ({ label: x.name, run: () => applyRule(x.type) })) : [],
-      [world && aux.length > 0 && { label: "Asse o costruzione", checked: aux.every((x) => x.aux), run: () => setAux(!aux.every((x) => x.aux)) }],
+      [world && aux.length > 0 && { label: "Asse o costruzione", checked: aux.every((x) => x.aux), run: () => setAux(!aux.every((x) => x.aux)) }, chosenRefs().length > 0 && { label: ids.length > 1 ? "Rendi quotabili" : "Rendi quotabile", run: makeFree }],
       [removeItem()],
     ]);
   });
@@ -804,7 +884,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
   const [out, into, all] = root.querySelectorAll<HTMLButtonElement>(".el-zoom button");
   out!.onclick = () => zoom(0.8); into!.onclick = () => zoom(1.25); all!.onclick = fit;
   function keys(e: KeyboardEvent) {
-    if ((e.target as HTMLElement).matches("input, select")) return;
+    if ((e.target as HTMLElement).matches("input, select") || document.querySelector("dialog[open]")) return;
     const k = e.key.toLowerCase();
     if (e.key === " ") { if (!(e.target as HTMLElement).matches("button, summary")) { e.preventDefault(); space = true; } return; }
     if (e.key === "Escape") { if (picks.length || first) { picks = []; first = null; second0 = null; cursor = null; refresh(); } else setTool("select"); return; }
@@ -821,4 +901,5 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
   const seen = new ResizeObserver(() => { if (Math.abs(svg.clientWidth - width) > 1) { width = svg.clientWidth; fit(); } else draw(); });
   seen.observe(svg);
   refresh(); fit();
+  if (load) importDxf();
 }

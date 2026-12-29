@@ -44,7 +44,7 @@ import { refuse, type Rule, whatIs } from "../model/rules";
 import { closeMenu, isRight, listing, type MenuGroups, type MenuItem, openMenu } from "./menu";
 import { initNews, openNews } from "./news";
 import { MODULE_STEP, type StepOptions, stepOf, stepSeries, withSteps } from "./steps";
-import { beltExtent, bounds, camExtent, drawMechanism, followerShape, drawSkeleton, fmt, hull, type Pt, thumbnail } from "./render";
+import { beltExtent, bounds, camExtent, drawMechanism, followerShape, drawRefs, drawSkeleton, fmt, hull, type Pt, thumbnail } from "./render";
 import { deleteDraft, deleteProject, download, leftDrafts, listProjects, loadDraft, loadInfo, loadPaletteHidden, loadProject, newProjectId, openElsewhere, persistent, projectStamp, readDraft, readFile, saveDraft, saveInfo, savePaletteHidden, saveProject } from "./storage";
 
 const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -136,7 +136,7 @@ export function start() {
   /** la modifica toglie proprio un attuatore o un movimento: non serve avvisare */
   let meant = false;
 
-  const stage = $("#stage"), canvas = $<SVGSVGElement>("#canvas"), viewport = $<SVGGElement>("#viewport"), backdrop = $<SVGGElement>("#background"), app = $("#app");
+  const stage = $("#stage"), canvas = $<SVGSVGElement>("#canvas"), viewport = $<SVGGElement>("#viewport"), backdrop = $<SVGGElement>("#background"), imported = $<SVGGElement>("#imported"), app = $("#app");
 
   // --- livelli ------------------------------------------------------------------------------
   /** id di quello che si vede; null senza livelli nascosti */
@@ -526,7 +526,7 @@ export function start() {
     return faint + drawMechanism(doc, posAt(s), {
       turn,
       k: 1 / view.k, show: seen, frames: !offKinds.has("support"), sel: forFile ? undefined : lit ? new Set([lit, ...linksOn(doc, lit).map((l) => l.id)]) : spot ? new Set([...sel, ...(spot.type === "hinge" ? [spot.element, ...spot.others] : spot.type === "motor" ? [spot.link] : [])]) : sel, bad: forFile ? undefined : bad, names: opts.names, tags: opts.tags, lengths: opts.lengths && !s,
-      traces: traces(), vectors: vectors(s), travel: travels(), loads: opts.loads, pitch: opts.pitch, locks: !s && !forFile, motions: !forFile, over: doc.skeletonFront ? `<g class="m-skel-front">${skeletonTag()}</g>` : "", tints: opts.tints ? tints : undefined,
+      traces: traces(), vectors: vectors(s), travel: travels(), loads: opts.loads, pitch: opts.pitch, locks: !s && !forFile, motions: !forFile, over: doc.skeletonFront ? `<g class="m-skel-front">${importedTag(forFile ? 1 / view.k : undefined)}${skeletonTag()}</g>` : "", tints: opts.tints ? tints : undefined,
       colors: new Map(doc.points.filter((p) => p.trace).map((p) => [p.id, colorOf(p.id)])),
     });
   }
@@ -546,7 +546,7 @@ export function start() {
     }
     if (caught && !sim && (pending || hoverSnap || (drag?.kind === "move" && drag.moved))) extra += `<circle class="m-snap" stroke-width="${1.8 / view.k}" cx="${caught.p.x}" cy="${-caught.p.y}" r="${(caught.kind === "point" ? 10 : 6) / view.k}"/>`;
     if (spot) { const p = posAt(s)(spot.at); extra += `<circle class="m-spot" stroke-width="${3 / view.k}" cx="${p.x}" cy="${-p.y}" r="${12 / view.k}"/>`; }
-    drawBackdrop();
+    drawBackdrop(); drawImported();
     viewport.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.k})`);
     viewport.innerHTML = (doc.skeletonFront ? "" : skeletonTag()) + mechanism(s) + extra;
     drawGrid();
@@ -565,6 +565,14 @@ export function start() {
     return g && data && opts.image ? `<image href="${data}" x="${g.x}" y="${-g.y}" width="${g.width}" height="${g.width * g.ratio}" opacity="${g.opacity}" preserveAspectRatio="none"/>` : "";
   };
   const skeletonTag = () => (doc.skeleton && !doc.skeletonOff ? drawSkeleton(doc.skeleton, 1 / view.k) : "");
+  /** in SVG e in primo piano le geometrie importate stanno con il resto; altrimenti hanno un gruppo loro, che non si riscrive a ogni fotogramma */
+  const importedTag = (k?: number) => (doc.skeleton && !doc.skeletonOff ? drawRefs(doc.skeleton, k) : "");
+  let importedKey: unknown = null;
+  function drawImported() {
+    const key = doc.skeletonOff || doc.skeletonFront ? null : doc.skeleton?.refs ?? null;
+    if (key !== importedKey) { importedKey = key; imported.innerHTML = key ? importedTag() : ""; }
+    if (key) imported.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.k})`);
+  }
   let backdropKey = "";
   /** l'immagine può essere grande: si riscrive solo quando cambia, non a ogni fotogramma */
   function drawBackdrop() {
@@ -1531,7 +1539,7 @@ export function start() {
     return [];
   }
   /** ambiente dello scheletro: il meccanismo resta in trasparenza e non si può toccare */
-  function editSkeleton() {
+  function editSkeleton(load = false) {
     if (sim) setMode(false);
     setTool("select"); caught = null;
     $("#toast").classList.remove("show");
@@ -1541,7 +1549,7 @@ export function start() {
       showSkeleton(true);
       syncView(); renderPalette(); refresh(); fit();
       return null;
-    });
+    }, load);
   }
   /** editor di una trasmissione: posizione, diametro e lato di ogni centro, con il meccanismo in trasparenza */
   function editBelt(id: string) {
@@ -2294,14 +2302,14 @@ export function start() {
   function skeletonPalette(): Node[] {
     const k = doc.skeleton, out: Node[] = [title("Scheletro di riferimento"),
       note("Linee, circonferenze, archi, rettangoli e poligoni quotati, su cui posizionare gli elementi. Non entra nel calcolo del moto.")];
-    const stack = el("div", { className: "stack" }, button(k ? "Modifica scheletro" : "Disegna scheletro", editSkeleton, "primary"));
+    const stack = el("div", { className: "stack" }, button(k ? "Modifica scheletro" : "Disegna scheletro", () => editSkeleton(), "primary"), button("Importa DXF…", () => editSkeleton(true)));
     out.push(stack);
     if (!k) return out;
     const n = freedom({ points: [], slots: [], sketch: k, world: true }).dof, count = (v: number, one: string, many: string): string[] => (v ? [`${v} ${v === 1 ? one : many}`] : []);
     stack.append(check("Mostra sul foglio", !doc.skeletonOff, showSkeleton), check("In primo piano", !!doc.skeletonFront, raiseSkeleton));
     const rm = button("Elimina scheletro", () => { edit(() => { delete doc.skeleton; }); renderPalette(); }, "danger");
     stack.append(rm);
-    out.push(note(`${[...count(k.lines.length, "linea", "linee"), ...count(k.circles.length, "circonferenza", "circonferenze"), ...count(k.arcs.length, "arco", "archi"), ...count(k.nodes.filter((x) => x.mark).length, "punto", "punti")].join(", ")}. ${n ? `${n === 1 ? "Manca 1 quota" : `Mancano ${n} quote`} per definirlo del tutto.` : "Definito del tutto."}`),
+    out.push(note(`${[...count(k.lines.length, "linea", "linee"), ...count(k.circles.length, "circonferenza", "circonferenze"), ...count(k.arcs.length, "arco", "archi"), ...count(k.nodes.filter((x) => x.mark).length, "punto", "punti"), ...count(k.refs?.length ?? 0, "geometria importata", "geometrie importate")].join(", ")}. ${!k.nodes.length ? "" : n ? `${n === 1 ? "Manca 1 quota" : `Mancano ${n} quote`} per definirlo del tutto.` : "Definito del tutto."}`),
       note("Sul foglio non si può selezionare né spostare. Aste, cerniere, corsoi e punti si agganciano a estremi, centri, punti medi, quadranti e incroci, poi alle linee. Alt sospende l'aggancio."));
     return out;
   }
@@ -3298,7 +3306,7 @@ export function start() {
     act("select-all", "Seleziona tutto", "Seleziona tutto quello che si vede sul foglio", ICON.selectAll, () => { setTool("select"); sel = new Set([...doc.points, ...doc.links, ...doc.cylinders, ...doc.slots, ...doc.cams, ...doc.belts].map((x) => x.id).filter(sees)); refresh(); }, { keys: [{ key: "a", mod: true }], enabled: any }),
     act("join", "Unisci", "Unisci aste e punti selezionati in un solo corpo rigido", JOIN, join, { keys: [{ key: "u" }], enabled: () => !sim && sel.size > 1 }),
     act("element", "Editor", "Apri l'elemento selezionato nell'Editor: quote e vincoli", `<path d="M3 15 L17 15M3 12v5M17 12v5"/><path d="M5 9 L15 4" stroke-width="4"/>`, () => { const l = pickedLink(), b = pickedBelt(); if (l) editElement(l); else if (b) editBelt(b.id); }, { keys: [{ key: "q" }], enabled: () => !sim && !!(pickedLink() ?? pickedBelt()) }),
-    act("skeleton", "Scheletro", "Disegna o modifica lo scheletro di riferimento", `<path d="M3 17 L10 3 L17 17 Z" stroke-dasharray="3 2"/><circle cx="10" cy="12" r="3.4"/>`, editSkeleton, { keys: [{ key: "k" }] }),
+    act("skeleton", "Scheletro", "Disegna o modifica lo scheletro di riferimento", `<path d="M3 17 L10 3 L17 17 Z" stroke-dasharray="3 2"/><circle cx="10" cy="12" r="3.4"/>`, () => editSkeleton(), { keys: [{ key: "k" }] }),
     act("layers", "Livelli", "Apri o chiudi la finestra dei livelli: nomi, colori, cosa si vede", `<path d="M10 3 L18 7.5 L10 12 L2 7.5 Z"/><path d="M2 11 L10 15.5 L18 11M2 14 L10 18.5 L18 14"/>`, () => showLayerWindow($("#layers-window").hidden), { keys: [{ key: "l" }], enabled: () => true }),
     act("rotate", "Ruota", "Ruota di 90° (la selezione o tutto)", ICON.rotate90, () => transform((p) => ({ x: p.y, y: -p.x }), (a) => a - 90), { keys: [{ key: "r" }], enabled: any }),
     act("mirror-h", "Specchia ↔", "Specchia sinistra ↔ destra (la selezione o tutto)", ICON.mirrorH, () => transform((p) => ({ x: -p.x, y: p.y }), (a) => -a, true), { keys: [{ key: "h" }], enabled: any }),
@@ -3506,7 +3514,7 @@ export function start() {
       "--sel": "#ea580c", "--given": "#b0179a", "--error": "#d92d20", "--s1": "#257de0", "--s2": "#f47230", "--s3": "#00b894", "--s4": "#f2a600", "--s5": "#ee7fac", "--s6": "#008a17", "--s7": "#6a4ce2", "--s8": "#ec4647" };
     const flat = (t: string) => t.replace(/var\((--[\w-]+)\)/g, (_, v: string) => colors[v] ?? "#000000");
     const css = [...document.styleSheets].flatMap((x) => { try { return [...x.cssRules]; } catch { return []; } }).map((r) => r.cssText).filter((t) => /^\.m-/.test(t)).join("\n");
-    send("svg", `<svg xmlns="http://www.w3.org/2000/svg" width="${w.toFixed(2)}mm" height="${h.toFixed(2)}mm" viewBox="${b.x0 - m} ${-b.y1 - m} ${w} ${h}"><style>${flat(css)}</style>${imageTag()}${flat((doc.skeletonFront ? "" : skeletonTag()) + mechanism(s, true))}</svg>\n`, "image/svg+xml");
+    send("svg", `<svg xmlns="http://www.w3.org/2000/svg" width="${w.toFixed(2)}mm" height="${h.toFixed(2)}mm" viewBox="${b.x0 - m} ${-b.y1 - m} ${w} ${h}"><style>${flat(css)}</style>${imageTag()}${flat((doc.skeletonFront ? "" : importedTag(1 / view.k) + skeletonTag()) + mechanism(s, true))}</svg>\n`, "image/svg+xml");
   }
   /** profili delle camme nella posizione mostrata */
   function camOutlines() {
