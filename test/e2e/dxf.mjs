@@ -119,10 +119,10 @@ assert.equal(await page.locator(".m-skel-ref").count(), 0);
 
 // --- Esc chiude la finestra e basta; un file sbagliato lo dice ---
 await page.click("#palette >> text=Modifica scheletro");
-await load(() => page.click(".el-load"));
+await load(() => page.click("#element .el-load"));
 await page.keyboard.press("Escape");
 await page.waitForSelector("dialog", { state: "detached" }); assert.ok(await page.isVisible("#element"));
-const c = page.waitForEvent("filechooser"); await page.click(".el-load");
+const c = page.waitForEvent("filechooser"); await page.click("#element .el-load");
 await (await c).setFiles({ name: "pezzo.dwg.dxf", mimeType: "application/dxf", buffer: Buffer.from("AC1027\0\0\0\0") });
 await page.waitForFunction(() => /DWG/.test(document.querySelector(".el-toast").textContent));
 

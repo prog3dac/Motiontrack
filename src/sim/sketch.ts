@@ -3,7 +3,7 @@
  * Per un elemento il riferimento ha l'origine nel suo primo punto; il secondo può stare in qualunque direzione, e `turn` la conserva;
  * lo scheletro del foglio (`world`) usa le coordinate del foglio e non ha punti propri.
  */
-import { type MBelt, type ConstraintType, degrees, emptySketch, linkOf, type MConstraint, type MechDoc, type MSketch, type MSlot, pointOf, pruneSketch, slotsOf } from "../model/doc";
+import { type MBelt, type ConstraintType, degrees, emptySketch, hasOutline, linkOf, type MConstraint, type MechDoc, type MSketch, type MSlot, pointOf, pruneSketch, slotsOf } from "../model/doc";
 import { meshSpan, tuneGears } from "../model/gears";
 import { type Block, blockJacobian, blockResidual, project, rowBasis } from "./project";
 
@@ -169,6 +169,8 @@ const sane = (s: Shape) => { const r = reader(s), apart = (a: string, b: string)
 
 /** rispetta tutte le quote e i vincoli spostando il meno possibile; `pins` sono i punti trascinati. L'elemento cambia inclinazione solo se serve */
 export function solveShape(s: Shape, pins: ReadonlyMap<string, XY> = new Map()): Shape | null {
+  // parte nuova: finché non ha due fori non c'è niente da risolvere
+  if (!s.world && s.points.length < 2) return s;
   const k = setup(s), x = k.x0, held = new Set<number>();
   for (const [id, p] of pins) { const i = k.pos.get(id); if (i !== undefined) { if (s.world || i > 1) { x[i] = p.x; x[i + 1] = p.y; } held.add(i); held.add(i + 1); } else if (k.rad.has(id)) { x[k.rad.get(id)!] = Math.max(1e-3, p.x); held.add(k.rad.get(id)!); } }
   const tol = 1e-10 * Math.max(10, k.S), step = 0.3 * k.S;
@@ -191,7 +193,7 @@ function turned(s: Shape, t: number): Shape {
 }
 /** l'elemento può girare intero rispetto ai suoi assi senza violare quote e vincoli: la sua inclinazione non dice niente sulla forma */
 export function canTurn(s: Shape): boolean {
-  if (s.world) return false;
+  if (s.world || s.points.length < 2) return false;
   if (!s.sketch.cons.some(onAxes)) return true;
   // in una posizione qualsiasi: con i punti proprio sugli assi una rotazione piccola sembrerebbe sempre permessa
   const k = setup(turned(s, 0.7)), J = k.jac(k.x0), n = 2 * s.points.length;
@@ -318,7 +320,10 @@ export function removeFromShape(s: Shape, ids: ReadonlySet<string>): Shape {
 export function sketchSystem(s: Shape): { x0: Float64Array; res: (x: Float64Array) => number[] } { const k = setup(s); return { x0: k.x0, res: k.res }; }
 /** il corpo è vincolato del tutto: quote e vincoli determinano la posizione di ogni suo punto */
 export function isDefined(doc: MechDoc, link: string): boolean {
-  if (!linkOf(doc, link)?.sketch?.cons.length) return false;
+  const l = linkOf(doc, link);
+  // con un contorno la forma è quella della parte
+  if (l && hasOutline(l)) return true;
+  if (!l?.sketch?.cons.length) return false;
   const s = shapeOf(doc, link), { fixed } = freedom(s);
   return s.points.every((p) => fixed.has(p.id));
 }

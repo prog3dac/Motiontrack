@@ -2,7 +2,7 @@
  * Sistema il disegno dopo che si sono spostati dei punti: gli elementi vincolati del tutto e quelli con asole restano rigidi,
  * quelli vincolati in parte rispettano le loro quote, i perni restano nelle asole e i corsoi sulla loro guida. Le altre aste si adattano.
  */
-import { mergedInto, camOf, corePoints, degrees, guideOf, isCamBody, linksAt, type MechDoc, type MLink, type MShaft, guideLink, linkOf, pointOf, slotOf, slotsOf } from "../model/doc";
+import { hasOutline, mergedInto, camOf, corePoints, degrees, guideOf, isCamBody, linksAt, type MechDoc, type MLink, type MShaft, guideLink, linkOf, pointOf, slotOf, slotsOf } from "../model/doc";
 import { linksOn } from "../model/shafts";
 import { slotPath } from "../model/slots";
 import { camMotion, followerOf } from "./cam";
@@ -17,7 +17,7 @@ export function settle(before: MechDoc, doc: MechDoc, moved: ReadonlySet<string>
   /** corpi vincolati del tutto e, con le loro incognite di costruzione in coda, quelli vincolati in parte */
   const rigid = new Set<string>(), partial = new Map<string, Part>();
   let total = doc.points.length * 2;
-  for (const l of doc.links) if (l.sketch?.cons.length) {
+  for (const l of doc.links) if (l.sketch && (l.sketch.cons.length || hasOutline(l))) {
     const was = linkOf(before, l.id), same = was && was.points.length === l.points.length && was.points.every((p) => l.points.includes(p)) && l.points.every(known);
     if (same && isDefined(before, l.id)) { rigid.add(l.id); continue; }
     const shape = shapeOf(doc, l.id), sys = sketchSystem(shape), count = sys.x0.length - l.points.length * 2, turn = ((l.sketch.turn ?? 0) * Math.PI) / 180;

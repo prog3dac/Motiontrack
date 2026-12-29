@@ -6,6 +6,7 @@
 
 import { nextColor, seatBelts, settleLayers } from "./layers";
 import { alignBelts, beltNet } from "./belts";
+import { mirroredRef, movedRef } from "./refs";
 import { longestTrain, MIN_TEETH } from "./gears";
 import { motorsFromNames, nameMotors } from "./motors";
 import { alignShafts, leaveShafts, nextShaftName, removeShaft, shaftNamed, shaftsFromNames } from "./shafts";
@@ -83,7 +84,7 @@ export interface MSketch {
   circles: { id: string; c: string; r: number; aux?: boolean }[];
   /** arco antiorario da `a` a `b`, centrato in `c` */
   arcs: { id: string; c: string; a: string; b: string; aux?: boolean }[];
-  /** geometrie importate da un DXF, solo nello scheletro */
+  /** geometrie importate da un DXF: riferimenti nello scheletro, contorno della parte in un elemento */
   refs?: MRef[];
   cons: MConstraint[];
 }
@@ -339,6 +340,8 @@ export interface MechDoc {
 }
 
 export const emptySketch = (): MSketch => ({ nodes: [], lines: [], circles: [], arcs: [], cons: [] });
+/** l'elemento porta il contorno di una parte: la sua forma cambia solo nell'Editor */
+export const hasOutline = (l: MLink) => !!l.sketch?.refs?.length;
 export const isEmptySketch = (k: MSketch) => !(k.nodes.length || k.lines.length || k.circles.length || k.arcs.length || k.cons.length || k.refs?.length || k.turn);
 /** andata, sosta, ritorno, sosta */
 export const defaultSteps = (to: number): MotionStep[] => [[1, to], [0.5, to], [1, 0], [0.5, 0]].map(([time, x]) => ({ time: time!, to: x!, profile: "cycloidal" }));
@@ -368,7 +371,7 @@ export const camOf = (d: MechDoc, id: string) => d.cams.find((c) => c.id === id)
 export function isCamBody(d: MechDoc, l: MLink): boolean {
   const c = d.cams.find((x) => x.link === l.id);
   // un'asta quotata è un elemento vero, anche se porta una camma: si deve vedere e poter aprire nell'Editor
-  if (!c || l.points.length !== 2 || l.sketch?.cons.length) return false;
+  if (!c || l.points.length !== 2 || l.sketch?.cons.length || hasOutline(l)) return false;
   const mark = l.points.find((p) => p !== c.pivot)!;
   return pointOf(d, mark)?.kind === "free" && linksAt(d, mark).length === 1 && !cylindersAt(d, mark).length && !guideOf(d, mark) && !loadOf(d, mark) && !pointOf(d, mark)!.trace;
 }
@@ -698,7 +701,7 @@ export function pruneSketch(k: MSketch, outer: ReadonlySet<string>): void {
 }
 /** copia dello schizzo con altri id per punti e asole del corpo */
 export function mapSketch(k: MSketch, m: (id: string) => string): MSketch {
-  return { ...(k.turn === undefined ? {} : { turn: k.turn }), nodes: structuredClone(k.nodes), lines: k.lines.map((l) => ({ ...l, a: m(l.a), b: m(l.b) })), circles: k.circles.map((c) => ({ ...c, c: m(c.c) })),
+  return { ...(k.turn === undefined ? {} : { turn: k.turn }), ...(k.refs ? { refs: k.refs } : {}), nodes: structuredClone(k.nodes), lines: k.lines.map((l) => ({ ...l, a: m(l.a), b: m(l.b) })), circles: k.circles.map((c) => ({ ...c, c: m(c.c) })),
     arcs: k.arcs.map((c) => ({ ...c, a: m(c.a), b: m(c.b), c: m(c.c) })), cons: k.cons.map((c) => ({ ...c, a: m(c.a), ...(c.b === undefined ? {} : { b: m(c.b) }), ...(c.c === undefined ? {} : { c: m(c.c) }) })) };
 }
 
@@ -711,6 +714,7 @@ export function reframeSketch(l: MLink, from: [XY, XY], to: [XY, XY]): void {
   const dx = to[0].x - from[0].x, dy = to[0].y - from[0].y, ox = dx * cs + dy * sn, oy = dy * cs - dx * sn;
   if (Math.hypot(ox, oy) < 1e-9) return;
   for (const n of k.nodes) { n.x -= ox; n.y -= oy; }
+  if (k.refs) k.refs = k.refs.map((r) => movedRef(r, -ox, -oy));
   // spostata l'origine, quello che era riferito alla posizione degli assi non vale più
   k.cons = k.cons.filter((c) => c.type !== "fix" && ![c.a, c.b, c.c].some((r) => r === "X" || r === "Y"));
 }
@@ -722,6 +726,7 @@ export function degrees(t: number): number { const d = (Math.atan2(Math.sin(t), 
 export function mirrorSketch(k: MSketch): void {
   if (k.turn) k.turn = -k.turn;
   for (const n of k.nodes) n.y = -n.y || 0;
+  if (k.refs) k.refs = k.refs.map(mirroredRef);
   for (const c of k.arcs) [c.a, c.b] = [c.b, c.a];
   for (const c of k.cons) {
     if (c.at) c.at[1] = -c.at[1] || 0;
@@ -862,7 +867,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
   if (b && typeof b.image === "string" && /^(data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+|img\d+)$/.test(b.image) && [b.x, b.y, b.width, b.ratio].every(num) && b.width > 0 && b.ratio > 0) {
     d.background = { image: b.image, x: b.x, y: b.y, width: b.width, ratio: b.ratio, opacity: num(b.opacity) ? Math.min(1, Math.max(0.05, b.opacity)) : 0.5 };
   }
-  if (top && r.skeleton) { d.skeleton = readSketch(r.skeleton); const refs = readRefs(r.skeleton); if (refs.length) d.skeleton.refs = refs; if (r.skeletonOff === true) d.skeletonOff = true; if (r.skeletonFront === true) d.skeletonFront = true; }
+  if (top && r.skeleton) { d.skeleton = readSketch(r.skeleton); if (r.skeletonOff === true) d.skeletonOff = true; if (r.skeletonFront === true) d.skeletonFront = true; }
   if (top) {
     const y = arr<MLayer>(r.layers).filter((x) => fresh(x.id)).map((x): MLayer => ({ id: x.id, name: String(x.name ?? x.id).slice(0, 60), ...(typeof x.color === "string" && /^#[0-9a-f]{6}$/i.test(x.color) ? { color: x.color.toLowerCase() } : {}), ...(x.hidden === true ? { hidden: true } : {}) }));
     if (y.length && y.every((x) => x.hidden)) delete y[0]!.hidden;
@@ -899,9 +904,9 @@ function readSketch(raw: unknown): MSketch {
   const r = (raw ?? {}) as Partial<MSketch>, num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
   const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object") as T[] : []);
   const seen = new Set<string>(), fresh = (id: unknown, k: string) => typeof id === "string" && new RegExp(`^${k}\\d+$`).test(id) && !seen.has(id) && !!seen.add(id);
-  const aux = (x: { aux?: boolean }) => (x.aux ? { aux: true } : {}), pair = (v: unknown): v is [number, number] => Array.isArray(v) && num(v[0]) && num(v[1]);
+  const refs = readRefs(raw), aux = (x: { aux?: boolean }) => (x.aux ? { aux: true } : {}), pair = (v: unknown): v is [number, number] => Array.isArray(v) && num(v[0]) && num(v[1]);
   return {
-    ...(num(r.turn) ? { turn: r.turn } : {}),
+    ...(num(r.turn) ? { turn: r.turn } : {}), ...(refs.length ? { refs } : {}),
     nodes: arr<MSketch["nodes"][number]>(r.nodes).filter((n) => num(n.x) && num(n.y) && fresh(n.id, "n")).map((n) => ({ id: n.id, x: n.x, y: n.y, ...(n.mark ? { mark: true } : {}) })),
     lines: arr<MSketch["lines"][number]>(r.lines).filter((l) => fresh(l.id, "r")).map((l) => ({ id: l.id, a: String(l.a), b: String(l.b), ...aux(l) })),
     circles: arr<MSketch["circles"][number]>(r.circles).filter((c) => num(c.r) && c.r > 0 && fresh(c.id, "k")).map((c) => ({ id: c.id, c: String(c.c), r: c.r, ...aux(c) })),

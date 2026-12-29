@@ -115,6 +115,7 @@ circonferenza e i lati uguali. Lo scheletro non aggiunge vincoli né gradi di li
 
 Le geometrie importate da un DXF non entrano nelle equazioni dello scheletro. Coordinate e raggi sono arrotondati a 0,00001 mm.
 Ellissi, spline e cerchi con scale diverse sui due assi diventano spezzate, con uno scarto intorno a 1/8000 dell'ingombro della curva (0,025 mm su 200 mm).
+Nel contorno di un elemento gli estremi a meno di 0,01 mm si considerano uniti, per trovare i bordi chiusi. Il contorno non entra nel calcolo di moto e forze.
 Rendendole quotabili, gli estremi a meno di 0,00003 mm diventano lo stesso punto.
 
 ## Movimento voluto

@@ -425,3 +425,6 @@ dialog.dialog::backdrop { background: color-mix(in srgb, var(--text) 35%, transp
 .dxf-layers small { color: var(--muted); }
 .dxf footer { display: flex; justify-content: flex-end; gap: 8px; }
 @media (max-width: 760px) { .dxf-body { grid-template-columns: 1fr; overflow-y: auto; } .dxf-view { height: 30vh; } .dxf-side { max-height: none; } }
+
+/* parti con il contorno importato: il pieno lascia intravedere quello che c'è sotto */
+.m-part { fill: var(--body); fill-opacity: .8; stroke: none; }

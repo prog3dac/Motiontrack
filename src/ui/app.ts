@@ -2,7 +2,7 @@
 import readmeText from "../../docs/manuale/README.md?raw";
 import calcoliText from "../../docs/manuale/calcoli.md?raw";
 import { EXAMPLES } from "../examples";
-import {
+import { degrees, hasOutline,
   addCam, addCamBody, addCylinder, addMotion, addSlide, retagCylinder, AXIS_LIMITS, defaultSteps, driverIds, driverName, type MAxis, type MMotion, type MotionStep, type MMotor, motionOf, isTied, motorMates, sourceIds, sameTarget, isDriving, motionDrivers, releaseDriver, slideAt, targetId, targetName, camOf, defaultLaw, isCamBody, type CamType, type MCam, type MCamStep, addGroundGuide, addLink, addPoint, addSlot, corePoints, cylinderOf, defaultProgram, dist, emptyDoc, freePoints, guideLink, guideOf, heldPoints, isEmptySketch, linkOf, linksAt, loadOf, mergedInto, mergePoints, type MBelt, type MBeltWheel, type MCylinder,
   type MechDoc, mergeDoc, type MGuide, type MLayer, type MLink, type MPoint, type MShaft, mirrorSketch, type MSlot, newId, pointOf, type Profile, type Program, prune, putInSlot, reframeSketch, removeItems, setLoad, slotEnds, slotOf, slotsOf, usedPoints,
 } from "../model/doc";
@@ -32,7 +32,10 @@ import { beltHolds, follow, freedom, turnBelt, holds, isDefined, isSet, missing,
 import { resample, type Solution, solutionCurve, synthesize } from "../sim/synthesis";
 import { basePair, localOf } from "../sim/system";
 import { barHtml, canRun, type Command, commandForKey, ICON, keyLabel } from "./commands";
-import { elementOpen, openBelt, openElement, openSkeleton } from "./element";
+import { geometries, pickDxf } from "./dxfdialog";
+import { elementOpen, openBelt, openElement, openPart, openSkeleton } from "./element";
+import { MAX_PART, withIds } from "../model/dxfread";
+import { isInside, outlineOf } from "../model/refs";
 import { initPwa } from "./pwa";
 import { Graph, QUANTITIES, type Quantity, type Series, valuesOf } from "./graph";
 import { type Card, hideInfo, hoverSheet, initInfo, setInfo } from "./hover";
@@ -44,7 +47,7 @@ import { refuse, type Rule, whatIs } from "../model/rules";
 import { closeMenu, isRight, listing, type MenuGroups, type MenuItem, openMenu } from "./menu";
 import { initNews, openNews } from "./news";
 import { MODULE_STEP, type StepOptions, stepOf, stepSeries, withSteps } from "./steps";
-import { beltExtent, bounds, camExtent, drawMechanism, followerShape, drawRefs, drawSkeleton, fmt, hull, type Pt, thumbnail } from "./render";
+import { beltExtent, bounds, camExtent, drawMechanism, followerShape, drawRefs, drawSkeleton, fmt, hull, partExtent, partFrame, type Pt, thumbnail } from "./render";
 import { deleteDraft, deleteProject, download, leftDrafts, listProjects, loadDraft, loadInfo, loadPaletteHidden, loadProject, newProjectId, openElsewhere, persistent, projectStamp, readDraft, readFile, saveDraft, saveInfo, savePaletteHidden, saveProject } from "./storage";
 
 const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -106,7 +109,7 @@ export function start() {
   let undo: string[] = [], redo: string[] = [];
   let info: Analysis = analyse(doc), cycle: Cycle | null = null;
   const view = { x: 0, y: 0, k: 2 };
-  const opts = { grid: true, snap: true, traces: true, names: true, lengths: true, vectors: true, loads: true, pitch: true, image: true, ghost: false, tints: true, tags: true, info: loadInfo() };
+  const opts = { grid: true, snap: true, traces: true, names: true, lengths: true, vectors: true, loads: true, pitch: true, outlines: true, image: true, ghost: false, tints: true, tags: true, info: loadInfo() };
   let pending: { from: Pt; id: string | null; link: string | null; slot?: string; to: Pt; downAt: Pt } | null = null;
   let forcesCache: { c: Cycle | null; f: Forces | null } = { c: null, f: null };
   /** variante con cui si confronta: è solo una scelta di vista, non entra nel file */
@@ -275,11 +278,12 @@ export function start() {
   function respectSketches(before: MechDoc): boolean {
     const no = (t: string) => { toast(t); return false; };
     const moved = new Set(doc.points.filter((p) => { const o = pointOf(before, p.id); return o && dist(o, p) > 1e-9; }).map((p) => p.id));
-    if (moved.size && (doc.slots.length || doc.guides.some((g) => g.on.type === "link") || doc.links.some((l) => l.sketch?.cons.length))) settle(before, doc, moved);
+    if (moved.size && (doc.slots.length || doc.guides.some((g) => g.on.type === "link") || doc.links.some((l) => l.sketch?.cons.length || hasOutline(l)))) settle(before, doc, moved);
     for (const o of before.links) {
       const l = linkOf(doc, o.id);
       // un elemento quotato si può eliminare intero, non a pezzi
-      if (!l || !o.sketch?.cons.length) continue;
+      if (!l || !o.sketch || !(o.sketch.cons.length || hasOutline(o))) continue;
+      if (hasOutline(o) && hasOutline(l) && (shapeChange(before, doc, o.id) > 1e-5 || JSON.stringify(slotsOf(before, o.id)) !== JSON.stringify(slotsOf(doc, o.id)))) return no(`${nameOf(o.id, before).replace(/^./, (c) => c.toUpperCase())}: ha il contorno di una parte. Per modificarlo aprilo nell'Editor`);
       const name = nameOf(o.id, before).replace(/^./, (c) => c.toUpperCase()), full = isDefined(before, o.id);
       if (o.sketch.cons.some((c) => !l.sketch?.cons.some((x) => x.id === c.id))) return no(`${name}: ci sono quote o vincoli su quello che vuoi togliere. Toglili prima nell'Editor`);
       if (full && (shapeChange(before, doc, o.id) > 1e-5 || JSON.stringify(slotsOf(before, o.id)) !== JSON.stringify(slotsOf(doc, o.id)))) return no(`${name}: vincolato del tutto. Per modificarlo cambia o togli una quota nell'Editor`);
@@ -385,7 +389,7 @@ export function start() {
     render();
   }
   function fit() {
-    const pts: Pt[] = [...shown(doc.points), ...camExtent({ ...doc, cams: shown(doc.cams) }), ...beltExtent({ ...doc, belts: shown(doc.belts) }), ...goal.pts, ...(doc.skeleton && !doc.skeletonOff ? skeletonExtent(doc.skeleton) : [])];
+    const pts: Pt[] = [...shown(doc.points), ...camExtent({ ...doc, cams: shown(doc.cams) }), ...beltExtent({ ...doc, belts: shown(doc.belts) }), ...(opts.outlines ? partExtent(shown(doc.links), posAt(sample())) : []), ...goal.pts, ...(doc.skeleton && !doc.skeletonOff ? skeletonExtent(doc.skeleton) : [])];
     if (!pts.length && doc.background) { const g = doc.background; pts.push({ x: g.x, y: g.y }, { x: g.x + g.width, y: g.y - g.width * g.ratio }); }
     if (cycle) { const at = shown(doc.points).map((p) => cycle!.index.get(p.id)! * 2); for (const s of cycle.samples) for (const i of at) pts.push({ x: s.q[i]!, y: s.q[i + 1]! }); }
     const b = bounds(pts), H = canvas.clientHeight, box = $("#layers-window");
@@ -441,6 +445,7 @@ export function start() {
         d = Math.min(d, Math.hypot(w.x - a.x - t * (b.x - a.x), w.y - a.y - t * (b.y - a.y)));
         if ((b.x - a.x) * (w.y - a.y) - (b.y - a.y) * (w.x - a.x) < 0) inside = false;
       });
+      if (!inside && opts.outlines && hasOutline(l)) { const { o, turn } = partFrame(l, pos), x = w.x - o.x, y = w.y - o.y, cs = Math.cos(turn), sn = Math.sin(turn); inside = d > 5 / view.k && isInside(outlineOf(l.sketch!.refs!).polys, { x: x * cs + y * sn, y: y * cs - x * sn }); }
       if (inside || d < 9 / view.k) found.push({ l, d: inside ? 5 / view.k : d });
     }
     return found.sort((a, b) => a.d - b.d).map((f) => f.l);
@@ -526,7 +531,7 @@ export function start() {
     return faint + drawMechanism(doc, posAt(s), {
       turn,
       k: 1 / view.k, show: seen, frames: !offKinds.has("support"), sel: forFile ? undefined : lit ? new Set([lit, ...linksOn(doc, lit).map((l) => l.id)]) : spot ? new Set([...sel, ...(spot.type === "hinge" ? [spot.element, ...spot.others] : spot.type === "motor" ? [spot.link] : [])]) : sel, bad: forFile ? undefined : bad, names: opts.names, tags: opts.tags, lengths: opts.lengths && !s,
-      traces: traces(), vectors: vectors(s), travel: travels(), loads: opts.loads, pitch: opts.pitch, locks: !s && !forFile, motions: !forFile, over: doc.skeletonFront ? `<g class="m-skel-front">${importedTag(forFile ? 1 / view.k : undefined)}${skeletonTag()}</g>` : "", tints: opts.tints ? tints : undefined,
+      traces: traces(), vectors: vectors(s), travel: travels(), loads: opts.loads, pitch: opts.pitch, outlines: opts.outlines, locks: !s && !forFile, motions: !forFile, over: doc.skeletonFront ? `<g class="m-skel-front">${importedTag(forFile ? 1 / view.k : undefined)}${skeletonTag()}</g>` : "", tints: opts.tints ? tints : undefined,
       colors: new Map(doc.points.filter((p) => p.trace).map((p) => [p.id, colorOf(p.id)])),
     });
   }
@@ -704,7 +709,7 @@ export function start() {
   function measureFields(l: MLink, short = false): Node[] {
     const [a, b] = basePair(doc, l.id), A = pointOf(doc, a)!, B = pointOf(doc, b)!, out: Node[] = [];
     const name = `${A.name}–${B.name}`, others = corePoints(doc, l).filter((id) => id !== a && id !== b);
-    const s = l.sketch?.cons.length ? shapeOf(doc, l.id) : null, full = !!s && isDefined(doc, l.id), framed = a === l.points[0] && b === l.points[1];
+    const s = l.sketch?.cons.length || hasOutline(l) ? shapeOf(doc, l.id) : null, full = !!s && isDefined(doc, l.id), framed = a === l.points[0] && b === l.points[1];
     const change = (to: Shape | null) => { const no = to ? putShape(l.id, to) : "Le quote e i vincoli dell'elemento non permettono questa misura"; if (no) toast(no); return !no; };
     const title = short ? linkTitle(l) : `Lunghezza ${name}`;
     if (s && (full || isSet(s, a, b))) out.push(fixedField(title, lengthOf(l)));
@@ -721,6 +726,7 @@ export function start() {
   }
   /** quanto è vincolato un elemento, in una riga */
   function sketchNote(l: MLink) {
+    if (hasOutline(l)) return note(`Ha il contorno di una parte (${geometries(l.sketch!.refs!.length)}): la forma si cambia solo nell'Editor.`);
     const n = l.sketch?.cons.length ? missing(shapeOf(doc, l.id)) : -1;
     return note(n < 0 ? "Senza quote né vincoli: si ridimensiona trascinandone i punti." : n ? `Vincolato in parte: ${n === 1 ? "manca 1 quota" : `mancano ${n} quote`}. Si può cambiare solo quello che è libero.` : "Vincolato del tutto: per modificarlo cambia o togli una quota nell'Editor.");
   }
@@ -1579,6 +1585,26 @@ export function start() {
       return no;
     });
   }
+  /** parte nuova da un DXF: nell'Editor si mettono i fori, poi arriva sul foglio accanto a quello che c'è */
+  function importPart() {
+    if (sim) setMode(false);
+    pickDxf(MAX_PART, (list) => {
+      $("#toast").classList.remove("show");
+      openPart(doc, withIds(list), (s) => {
+        const src = emptyDoc(), id = "l1", turn = degrees(Math.atan2(s.points[1]!.y, s.points[1]!.x));
+        src.points = s.points.map((p) => ({ id: p.id, name: p.name, x: p.x, y: p.y, kind: "free", trace: false }));
+        src.links = [{ id, name: "1", points: s.points.map((p) => p.id), sketch: { ...s.sketch, turn } }];
+        src.slots = s.slots.map((k) => ({ ...k, link: id }));
+        edit(() => {
+          const pos = (p: string) => pointOf(doc, p)!, a = bounds([...doc.points, ...partExtent(doc.links, pos)]), b = bounds([...src.points, ...partExtent(src.links, (p) => pointOf(src, p)!)])!;
+          mergeDoc(doc, src, a ? Math.ceil((a.x1 - b.x0 + 30) / 10) * 10 : 0, 0);
+          sel = new Set([doc.links[doc.links.length - 1]!.id]);
+        });
+        setTool("select"); refresh(); fit();
+        return null;
+      });
+    }, toast);
+  }
   /** chi si sposta quando cambiano i denti: si dice prima */
   function gearNote(b: MBelt, lead?: MBeltWheel): Node {
     const name = (w: MBeltWheel) => pointOf(doc, w.point)!.name, still = lead ?? b.wheels[0]!, idle = b.wheels.filter((w) => !w.link), locked = b.wheels.filter((w) => pointOf(doc, w.point)!.locked);
@@ -2025,6 +2051,7 @@ export function start() {
       lever.value = camLever ? "1" : ""; lever.setAttribute("aria-label", "Cedente della camma nuova"); lever.onchange = () => { camLever = !!lever.value; };
       box.replaceChildren(el("div", { className: "palette-title", textContent: "Elementi" }), grid,
         ...(tool === "cam" ? [el("label", { className: "field cam-kind" }, el("span", { textContent: "Tipo di camma" }), kinds), el("label", { className: "field cam-kind" }, el("span", { textContent: "Cedente" }), lever)] : []),
+        button("Parte da DXF…", importPart, "el-load"),
         note("Per un corpo con più di due punti: seleziona aste e punti e premi Unisci (U)."),
         note("Le misure libere si cambiano nel pannello a destra: le altre aste restano uguali."),
         note("Scheletro (K): linee, archi e circonferenze quotate a cui agganciare gli elementi."),
@@ -3236,7 +3263,7 @@ export function start() {
   function join() {
     const ids = [...selPoints()], links = [...sel].filter((id) => linkOf(doc, id));
     if (ids.length < 2) { toast("Seleziona almeno due punti o due aste"); return; }
-    if (links.some((id, i) => (i ? linkOf(doc, id)!.sketch?.cons.length : isDefined(doc, id)))) { toast("Un elemento quotato non si può unire: togli prima le sue quote nell'Editor"); return; }
+    if (links.some((id, i) => (i ? linkOf(doc, id)!.sketch?.cons.length || hasOutline(linkOf(doc, id)!) : isDefined(doc, id)))) { toast("Un elemento quotato o con un contorno non si può unire: togli prima le quote o il contorno nell'Editor"); return; }
     edit(() => {
       const keep = links.length ? linkOf(doc, links[0]!)! : null;
       const motors = doc.motors.filter((m) => !m.belt);
@@ -3506,7 +3533,7 @@ export function start() {
     if (anchor) box.querySelector(`[id="${CSS.escape(anchor)}"]`)?.scrollIntoView();
   }
   function exportSvg() {
-    const pts: Pt[] = [...shown(doc.points), ...traces().flatMap((t) => t.points)], s = sample(), pos = posAt(s), b = bounds([...pts, ...beltExtent({ ...doc, belts: shown(doc.belts) }), ...camExtent({ ...doc, cams: shown(doc.cams) }), ...shown(doc.points).map((p) => pos(p.id)), ...(doc.skeleton && !doc.skeletonOff ? skeletonExtent(doc.skeleton) : [])]);
+    const pts: Pt[] = [...shown(doc.points), ...traces().flatMap((t) => t.points)], s = sample(), pos = posAt(s), b = bounds([...pts, ...beltExtent({ ...doc, belts: shown(doc.belts) }), ...camExtent({ ...doc, cams: shown(doc.cams) }), ...shown(doc.points).map((p) => pos(p.id)), ...(opts.outlines ? partExtent(shown(doc.links), pos) : []), ...(doc.skeleton && !doc.skeletonOff ? skeletonExtent(doc.skeleton) : [])]);
     if (!b) return;
     const m = 50 / view.k, w = b.x1 - b.x0 + 2 * m, h = b.y1 - b.y0 + 2 * m;
     // il file non ha il foglio di stile: si scrivono i colori effettivi del tema chiaro
@@ -3636,7 +3663,7 @@ export function start() {
   initNews();
   $("#cmdbar").innerHTML = barHtml(commands, LAYOUT);
   for (const [id, icon] of [["zoom-out", ICON.zoomOut], ["zoom-in", ICON.zoomIn], ["fit", ICON.fit]] as const) $(`#view-tools [data-act="${id}"]`).innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${icon}</svg>`;
-  const labels: [keyof typeof opts, string][] = [["grid", "Griglia"], ["snap", "Aggancio alla griglia (Alt lo sospende)"], ["traces", "Traiettorie"], ["pitch", "Percorso dell'asse del rullo nelle camme"], ["names", "Nomi dei punti"], ["tags", "Sigle di motori, alberi ed elementi"], ["lengths", "Lunghezze delle aste"], ["vectors", "Vettori velocità in Simula"], ["loads", "Carichi"], ["image", "Immagine di sfondo"], ["tints", "Colori dei livelli"], ["ghost", "Elementi nascosti in trasparenza"], ["info", "Informazioni al passaggio del mouse"]];
+  const labels: [keyof typeof opts, string][] = [["grid", "Griglia"], ["snap", "Aggancio alla griglia (Alt lo sospende)"], ["traces", "Traiettorie"], ["pitch", "Percorso dell'asse del rullo nelle camme"], ["outlines", "Contorni delle parti"], ["names", "Nomi dei punti"], ["tags", "Sigle di motori, alberi ed elementi"], ["lengths", "Lunghezze delle aste"], ["vectors", "Vettori velocità in Simula"], ["loads", "Carichi"], ["image", "Immagine di sfondo"], ["tints", "Colori dei livelli"], ["ghost", "Elementi nascosti in trasparenza"], ["info", "Informazioni al passaggio del mouse"]];
   syncView = () => $("#view-filter-body").replaceChildren(...labels.map(([k, t]) => check(t, opts[k], (v) => { opts[k] = v; if (k === "info") { setInfo(v); saveInfo(v); } if (k === rail) renderPalette(); refresh(); })), ...(doc.skeleton ? [check("Scheletro di riferimento", !doc.skeletonOff, showSkeleton), check("Scheletro in primo piano", !!doc.skeletonFront, raiseSkeleton)] : []));
   syncView();
   const d = loadDraft();

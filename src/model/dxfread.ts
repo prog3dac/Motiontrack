@@ -21,6 +21,8 @@ export interface DxfFile {
 }
 /** oltre, il foglio diventa lento */
 export const MAX_REFS = 20000;
+/** contorno di un elemento: si ridisegna a ogni fotogramma */
+export const MAX_PART = 3000;
 const MAX_ITEMS = 200000;
 export const UNITS: [string, number][] = [["Millimetri", 1], ["Centimetri", 10], ["Metri", 1000], ["Pollici", 25.4], ["Piedi", 304.8]];
 const INSUNITS: Record<number, number> = { 1: 25.4, 2: 304.8, 4: 1, 5: 10, 6: 1000 };
