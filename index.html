@@ -124,6 +124,7 @@
       <header><h2 id="projects-title">Progetti</h2><button data-act="close-dialog" class="icon" aria-label="Chiudi">✕</button></header>
       <p id="store-label" class="store-label"></p>
       <ul id="projects-list"></ul>
+      <div id="drafts-left" hidden><h3>Bozze non salvate di schede chiuse</h3><ul id="drafts-list"></ul></div>
     </div>
   </div>
   <div id="manual-dialog" class="overlay" hidden>
@@ -155,6 +156,10 @@
     <span>È pronta una versione nuova di Motiontrack.</span>
     <button id="update-now" class="primary">Aggiorna</button>
     <button id="update-later" class="icon" aria-label="Più tardi" title="Più tardi: si aggiorna alla prossima apertura">✕</button>
+  </div>
+  <div id="draft-bar" class="update-bar warn" role="alert" hidden>
+    <span>La memoria del browser è piena: le ultime modifiche si perdono chiudendo la pagina.</span>
+    <button data-act="export" class="primary">Esporta il file</button>
   </div>
   <div id="toast" role="status" aria-live="polite"></div>
 </div>

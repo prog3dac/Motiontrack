@@ -7,8 +7,8 @@ import { netSource } from "../model/chain";
 import type { Issue } from "./analysis";
 import { type CamMotion, camMotion, camReport, pressLimit } from "./cam";
 import { camSteps } from "./camlaw";
-import { computeCycle, type Cycle, linkValue, sampleAt, type Sample, unwrap, withBase } from "./cycle";
-import { lawTime, targetLaw } from "./drive";
+import { COARSE, coarseness, computeCycle, type Cycle, linkValue, sampleAt, type Sample, unwrap, withBase } from "./cycle";
+import { isSteady, lawTime, targetLaw } from "./drive";
 import type { Forces } from "./forces";
 import { buildSystem, type DriverType, Factor, jacobian, solvePosition, type System } from "./system";
 
@@ -78,6 +78,18 @@ function det(m: number[][]): number {
 }
 
 const num = (x: number, dec = 1) => x.toFixed(dec).replace(".", ",");
+
+/** avvisi sulla durata del ciclo: azionamenti che non tornano insieme alla partenza, o troppo diversi tra loro */
+export function checkCycle(doc: MechDoc, c: Cycle): Issue[] {
+  if (c.stop !== null || c.limits) return [];
+  const out: Issue[] = [], ids = driverIds(doc), names = ids.map((id) => driverName(doc, id)).join(", "), deg = coarseness(doc, c), turning = doc.motors.filter((m) => isSteady(doc, m)).length;
+  if (deg > COARSE * 1.05) out.push({ level: "warning", ids, text: `${turning > 1 ? "Le velocità degli azionamenti" : "Le durate degli azionamenti"} sono molto diverse: tra un istante calcolato e il successivo il motore più veloce gira di ${num(deg, 0)}°. Massimi e traiettorie sono approssimati: avvicina le velocità o simula le parti in fogli separati.` });
+  // con le trasmissioni l'avviso c'è già e parla dei rapporti
+  if (!c.closed && !doc.belts.length) out.push({ level: "warning", ids, text: ids.length > 1
+    ? `${names} non tornano insieme alla partenza in un tempo ragionevole: si vedono i primi ${num(c.period, 1)} s e alla ripetizione c'è un salto. Scegli velocità o durate in un rapporto semplice, per esempio 30 e 60 g/min.`
+    : "Dopo più giri il meccanismo non torna alla posizione di partenza: alla ripetizione c'è un salto. Di solito passa da un punto morto: cambia un po' le misure." });
+  return out;
+}
 
 /** avvisi che si possono dare solo a ciclo calcolato: movimenti irraggiungibili, punti morti del comando, limiti degli assi */
 export function checkDrives(doc: MechDoc, c: Cycle, forces: Forces | null = null): Issue[] {

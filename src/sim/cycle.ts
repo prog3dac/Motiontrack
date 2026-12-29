@@ -2,11 +2,12 @@
  * Calcolo del ciclo completo: posizioni, velocità e accelerazioni a passo costante di manovella.
  * Se il meccanismo arriva a fine corsa il motore inverte, e il ciclo va avanti e indietro.
  */
-import { activeMotions, cylinderOf, linkOf, type MCam, type MechDoc, type MotionStep, motionOf, type MMotor, type MPoint, pointOf, working } from "../model/doc";
+import { activeMotions, cylinderOf, driverName, linkOf, type MCam, type MechDoc, type MotionStep, motionDrivers, motionOf, type MMotor, type MPoint, pointOf, working } from "../model/doc";
+import { drivenBy } from "../model/chain";
 import { motorGroups } from "../model/motors";
-import { linksOn, motorOn, shaftLinks } from "../model/shafts";
+import { linksOn, motorAt, motorOn, shaftLinks } from "../model/shafts";
 import { camDir, camPath } from "./cam";
-import { derivedCurve } from "./camlaw";
+import { camLaw, derivedCurve } from "./camlaw";
 import { isSteady, lawTime, mainMotor, moveTime, programTime } from "./drive";
 import { basePair, buildSystem, localOf, type Override, solveMotion, solvePosition, type System, tangent, type Turns } from "./system";
 
@@ -20,6 +21,8 @@ export interface Sample {
   q: Float64Array;
   v: Float64Array;
   a: Float64Array;
+  /** entro 3° da un punto di cambio, dove le aste sono allineate: in un modello rigido lì le forze non sono definite */
+  weak?: true;
 }
 export interface Cycle {
   samples: Sample[];
@@ -40,7 +43,7 @@ export interface Cycle {
   turns: Turns;
 }
 
-interface Pose { t: number; q: Float64Array; v: Float64Array; a: Float64Array; singular: boolean }
+interface Pose { t: number; q: Float64Array; v: Float64Array; a: Float64Array; singular: boolean; pivot: number }
 
 const maxDiff = (a: Float64Array, b: Float64Array) => { let m = 0; for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i]! - b[i]!)); return m; };
 const pose = (s: System, q: Float64Array, t: number): Pose => ({ t, q, ...solveMotion(s, q, t) });
@@ -103,6 +106,23 @@ function smooth(poses: Pose[]) {
   });
 }
 
+/**
+ * Pose entro `near` passi da un punto di cambio. Il punto può cadere tra due campioni: lo si riconosce perché la distanza
+ * dalla singolarità scende verso zero e risale in proporzione agli angoli, e il campione più vicino sta sotto la metà dei due accanto.
+ */
+function changePoints(poses: Pose[], near: number, closed: boolean): Set<number> {
+  const n = poses.length - 1, out = new Set<number>(), at = (i: number) => poses[closed ? (i + n) % n : Math.min(n, Math.max(0, i))]!.pivot;
+  if (n < 12) return out;
+  const mid = poses.map((p) => p.pivot).sort((a, b) => a - b)[n >> 1]!;
+  for (let i = 0; i <= n; i++) {
+    const p = at(i), a = at(i - 1), b = at(i + 1);
+    if (!(p < 0.1 * mid && p <= a && p <= b && p <= 0.3 * (a + b))) continue;
+    for (let k = -near; k <= near; k++) { const j = i + k; if (closed) out.add(((j % n) + n) % n); else if (j >= 0 && j <= n) out.add(j); }
+  }
+  if (out.has(0) && closed) out.add(n);
+  return out.size > n / 2 ? new Set() : out;
+}
+
 /** durata comune: quante volte ripetere il ciclo più lungo perché tutti finiscano insieme; null se non basta il limite */
 function repeats(periods: number[], limit: number): number | null {
   const T = Math.max(...periods);
@@ -110,7 +130,29 @@ function repeats(periods: number[], limit: number): number | null {
   return null;
 }
 /** passo più grande accettato quando i rapporti allungano il ciclo, in gradi dell'albero più veloce */
-const COARSE = 6, MAX_STEPS = 6000;
+export const COARSE = 6;
+const MAX_STEPS = 6000;
+/** passi in ogni tratto di una camma: il massimo dell'accelerazione si trova a meno dell'1% */
+const CAM_STEPS = 24;
+/** passo che serve ai tratti brevi delle camme, s */
+function camStep(doc: MechDoc): number {
+  return Math.min(Infinity, ...doc.cams.map((c) => {
+    const law = camLaw(doc, c);
+    if (typeof law === "string") return Infinity;
+    // i tratti in cui l'alzata non cambia non hanno massimi
+    const steps = law.own ? c.law.filter((s, i, l) => s.to !== (c.linear && !i ? 0 : l[(i + l.length - 1) % l.length]!.to)).map((s) => s.deg) : law.steps, least = Math.min(...steps) / CAM_STEPS;
+    if (!c.linear) {
+      const m = motorAt(doc, c.link), by = m || !doc.belts.length ? null : drivenBy(doc, linkOf(doc, c.link)?.shaft ?? "");
+      if (m && isSteady(doc, m)) return least / (6 * Math.abs(m.rpm));
+      if (by && isSteady(doc, by.motor)) return least / (6 * Math.abs(by.motor.rpm * by.ratio));
+      if (m?.swing && !m.law) return (least * Math.min(m.swing.program.out, m.swing.program.back)) / Math.abs(m.swing.angle);
+      return Infinity;
+    }
+    // la piastra percorre in una corsa al più l'intera legge
+    const all = c.law.reduce((t, s) => t + s.deg, 0), moves = [...doc.cylinders.map((y) => (y.axis ? moveTime(y.axis.law) : Math.min(y.program.out, y.program.back))), ...doc.slides.map((y) => moveTime(y.axis.law))];
+    return moves.length ? (Math.min(...moves) * least) / all : Infinity;
+  }));
+}
 /** tempo dopo cui un albero trascinato torna dov'era: con un moto a posizioni può servire ripeterlo */
 function lawPeriod(m: MMotor): number {
   const T = lawTime(m.law!), x = m.law![m.law!.length - 1]!.to / 360;
@@ -153,8 +195,9 @@ export function computeCycle(whole: MechDoc, degStep = 1): Cycle | null {
   if (periods.some((p) => !(p > 0))) return null;
   // un grado del motore più veloce, e almeno 60 passi per ogni corsa a programma
   const fine = Math.min(...rpms.map((r) => degStep / (6 * r)), ...programs.map((p) => p.move / 60), ...sweeps);
-  const longest = Math.max(...periods), limit = doc.belts.length ? Math.max(20, Math.floor((MAX_STEPS * COARSE * fine) / longest)) : 20, T = longest * (repeats(periods, limit) ?? 20);
-  let perT = Math.min(MAX_STEPS, Math.max(24, Math.round(T / fine)));
+  // se i cicli non tornano mai insieme se ne mostrano fino a 20, meno se il passo diventerebbe troppo grande
+  const longest = Math.max(...periods), room = Math.floor((MAX_STEPS * COARSE * fine) / longest), T = longest * (repeats(periods, Math.max(20, room)) ?? Math.min(20, Math.max(1, room)));
+  let perT = Math.min(MAX_STEPS, Math.max(24, Math.round(T / (degStep > 1 ? fine : Math.min(fine, camStep(doc))))));
   let dt = T / perT;
   const main = mainMotor(doc), deg = main ? Math.abs(main.rpm) * 6 : 0;
   const xy = 2 * doc.points.length, same = (p: Pose) => maxDiff(p.q.subarray(0, xy), s.q0) < 1e-5 * s.size;
@@ -181,9 +224,10 @@ export function computeCycle(whole: MechDoc, degStep = 1): Cycle | null {
   }
   if (!fwd.blocked) {
     smooth(fwd.poses);
+    const closed = same(fwd.poses[fwd.poses.length - 1]!), weak = changePoints(fwd.poses, Math.max(1, Math.ceil(deg ? 3 / (deg * dt) - 1e-6 : fwd.poses.length / 120)), closed);
     return {
-      samples: fwd.poses.map((p) => ({ t: p.t, drive: p.t, angle: p.t * deg, q: p.q, v: p.v, a: p.a })),
-      period: T * turns, closed: same(fwd.poses[fwd.poses.length - 1]!), limits: null, stop: null, slotEnd: [], byAngle: !!main, index: s.index, turns: s.turns,
+      samples: fwd.poses.map((p, i) => ({ t: p.t, drive: p.t, angle: p.t * deg, q: p.q, v: p.v, a: p.a, ...(weak.has(i) ? { weak: true as const } : {}) })),
+      period: T * turns, closed, limits: null, stop: null, slotEnd: [], byAngle: !!main, index: s.index, turns: s.turns,
     };
   }
   // un motore continuo ha due fine corsa; un programma parte dalla posizione disegnata e si ferma dove si blocca
@@ -203,6 +247,28 @@ export function computeCycle(whole: MechDoc, degStep = 1): Cycle | null {
     slotEnd: [...new Set([fwd.last, back.last].flatMap((p) => (p ? s.stops.filter((x) => x.margin(p.q) < 1e-3 * s.size).map((x) => x.point) : [])))],
     limits: programs.length ? null : { min: back.end * deg, max: fwd.end * deg }, stop: programs.length ? fwd.end : null, index: s.index, turns: s.turns,
   };
+}
+
+/** gradi che l'albero più veloce percorre tra due campioni */
+export const coarseness = (doc: MechDoc, c: Cycle) => (c.period / (c.samples.length - 1)) * 6 * Math.max(0, ...working(doc).motors.filter((m) => isSteady(doc, m)).map((m) => Math.abs(m.rpm)));
+
+/** perché il meccanismo non parte dalla posizione disegnata, e quali elementi guardare */
+export function whyStuck(whole: MechDoc): { text: string; ids: string[] } {
+  const doc = working(whole), steady = doc.motors.filter((m) => isSteady(doc, m)), rpms = steady.map((m) => Math.abs(m.rpm));
+  const list = (ids: string[]) => ids.map((id) => driverName(doc, id).replace(/^Attuatore/, "l'attuatore").replace(/^(Motore|Cilindro)/, (x) => `il ${x.toLowerCase()}`)).join(" e "), many = (ids: string[], one: string, more: string) => (ids.length > 1 ? more : one);
+  if (rpms.length > 1 && Math.max(...rpms) > 100 * Math.min(...rpms)) return { text: `Le velocità sono troppo diverse per calcolare un ciclo comune: le danno ${list(steady.map((m) => m.id))}. Avvicinale, oppure simula le due parti in fogli separati.`, ids: steady.map((m) => m.id) };
+  const s = buildSystem(doc), first = s.rows.length - s.motorRows, all = s.drivers.map((d) => d.id), start = pose(s, s.q0, 0);
+  const moves = [...rpms.map((r) => 60 / r), ...doc.cylinders.map((y) => programTime(y.program)), ...doc.slides.map((y) => lawTime(y.axis.law)), ...activeMotions(doc).map((m) => lawTime(m.law))], dt = Math.min(...moves) / 360;
+  const end = s.stops.filter((x) => x.margin(s.q0) < 1e-3 * s.size).map((x) => pointOf(doc, x.point)!);
+  if (end.length) return { text: `Il meccanismo non parte: il perno ${end.map((p) => p.name).join(", ")} è già in fondo alla sua asola. Spostalo, o allunga l'asola.`, ids: end.map((p) => p.id) };
+  // un azionamento alla volta, togliendo gli altri
+  const alone = (k: number, dir: number) => { const w: System = { ...s, rows: s.rows.filter((_, i) => i < first || i === first + k) }; return !!step(w, pose(w, s.q0, 0), dir * dt, []); };
+  const bad = activeMotions(doc).length ? [] : all.filter((_, k) => !alone(k, 1));
+  if (activeMotions(doc).length) { const ids = [...new Set(activeMotions(doc).flatMap((m) => motionDrivers(m)))]; return { text: `Il movimento voluto non può partire dalla posizione disegnata (lo ${many(ids, "comanda", "comandano")} ${list(ids)})${all.length > ids.length ? ", oppure è ostacolato da un altro azionamento" : ""}. Cambia la prima posizione del movimento o sposta il meccanismo.`, ids }; }
+  if (!bad.length) return { text: all.length > 1 ? `Da soli ${list(all)} si muovono, ma insieme si ostacolano e il meccanismo si blocca subito. Controlla i loro tempi, o togline uno.` : `Il meccanismo si blocca appena ${list(all)} parte. Sposta un po' il disegno dalla posizione attuale.`, ids: all };
+  if (start.singular) return { text: `Dalla posizione disegnata ${list(bad)} non ${many(bad, "riesce", "riescono")} a muovere il meccanismo: è un punto morto, con le aste allineate. Sposta un po' la manovella.`, ids: bad };
+  if (bad.every((id) => alone(all.indexOf(id), -1))) return { text: `Il meccanismo è già a fine corsa nel verso in cui ${many(bad, "parte", "partono")} ${list(bad)}. Inverti il verso, o sposta un po' il disegno.`, ids: bad };
+  return { text: `Dalla posizione disegnata ${list(bad)} non ${many(bad, "riesce", "riescono")} a muovere il meccanismo: è bloccato nei due versi. Sposta un po' il disegno o controlla le misure degli elementi collegati.`, ids: bad };
 }
 
 /** posizione interpolata al tempo t (il ciclo si ripete) */

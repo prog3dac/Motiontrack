@@ -3,6 +3,19 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.40.0 · 2026-12-29
+
+- **Lo sfondo non si perde più**: dopo Salva e una ricarica della pagina l'immagine spariva, e salvando di nuovo si perdeva anche dal progetto.
+- **Una bozza per ogni scheda**: due schede aperte non si sovrascrivono più. Le bozze non salvate delle schede chiuse si ritrovano in **File → Progetti…**. Se un progetto è stato salvato da un'altra scheda, Salva crea una copia.
+- **Memoria del browser piena**: un avviso resta visibile finché le modifiche non sono al sicuro, con il pulsante per esportare il file.
+- **Masse più corrette**: un punto lungo l'asta non cambia più le forze, e un corpo con più punti pesa come una piastra. **Coppie e reazioni dei progetti con masse su questi corpi cambiano.**
+- **Aste allineate**: nel parallelogramma e nei casi simili le reazioni non mostrano più valori enormi e la coppia non ha più un falso avvallamento. Una nota nei risultati spiega che cosa si esclude.
+- **Camme con tratti brevi**: il massimo dell'accelerazione era fino al 13% più basso del vero con tratti di 3°, e nullo con 2°. Ora lo scarto è sotto l'1%.
+- **Più motori**: il ciclo comune si trova anche quando è lungo, e un avviso dice se non esiste o se le velocità sono troppo diverse.
+- **Se il meccanismo non parte** l'errore dice quale azionamento e perché, invece di parlare sempre di punto morto.
+- **Trascinamento più veloce** nei meccanismi con molti punti.
+- Corretto un errore in Simula con le camme a doppio rullino senza stelo.
+
 ## 0.39.0 · 2026-12-29
 
 - **Informazioni al passaggio del mouse**: fermandosi su un valore, una scelta, una casella o un risultato, un riquadro dice che cosa significa e che cosa cambia. Per le scelte spiega le voci dell'elenco.

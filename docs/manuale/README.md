@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.39.0**.
+Aggiornato alla versione **0.40.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -622,9 +622,11 @@ Un punto libero nel piano ha bisogno di **due azionamenti**. Il meccanismo deve 
 
 ## Carichi e forze
 
-Nel pannello di un punto si scrivono la forza (X e Y), una resistenza che si oppone al moto e una massa. Nel pannello di un'asta, la sua massa.
+Nel pannello di un punto si scrivono la forza (X e Y), una resistenza che si oppone al moto e una massa. Nel pannello di un'asta, la sua massa:
+è distribuita in modo uniforme lungo l'asta o, se i punti non sono allineati, su una piastra con il loro contorno.
 In Simula compaiono coppia e potenza dei motori, coppia su ogni albero in una trasmissione, spinta e tiro di cilindri e attuatori, reazioni nelle cerniere e nelle guide.
 Il peso agisce verso il basso del foglio; si può togliere dal pannello Meccanismo.
+Se il meccanismo passa da posizioni con le aste allineate, come un parallelogramma, i massimi delle reazioni non considerano i 3° attorno a quelle posizioni: una nota nei risultati lo ricorda.
 
 ## Ricerca da traiettoria
 
@@ -668,12 +670,17 @@ Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori man
 - L'angolo di trasmissione si calcola per quadrilateri e biella-manovella con un solo motore. Sotto 40° compare un avviso.
 - Se la manovella non può fare un giro completo, il motore inverte ai due fine corsa e un avviso ne riporta gli angoli.
 - Se un cilindro o un motore alternato non può finire la corsa, il meccanismo si ferma dove si blocca e torna indietro. L'avviso dice dopo quanti secondi.
+- Se dalla posizione disegnata il meccanismo non parte, l'errore nomina l'azionamento e dice la causa: punto morto, fine corsa, perno in fondo a un'asola, azionamenti che si ostacolano o velocità troppo diverse.
+- Se più azionamenti non tornano mai insieme alla partenza, o hanno velocità molto diverse, un avviso lo dice.
 - Se la simulazione si ferma per un errore del programma, un messaggio lo dice e riporta il testo da segnalare. Il disegno non cambia: torna a Disegno e salvalo.
 
 ## Salvare ed esportare
 
 - I progetti salvati con una versione di prima si aprono come prima. Al contrario no: un file salvato dalla 0.29 non si apre con la 0.28 o precedenti.
 - **Salva** conserva il progetto nel browser, solo su quel dispositivo. **Esporta file .motiontrack** serve per copie e altri computer.
+- Il lavoro aperto si ritrova anche senza salvarlo, ricaricando la pagina o riaprendo l'app. Ogni scheda del browser ha la sua bozza. Quelle non salvate delle schede chiuse sono in **File → Progetti…**, in fondo all'elenco.
+- Se lo stesso progetto è stato salvato anche da un'altra scheda, **Salva** non lo sovrascrive: crea una copia e lo dice.
+- Se la memoria del browser è piena, un avviso in basso resta finché le modifiche non sono al sicuro: da lì si esporta il file.
 - **Esporta disegno SVG** è in scala: un millimetro del meccanismo è un millimetro sul foglio.
 - **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, camme, percorso dell'asse dei rulli (`CAMME_ASSE_RULLO`), trasmissioni, cerniere, guide, traiettorie, quote, nomi e scheletro. Contiene gli assi delle aste, non i contorni; le asole hanno il contorno vero.
 - **Esporta dati CSV** contiene tutto il ciclo, forze comprese se ci sono carichi, con punto e virgola e virgola decimale, da aprire con Excel.
