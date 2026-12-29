@@ -3,6 +3,12 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.38.1 · 2026-12-29
+
+- **Simula funziona anche con il motore su un albero vuoto**, per esempio quando porta solo la puleggia di una cinghia che muove le camme. Prima il foglio restava fermo senza spiegazioni.
+- In questo caso l'angolo di manovella parte da 0° nella posizione disegnata, perché non c'è un'asta da cui misurarlo.
+- Se la simulazione si ferma per un errore del programma, ora un messaggio lo dice.
+
 ## 0.38.0 · 2026-12-28
 
 - **Frecce aumenta e diminuisci** nei campi dei valori: un clic cambia di 1 mm, e tenendo premuto si ripete. Ci sono nei pannelli, nell'Editor, nello scheletro e nei dati degli ingranaggi.

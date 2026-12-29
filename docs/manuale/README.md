@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.38.0**.
+Aggiornato alla versione **0.38.1**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -8,7 +8,7 @@ Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti 
 ## Convenzioni
 
 - Lunghezze in millimetri, angoli in gradi, positivi in senso antiorario. X verso destra, Y verso l'alto.
-- L'angolo di manovella è misurato dall'asse X: 0° quando la manovella punta a destra.
+- L'angolo di manovella è misurato dall'asse X: 0° quando la manovella punta a destra. Se il motore è su un albero vuoto, che muove il resto con una trasmissione, parte da 0° nella posizione disegnata.
 - La posizione disegnata è quella di partenza della simulazione, e fissa anche le lunghezze delle aste.
 - Velocità di rotazione in giri al minuto (g/min), forze in newton (N), coppie in N·m, masse in kg.
 - Il cilindro si disegna nella posizione di partenza, con lo stelo tutto dentro o tutto fuori.
@@ -435,8 +435,8 @@ Un albero è **folle** quando non lo muove né un motore né una trasmissione: g
 Il nome compare sul foglio dove l'albero ha moto, porta una camma o più elementi, o è vuoto. Se il supporto porta più alberi si vedono i nomi di tutti; un'asta folle da sola non lo mostra.
 
 L'albero ha un **pannello** suo: nome, catena del moto, supporto, elementi, ruote e motore. Si apre dall'elenco senza niente di selezionato, dal supporto, o con il tasto destro.
-Può stare sul foglio anche **vuoto**, con il suo motore e le sue ruote: un'asta o una camma disegnata dal suo supporto si caletta lì da sola. Il motore di un albero vuoto non entra nel calcolo e un avviso lo dice;
-una trasmissione invece passa anche da un albero intermedio senza elementi. **Aggiungi un altro albero**, nel pannello del supporto, ne mette uno vuoto che resta finché non lo elimini.
+Può stare sul foglio anche **vuoto**, con il suo motore e le sue ruote: un'asta o una camma disegnata dal suo supporto si caletta lì da sola. Il motore di un albero vuoto non entra nel calcolo e un avviso lo dice,
+a meno che una trasmissione non porti il moto ad altri elementi. La trasmissione passa anche da un albero intermedio senza elementi. **Aggiungi un altro albero**, nel pannello del supporto, ne mette uno vuoto che resta finché non lo elimini.
 
 | Per dire che | Si usa |
 |---|---|
@@ -653,6 +653,7 @@ Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori man
 - L'angolo di trasmissione si calcola per quadrilateri e biella-manovella con un solo motore. Sotto 40° compare un avviso.
 - Se la manovella non può fare un giro completo, il motore inverte ai due fine corsa e un avviso ne riporta gli angoli.
 - Se un cilindro o un motore alternato non può finire la corsa, il meccanismo si ferma dove si blocca e torna indietro. L'avviso dice dopo quanti secondi.
+- Se la simulazione si ferma per un errore del programma, un messaggio lo dice e riporta il testo da segnalare. Il disegno non cambia: torna a Disegno e salvalo.
 
 ## Salvare ed esportare
 

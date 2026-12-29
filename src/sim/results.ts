@@ -8,10 +8,11 @@ import { driveSeries } from "./inverse";
 import { driverTotals, type Forces } from "./forces";
 import { buildSystem } from "./system";
 
-/** angolo assoluto (rispetto a +X, antiorario) della manovella nella posizione disegnata */
+/** angolo assoluto (rispetto a +X, antiorario) della manovella nella posizione disegnata; 0 se il motore sta su un albero vuoto, che non ha una direzione */
 export function crankAngle0(doc: MechDoc): number {
-  const m = mainMotor(doc)!, p = pointOf(doc, m.pivot)!;
-  const far = corePoints(doc, linkOf(doc, m.link)!).map((id) => pointOf(doc, id)!)
+  const m = mainMotor(doc)!, p = pointOf(doc, m.pivot)!, l = linkOf(doc, m.link);
+  if (!l) return 0;
+  const far = corePoints(doc, l).map((id) => pointOf(doc, id)!)
     .reduce((a, b) => (Math.hypot(b.x - p.x, b.y - p.y) > Math.hypot(a.x - p.x, a.y - p.y) + 1e-9 ? b : a), p);
   return (Math.atan2(far.y - p.y, far.x - p.x) * 180) / Math.PI;
 }

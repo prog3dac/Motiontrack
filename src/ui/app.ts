@@ -3073,13 +3073,25 @@ export function start() {
   }
   let last = 0;
   function frame(now: number) {
+    // prima di disegnare: un errore in un fotogramma non deve fermare quelli dopo
+    requestAnimationFrame(frame);
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     if (sim && playing && cycle) {
       time = (time + dt * Number($<HTMLSelectElement>("#sim-speed").value)) % cycle.period;
       render();
     }
-    requestAnimationFrame(frame);
+  }
+  /** un errore del programma in Simula si dice, invece di lasciare il foglio fermo senza spiegazioni. Il messaggio resta fino al prossimo `refresh` */
+  function simFault(e: ErrorEvent) {
+    // gli avvisi del browser, come quelli di ResizeObserver, non portano un errore
+    if (!sim || !(e.error instanceof Error)) return;
+    playing = false;
+    $("#btn-play").textContent = "▶ Avvia";
+    const status = $("#status"), hint = $("#hint");
+    status.className = "status error"; status.textContent = "Simulazione in errore";
+    hint.hidden = false;
+    hint.textContent = `La simulazione si è fermata per un errore di Motiontrack, non del meccanismo. Torna a Disegno, salva il file e segnalalo con questo testo: ${e.error.message}`;
   }
   $<HTMLInputElement>("#scrub").oninput = (e) => { if (!cycle) return; playing = false; time = (Number((e.target as HTMLInputElement).value) / 1000) * cycle.period * 0.999999; $("#btn-play").textContent = "▶ Avvia"; render(); };
 
@@ -3518,6 +3530,7 @@ export function start() {
   fit();
   lastW = canvas.clientWidth;
   new ResizeObserver(() => { if (sim) drawGraph(); if (Math.abs(canvas.clientWidth - lastW) > 1) { lastW = canvas.clientWidth; fit(); } else render(); }).observe(stage);
+  window.addEventListener("error", simFault);
   requestAnimationFrame((t) => { last = t; frame(t); });
   initPwa({ toast, openFile, busy: () => (elementOpen() ? "Prima chiudi l'ambiente di modifica: le modifiche non applicate andrebbero perse" : null) });
   document.body.dataset.ready = "1";
