@@ -200,6 +200,8 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
 .e-node.done { fill: var(--muted); }
 .e-node.sel, .e-node.over { fill: var(--sel); }
 .e-free { fill: none; stroke: var(--accent); }
+.e-cut { fill: none; stroke: var(--error); stroke-linecap: round; }
+.e-mark.cut { fill: var(--error); }
 .e-ghost { fill: none; stroke: var(--accent); }
 .e-snap { fill: none; stroke: var(--sel); }
 .e-dim path { fill: none; stroke: var(--ok); }

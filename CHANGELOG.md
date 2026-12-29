@@ -3,6 +3,12 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.44.0 · 2026-12-29
+
+- **Taglia** (tasto X), nell'Editor e nello scheletro: un clic toglie il tratto di linea, arco o cerchio tra due incroci. In rosso si vede prima quale sparisce.
+- Gli estremi tagliati restano legati alla geometria che li taglia. Quote e vincoli ancora validi si conservano; se qualcuno cade, si legge prima quanti e poi quali.
+- Con **Taglia** due figure sovrapposte diventano un contorno solo.
+
 ## 0.43.0 · 2026-12-29
 
 - **Contorno automatico**: nel pannello di un'asta scrivi la **Larghezza** e l'elemento si disegna in misura, con le estremità tonde. Segue la lunghezza, e l'asta si modifica come prima.

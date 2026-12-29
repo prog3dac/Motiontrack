@@ -8,6 +8,7 @@ import { MAX_PART, MAX_REFS, withIds } from "../model/dxfread";
 import { curves, features, importedNear, nearestOnArc, nearestOnLine, onArc, type SkelArc } from "../model/skeleton";
 import { nearestInSlot, slotPath } from "../model/slots";
 import { type Anchor, arc as arcFigure, circle, circumcenter, convertRefs, freeId as free, line, type Made, mark, MAX_SOLVED, polygon, rectangle } from "../sim/figures";
+import { applyCut, type Cut, cutAt } from "../sim/trim";
 import { addConstraint, beltShape, dimAnchor, entity, freedom, isDim, newDimension, removeFromShape, setValue, type Shape, meshShape, missing, shapeOf, skeletonShape, solveShape, type XY } from "../sim/sketch";
 import { ICON } from "./commands";
 import { geometries, pickDxf } from "./dxfdialog";
@@ -17,7 +18,7 @@ import { closeMenu, isRight, listing, type MenuItem, openMenu } from "./menu";
 import { bounds, drawMechanism, fmt } from "./render";
 import { MODULE_STEP, type StepOptions, stepSeries, withSteps } from "./steps";
 
-type Tool = "select" | "hole" | "slot" | "point" | "line" | "poly" | "axis" | "circle" | "arc" | "rect" | "polygon" | "dim" | "angle" | "shift" | "align";
+type Tool = "select" | "hole" | "slot" | "point" | "line" | "poly" | "axis" | "circle" | "arc" | "rect" | "polygon" | "dim" | "angle" | "trim" | "shift" | "align";
 type RuleId = ConstraintType | "concentric";
 
 /** `only`: strumento del solo elemento o del solo scheletro; `short` è il nome nello scheletro */
@@ -35,6 +36,7 @@ const TOOLS: { id: Tool; name: string; short?: string; key: string; icon: string
   { id: "arc", name: "Arco di costruzione", short: "Arco", key: "r", icon: `<path d="M7 24 A13 13 0 0 1 29 24" stroke-dasharray="5 3"/><circle cx="7" cy="24" r="1.8"/><circle cx="29" cy="24" r="1.8"/>`, hint: "Arco: fai clic sui due estremi, poi su un punto dell'arco." },
   { id: "rect", name: "Rettangolo di costruzione", short: "Rettangolo", key: "t", icon: `<rect x="7" y="9" width="22" height="14" stroke-dasharray="5 3"/>`, hint: "Rettangolo: fai clic su due angoli opposti." },
   { id: "polygon", name: "Poligono di costruzione", short: "Poligono", key: "g", icon: `<path d="M18 5 L28 10.5 V21.5 L18 27 L8 21.5 V10.5 Z" stroke-dasharray="5 3"/>`, hint: "Poligono regolare: scegli i lati nel pannello, poi fai clic sul centro e su un vertice." },
+  { id: "trim", name: "Taglia", key: "x", icon: `<path d="M6 21 H30" stroke-dasharray="9 6"/><path d="M12 27 L20 6 M24 27 L16 6"/>`, hint: "Taglia: fai clic sul tratto da togliere, tra due incroci. In rosso si vede quale sparisce." },
 ];
 const RULES: { type: RuleId; name: string; mark: string; only?: "skeleton" }[] = [
   { type: "horizontal", name: "Orizzontale", mark: "―" }, { type: "vertical", name: "Verticale", mark: "|" },
@@ -117,7 +119,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     return true;
   }
   function step(from: string[], to: string[]) { const s = from.pop(); if (!s) return; to.push(JSON.stringify(S)); const n = S.points.length; S = JSON.parse(s) as Shape; clean(); refresh(); if (!n !== !S.points.length) fit(); }
-  function clean() { sel = new Set([...sel].filter((id) => exists(id))); picks = []; first = null; second0 = null; closeInput(); }
+  function clean() { knife = null; sel = new Set([...sel].filter((id) => exists(id))); picks = []; first = null; second0 = null; closeInput(); }
   const exists = (id: string) => [...S.points, ...S.slots, ...S.sketch.nodes, ...S.sketch.lines, ...S.sketch.circles, ...S.sketch.arcs, ...S.sketch.cons].some((x) => x.id === id) || !!refAt(id);
   /** geometrie importate: solo lo scheletro ne ha */
   const refs = () => S.sketch.refs ?? [], isRef = (id: string) => /^d\d/.test(id), refAt = (id: string) => { if (!isRef(id)) return undefined; if (indexed !== S.sketch.refs) { indexed = S.sketch.refs; index = new Map(refs().map((r) => [r.id, r])); } return index.get(id); };
@@ -274,6 +276,21 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     return { p, on: [] };
   }
 
+  // --- taglio ------------------------------------------------------------------------------
+  /** tratto sotto il puntatore, da togliere con un clic */
+  let knife: { cut: Cut; at: XY } | null = null;
+  const lostText = (c: Cut) => `Toglie anche ${c.lost.length === 1 ? "1 quota o vincolo" : `${c.lost.length} quote o vincoli`}`;
+  const cutHere = (w: XY) => { const id = nearCurves(w)[0]; return id ? cutAt(S, id, w) : null; };
+  function trimAt(w: XY) {
+    const c = cutHere(w);
+    knife = null;
+    if (!c) { if (nearRef(w)) toast(world ? "Le geometrie importate non si tagliano: sceglile e usa Rendi quotabile" : "Il contorno importato non si taglia: si taglia quello disegnato qui"); draw(); return; }
+    if (typeof c === "string") { toast(c); draw(); return; }
+    const names = c.lost.map(conName);
+    sel.clear();
+    if (commit(applyCut(c)) && names.length) toast(`Con il tratto ${names.length > 1 ? "sono andati via" : "è andato via"}: ${names.slice(0, 4).join("; ")}${names.length > 4 ? ` e altri ${names.length - 4}` : ""}`);
+  }
+
   // --- disegno -----------------------------------------------------------------------------
   function dimSvg(c: MConstraint): string {
     const an = dimAnchor(S, c), k = 1 / view.k;
@@ -360,6 +377,11 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     for (const p of S.sketch.nodes) h += `<rect class="e-node${state.fixed.has(p.id) ? " done" : ""}${lit(p.id)}" x="${n2(p.x - 3 * k)}" y="${n2(-p.y - 3 * k)}" width="${n2(6 * k)}" height="${n2(6 * k)}"/>`;
     for (const p of S.points) if (!state.fixed.has(p.id) || lit(p.id)) h += `<circle class="e-free${state.fixed.has(p.id) ? " done" : ""}${lit(p.id)}" stroke-width="${n2(1.5 * k)}" cx="${n2(p.x)}" cy="${n2(-p.y)}" r="${n2(8 * k)}"/>`;
     h += S.sketch.cons.filter(isDim).map(dimSvg).join("") + marks();
+    if (knife) {
+      const c = knife.cut.piece;
+      h += `<path class="e-cut" stroke-width="${n2(3.4 * k)}" d="${"c" in c ? arcPath(c) : `M${n2(c.a.x)} ${n2(-c.a.y)}L${n2(c.b.x)} ${n2(-c.b.y)}`}"/>`;
+      if (knife.cut.lost.length) h += `<text class="e-mark cut" x="${n2(knife.at.x + 12 * k)}" y="${n2(-knife.at.y - 12 * k)}" font-size="${n2(12.5 * k)}">${lostText(knife.cut)}</text>`;
+    }
     if (first && cursor) h += ghost(first.p, cursor.p, k);
     if (cursor && (cursor.ref || cursor.on.length || cursor.caught)) h += `<circle class="e-snap" stroke-width="${n2(1.5 * k)}" cx="${n2(cursor.p.x)}" cy="${n2(-cursor.p.y)}" r="${n2(10 * k)}"/>`;
     for (const g of [refLayer, layer]) g.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.k})`);
@@ -703,7 +725,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     svg.classList.toggle("tool", tool !== "select");
     draw();
   }
-  function setTool(t: Tool) { if (unset() && t !== "select" && t !== "hole" && t !== "shift") { toast("Metti prima due fori: danno il riferimento della parte"); return; } tool = t; marks4 = []; picks = []; first = null; second0 = null; cursor = null; sel.clear(); closeInput(); refresh(); }
+  function setTool(t: Tool) { if (unset() && t !== "select" && t !== "hole" && t !== "shift") { toast("Metti prima due fori: danno il riferimento della parte"); return; } tool = t; knife = null; marks4 = []; picks = []; first = null; second0 = null; cursor = null; sel.clear(); closeInput(); refresh(); }
   function finish() {
     if (unset()) { toast("Metti almeno due fori: una parte si collega con le sue cerniere"); return; }
     const err = done(S);
@@ -805,6 +827,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
       else refresh();
       return;
     }
+    if (tool === "trim") { trimAt(w); return; }
     const a = anchor(w, e);
     if (tool === "point") { put(mark(S, a)); return; }
     if (tool === "hole" && belt) { addCenter(a); return; }
@@ -847,6 +870,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     }
     const w = toWorld(e);
     if (!drag) {
+      if (tool === "trim") { const c = cutHere(w), was = knife; knife = c && typeof c !== "string" ? { cut: c, at: w } : null; if (knife || was) draw(); hoverSheet(e, null, () => null); return; }
       const over = tool === "select" || tool === "dim" || tool === "angle" ? pick(w) : null;
       cursor = tool !== "select" && tool !== "dim" && tool !== "angle" ? anchor(w, e) : null;
       if (over !== hover || cursor) { hover = over; draw(); }
