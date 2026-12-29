@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.41.0**.
+Aggiornato alla versione **0.42.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -174,7 +174,7 @@ Le geometrie importate sono **riferimenti**: niente viene interpretato e non con
 
 - Si scelgono con un clic o con il riquadro e si eliminano con Canc.
 - Le figure nuove si agganciano ai loro estremi, centri, punti medi, quadranti e incroci, e poi alle curve. L'aggancio dà la posizione e non crea un vincolo.
-- Non si trascinano, per non spostarle per sbaglio. Nel pannello a destra **Sposta…** chiede un punto di partenza e uno di arrivo, e **Ruota di 90°** le gira attorno al loro centro. Valgono per quelle scelte, o per tutte se non ne scegli.
+- Non si trascinano, per non spostarle per sbaglio. Nel pannello a destra **Sposta…** chiede un punto di partenza e uno di arrivo, e **Ruota di 90°** le gira attorno al loro centro. **Allinea…** le porta su due punti: clic su un punto del disegno e su dove deve arrivare, poi su un secondo punto e sulla direzione che deve prendere. Valgono per quelle scelte, o per tutte se non ne scegli.
 - **Rendi quotabile** le trasforma in geometrie dello scheletro: gli estremi che si toccano diventano un punto solo e nessun altro vincolo viene aggiunto. Le curve per punti restano riferimenti. Il comando si ferma se lo scheletro supererebbe 300 geometrie quotabili: il calcolo delle quote rallenterebbe.
 
 Sul foglio aste, cilindri, cerniere, corsoi e punti si agganciano a estremi, centri, punti medi, quadranti e incroci, poi alle linee e agli archi.
@@ -398,6 +398,21 @@ Quote e vincoli si mettono, si cambiano e si tolgono solo nell'**Editor**: doppi
 
 **Fine, torna al foglio** riporta l'elemento nel meccanismo, anche se mancano quote. **Annulla** scarta le modifiche.
 Le geometrie di costruzione possono restare libere: contano solo i punti e le asole dell'elemento.
+
+### Parti da DXF: il contorno di un elemento
+
+Un elemento può avere il **contorno** di una parte disegnata nel CAD. Fori e asole si mettono a mano: niente viene riconosciuto.
+
+- **Parte nuova**: **Parte da DXF…**, sotto gli elementi della sezione Disegna. Dopo la finestra di importazione si apre l'Editor con il Foro già scelto. I primi due fori danno il riferimento, e il primo è l'origine. Poi aggiungi altri fori e asole, elimini le geometrie che non servono e con **Fine, torna al foglio** la parte arriva accanto al disegno.
+- **Elemento che c'è già**: aprilo nell'Editor e premi **Importa DXF…**. Con **Allinea…** porti due punti del disegno sui suoi fori. Il disegno non viene mai scalato: se le misure non tornano un avviso dice di quanto.
+- Fori e asole si agganciano a centri, estremi, punti medi e incroci del contorno. Anche trascinando un foro.
+- Il contorno può avere al massimo 3.000 geometrie.
+
+Sul foglio e in Simula il contorno si muove con l'elemento. Le geometrie che si chiudono diventano il pieno della parte, con i vuoti dei fori; le altre restano linee.
+L'elemento si sceglie facendo clic nel pieno. **Mostra → Contorni delle parti** torna alla vista schematica. Il DXF porta il contorno sul layer CONTORNI, anche con la vista schematica.
+
+Un elemento con il contorno è **rigido**: si sposta e ruota, ma sul foglio non si allunga, altrimenti i fori non cadrebbero più al loro posto. La forma si cambia nell'Editor, dove si possono spostare i fori e il contorno resta fermo.
+Eliminando tutto il contorno l'elemento torna com'era. La massa per ora non usa il contorno: resta distribuita tra i punti dell'elemento.
 
 - Nel pannello le misure determinate da quote e vincoli si leggono soltanto.
 - Un elemento vincolato si può eliminare intero. Punti e asole quotati si tolgono dall'Editor; se è vincolato del tutto, lì si aggiungono anche quelli nuovi.

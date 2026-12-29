@@ -3,6 +3,14 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.42.0 · 2026-12-29
+
+- **Parti da DXF**: **Parte da DXF…** apre nell'Editor il disegno di una parte. Metti fori e asole sui suoi centri, e con Fine la parte arriva sul foglio con il suo contorno.
+- **Contorno su un elemento che c'è già**: nell'Editor, **Importa DXF…** e poi **Allinea…** per portare due punti del disegno sui fori dell'elemento.
+- Il contorno si muove con l'elemento anche in Simula ed esce in SVG e DXF. Da **Mostra** si torna alla vista schematica.
+- Un elemento con il contorno non si allunga sul foglio: la forma si cambia nell'Editor. Gli elementi senza contorno funzionano come prima.
+- **Allinea…** c'è anche per le geometrie importate nello scheletro.
+
 ## 0.41.0 · 2026-12-29
 
 - **DXF nello scheletro**: **Importa DXF…** porta nello scheletro le geometrie di un disegno CAD. Prima di importare scegli layer, unità e posizione, e vedi le dimensioni.

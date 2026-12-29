@@ -13,6 +13,7 @@ Online: <https://prog3dac.github.io/Motiontrack/> (la versione su `main`, aggior
 - Forze, coppie e reazioni; angolo di trasmissione; confronto tra varianti.
 - Ricerca del meccanismo da una traiettoria disegnata.
 - Scheletro di riferimento quotato, a cui si agganciano gli elementi, anche importato da un DXF.
+- Parti da DXF: il contorno disegnato nel CAD diventa un elemento, con fori e asole messi a mano.
 - Asole nelle leve; Editor con quote, vincoli e geometrie di costruzione per ogni elemento.
 - Trasmissioni flessibili tra due o più alberi, con rapporti, percorso e lunghezza della cinghia.
 - Ingranaggi con modulo e denti, anche a più stadi e con corona interna: gli interassi si adattano da soli.

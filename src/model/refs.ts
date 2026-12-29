@@ -105,3 +105,79 @@ export function refsPath(refs: readonly MRef[]): string {
   if (d === undefined) drawn.set(refs, d = refs.map(refPath).join(""));
   return d;
 }
+/** vista allo specchio rispetto all'asse X */
+export function mirroredRef(r: MRef): MRef {
+  const flip = (v: number[]) => v.map((n, i) => (i % 2 ? -n || 0 : n));
+  if ("a" in r) return { id: r.id, a: [r.a[0]!, -r.a[1]! || 0, r.a[2]!, isFull(r.a) ? 0 : angle(-(r.a[3]! + r.a[4]!)), r.a[4]!] };
+  return "l" in r ? { id: r.id, l: flip(r.l) } : "p" in r ? { id: r.id, p: flip(r.p) } : { id: r.id, x: flip(r.x) };
+}
+
+/** contorni chiusi di una parte: tracciato SVG da riempire con la regola pari e dispari, e gli stessi come poligoni */
+export interface Outline { d: string; polys: XY[][] }
+const closed = new WeakMap<readonly MRef[], Outline>();
+/** scarto ammesso tra due estremi che si toccano, in mm */
+const TOUCH = 0.01;
+/** Mette in fila le geometrie che si toccano per gli estremi, finché si chiudono. Quelle che finiscono nel vuoto (assi, tratti isolati) non contano */
+export function outlineOf(refs: readonly MRef[]): Outline {
+  const old = closed.get(refs);
+  if (old) return old;
+  const polys: XY[][] = [], d: string[] = [];
+  type Edge = { pts: XY[]; ends: [number, number]; gone?: boolean };
+  // gli estremi vicini diventano un nodo solo: si cerca nelle caselle accanto
+  const cells = new Map<string, number[]>(), nodes: XY[] = [], cell = (v: number) => Math.floor(v / TOUCH);
+  const node = (p: XY): number => {
+    for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const k of cells.get(`${cell(p.x) + i} ${cell(p.y) + j}`) ?? []) if (Math.hypot(nodes[k]!.x - p.x, nodes[k]!.y - p.y) <= TOUCH) return k;
+    const key = `${cell(p.x)} ${cell(p.y)}`, n = nodes.push(p) - 1;
+    cells.set(key, [...(cells.get(key) ?? []), n]);
+    return n;
+  };
+  const edges: Edge[] = [];
+  for (const r of refs) {
+    if ("x" in r) continue;
+    let pts: XY[];
+    if ("a" in r) { const n = Math.max(8, Math.ceil(r.a[4]! / (Math.PI / 36))); pts = Array.from({ length: n + 1 }, (_, i) => at(r.a, r.a[3]! + (r.a[4]! * i) / n)); }
+    else { const v = "l" in r ? r.l : r.p; pts = Array.from({ length: v.length / 2 }, (_, i) => ({ x: v[2 * i]!, y: v[2 * i + 1]! })); }
+    if ("a" in r && isFull(r.a)) { polys.push(pts.slice(0, -1)); continue; }
+    const ends: [number, number] = [node(pts[0]!), node(pts[pts.length - 1]!)];
+    if (ends[0] === ends[1]) { if (pts.length > 3) polys.push(pts.slice(0, -1)); continue; }
+    edges.push({ pts, ends });
+  }
+  const on: Edge[][] = nodes.map(() => []);
+  for (const e of edges) for (const n of e.ends) on[n]!.push(e);
+  const alive = (n: number) => on[n]!.filter((e) => !e.gone);
+  // via i rami che finiscono nel vuoto, uno dopo l'altro
+  const loose = nodes.map((_, i) => i).filter((n) => alive(n).length === 1);
+  while (loose.length) { const [e] = alive(loose.pop()!); if (!e) continue; e.gone = true; for (const n of e.ends) if (alive(n).length === 1) loose.push(n); }
+  for (const first of edges) {
+    if (first.gone) continue;
+    const way: { e: Edge; from: number }[] = [{ e: first, from: first.ends[0] }], seen = new Map<number, number>([[first.ends[0], 0]]);
+    let n = first.ends[1];
+    first.gone = true;
+    while (way.length) {
+      const back = seen.get(n);
+      if (back !== undefined) {
+        // il giro si chiude qui: quello che lo precede resta da continuare
+        const loop = way.splice(back), p = loop.flatMap((s) => (s.from === s.e.ends[0] ? s.e.pts : [...s.e.pts].reverse()).slice(0, -1));
+        for (const s of loop) if (s.from !== n) seen.delete(s.from);
+        if (p.length > 2) polys.push(p);
+        if (!way.length) break;
+      } else seen.set(n, way.length);
+      const e = alive(n)[0];
+      if (!e) { const s = way.pop()!; seen.delete(n); n = s.from; seen.delete(n); if (!way.length) break; continue; }
+      e.gone = true;
+      way.push({ e, from: n });
+      n = e.ends[0] === n ? e.ends[1] : e.ends[0];
+    }
+  }
+  const s = (v: number) => String(Math.round(v * 1e3) / 1e3 || 0);
+  for (const p of polys) d.push(`M${p.map((q) => `${s(q.x)} ${s(-q.y)}`).join("L")}Z`);
+  const out = { d: d.join(""), polys };
+  closed.set(refs, out);
+  return out;
+}
+/** il punto è nel pieno della parte: dentro il bordo e fuori dai vuoti */
+export function isInside(polys: XY[][], w: XY): boolean {
+  let inside = false;
+  for (const p of polys) for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const a = p[i]!, b = p[j]!; if (a.y > w.y !== b.y > w.y && w.x < ((b.x - a.x) * (w.y - a.y)) / (b.y - a.y) + a.x) inside = !inside; }
+  return inside;
+}

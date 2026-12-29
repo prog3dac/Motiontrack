@@ -1,9 +1,9 @@
 /** Esportazione DXF (R12, millimetri, scala 1:1): assi delle aste, cerniere, guide, traiettorie, quote. */
-import { camMarks, corePoints, isCamBody, type MechDoc, dist, guideOf, pointOf, slotEnds } from "./doc";
+import { camMarks, corePoints, hasOutline, isCamBody, type MechDoc, type MRef, dist, guideOf, pointOf, slotEnds } from "./doc";
 import { beltRun } from "./belts";
 import { features, onArc } from "./skeleton";
 import { slotPath } from "./slots";
-import { isFull, keyPoints } from "./refs";
+import { isFull, keyPoints, movedRef } from "./refs";
 
 interface XY { x: number; y: number }
 const n = (v: number) => (Math.abs(v) < 5e-7 ? 0 : v).toFixed(6);
@@ -24,6 +24,19 @@ export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], tra
   const label = (l: string, p: XY, t: string) => e.push(`0\nTEXT\n8\n${l}\n10\n${n(p.x)}\n20\n${n(p.y)}\n30\n0.0\n40\n${n(2 * u)}\n1\n${text(t)}`);
   const poly = (l: string, p: XY[]) => e.push(`0\nPOLYLINE\n8\n${l}\n66\n1\n10\n0.0\n20\n0.0\n30\n0.0\n70\n0\n${p.map((q) => `0\nVERTEX\n8\n${l}\n10\n${n(q.x)}\n20\n${n(q.y)}\n30\n0.0`).join("\n")}\n0\nSEQEND\n8\n${l}`);
 
+  /** geometria importata, com'era */
+  function imported(on: string, r: MRef) {
+    const [p, q, z] = keyPoints(r) as [XY, XY, XY];
+    if ("l" in r) line(on, p, q);
+    else if ("a" in r) { if (isFull(r.a)) circle(on, p, r.a[2]!); else arc(on, p, r.a[2]!, q, z); }
+    else if ("p" in r) poly(on, Array.from({ length: r.p.length / 2 }, (_, i) => ({ x: r.p[2 * i]!, y: r.p[2 * i + 1]! })));
+    else e.push(`0\nPOINT\n8\n${on}\n10\n${n(p.x)}\n20\n${n(p.y)}\n30\n0.0`);
+  }
+  const parts = doc.links.filter(hasOutline);
+  for (const l of parts) {
+    const o = pos(l.points[0]!), b = pos(l.points[1]!), t = Math.atan2(b.y - o.y, b.x - o.x) - ((l.sketch!.turn ?? 0) * Math.PI) / 180;
+    for (const r of l.sketch!.refs!) imported("CONTORNI", movedRef(r, o.x, o.y, t));
+  }
   for (const l of doc.links) {
     if (isCamBody(doc, l)) continue;
     const p = corePoints(doc, l).map(pos);
@@ -73,16 +86,10 @@ export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], tra
     const k = features(doc.skeleton);
     for (const l of k.lines) line("SCHELETRO", l.a, l.b);
     for (const a of k.arcs) if (a.sweep > 6.283) circle("SCHELETRO", a.c, a.r); else arc("SCHELETRO", a.c, a.r, onArc(a, a.from), onArc(a, a.from + a.sweep));
-    for (const r of doc.skeleton.refs ?? []) {
-      const [p, q, z] = keyPoints(r) as [XY, XY, XY];
-      if ("l" in r) line("SCHELETRO", p, q);
-      else if ("a" in r) { if (isFull(r.a)) circle("SCHELETRO", p, r.a[2]!); else arc("SCHELETRO", p, r.a[2]!, q, z); }
-      else if ("p" in r) poly("SCHELETRO", Array.from({ length: r.p.length / 2 }, (_, i) => ({ x: r.p[2 * i]!, y: r.p[2 * i + 1]! })));
-      else e.push(`0\nPOINT\n8\nSCHELETRO\n10\n${n(p.x)}\n20\n${n(p.y)}\n30\n0.0`);
-    }
+    for (const r of doc.skeleton.refs ?? []) imported("SCHELETRO", r);
     for (const q of doc.skeleton.nodes) if (q.mark) e.push(`0\nPOINT\n8\nSCHELETRO\n10\n${n(q.x)}\n20\n${n(q.y)}\n30\n0.0`);
   }
   for (const t of traces) if (t.length > 1) poly("TRAIETTORIE", t);
-  const layers = LAYERS.map(([name, color]) => `0\nLAYER\n2\n${name}\n70\n0\n62\n${color}\n6\nCONTINUOUS`).join("\n");
-  return `0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n70\n${LAYERS.length}\n${layers}\n0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n${e.join("\n")}\n0\nENDSEC\n0\nEOF\n`;
+  const names = parts.length ? [...LAYERS, ["CONTORNI", 7] as const] : LAYERS, layers = names.map(([name, color]) => `0\nLAYER\n2\n${name}\n70\n0\n62\n${color}\n6\nCONTINUOUS`).join("\n");
+  return `0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n70\n${names.length}\n${layers}\n0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n${e.join("\n")}\n0\nENDSEC\n0\nEOF\n`;
 }
