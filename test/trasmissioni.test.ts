@@ -9,6 +9,7 @@ import { applyBelt } from "../src/sim/apply";
 import { analyse } from "../src/sim/analysis";
 import { beltTurns, computeCycle, type Cycle } from "../src/sim/cycle";
 import { computeForces, driverTotals } from "../src/sim/forces";
+import { crankAngle, csv } from "../src/sim/results";
 import { addConstraint, beltHolds, beltShape, newDimension, setValue, turnBelt } from "../src/sim/sketch";
 
 /** manovelle da 20 mm su cerniere a telaio, una per posizione; la prima ha il motore a 60 giri/min */
@@ -285,6 +286,23 @@ describe("trasmissioni: Editor", () => {
       expect(turnBelt(d, b, fn)).toBe(0);
       expect(b.sketch.cons.map((c) => c.value).sort()).toEqual([100, 30]);
       expect(beltHolds(d, b)).toBe(true);
+    }
+  });
+});
+
+describe("motore su un albero che porta solo la puleggia", () => {
+  it("muove la manovella dall'altra parte della cinghia, e il suo angolo parte da zero", () => {
+    const P = (id: string, x: number, y: number, kind = "free") => ({ id, name: id, x, y, kind, trace: false });
+    for (const rpm of [30, -30]) {
+      const d = parseDoc(JSON.stringify({ format: "motiontrack", version: 2, name: "Albero vuoto", points: [P("p1", 0, 0, "ground"), P("p2", 0, 40), P("p3", 200, 0, "ground")], shafts: [{ id: "h1", name: "AL1", at: "p1" }, { id: "h2", name: "AL2", at: "p3" }],
+        links: [{ id: "l1", name: "1", points: ["p1", "p2"], shaft: "h1" }], motors: [{ id: "m1", name: "M1", shaft: "h2", pivot: "p3", link: "", rpm }],
+        belts: [{ id: "t1", name: "T1", wheels: [{ point: "p3", d: 50, shaft: "h2" }, { point: "p1", d: 50, shaft: "h1", link: "l1" }] }], guides: [], slots: [], cylinders: [], slides: [], motions: [], cams: [], loads: [], gravity: false, variants: [] }));
+      expect(d.motors.find((m) => m.id === "m1")!.link).toBe("");
+      expect(analyse(d)).toMatchObject({ ok: true, dof: 1, drivers: 1 });
+      const c = computeCycle(d)!;
+      expect(crankAngle(d, 0)).toBe(0);
+      expect(crankAngle(d, 90)).toBeCloseTo(rpm > 0 ? 90 : 270, 9);
+      expect(csv(d, c).split("\n")[1]).toMatch(/^0,0000;0,0000;/);
     }
   });
 });

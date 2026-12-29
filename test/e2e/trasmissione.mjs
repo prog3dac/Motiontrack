@@ -121,6 +121,36 @@ assert.match(await props(), /Trasmissione T1/);
 await click(-140, 10);
 assert.match(await props(), /Camma K1/);
 
+// il motore su un albero che porta solo la puleggia muove le camme dall'altra parte della cinghia, con ogni grafico
+await page.locator("select").filter({ hasText: "Esempi" }).first().selectOption({ label: "Trasmissione flessibile" });
+{
+  const d = await draft(), lead = d.motors.find((m) => !m.belt), hub = { id: "p90", name: "Z", x: lead.pivot ? d.points.find((p) => p.id === lead.pivot).x : 0, y: -260, kind: "ground", trace: false };
+  d.name = "Motore su albero vuoto"; d.points.push(hub); d.shafts.push({ id: "h90", name: "AL90", at: "p90" });
+  d.belts.push({ id: "t90", name: "T90", wheels: [{ point: "p90", d: 40, shaft: "h90" }, { point: lead.pivot, d: 40, shaft: lead.shaft, link: lead.link }] });
+  d.motors = [{ id: "m90", name: "M1", shaft: "h90", pivot: "p90", link: "", rpm: 30 }];
+  await page.setInputFiles("#file-input", { name: "v.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ ...d, format: "motiontrack", version: 2 })) });
+  await page.waitForFunction(() => /Motore su albero vuoto/.test(localStorage.getItem("motiontrack.draft") ?? ""));
+  assert.equal((await draft()).motors.find((m) => !m.belt).link, "");
+  await page.locator("#btn-sim").click();
+  const time = () => page.textContent("#sim-time"), t0 = await time(), h0 = await page.innerHTML("#viewport");
+  await page.waitForTimeout(400);
+  assert.notEqual(await time(), t0); assert.notEqual(await page.innerHTML("#viewport"), h0);
+  for (const q of await page.locator("#graph-q option").evaluateAll((l) => l.map((o) => o.value))) await page.selectOption("#graph-q", q);
+  assert.deepEqual(errors, []);
+
+  // un errore del programma in Simula si legge sul foglio, e la simulazione può ripartire
+  await page.evaluate(() => { setTimeout(() => { throw new Error("prova"); }); });
+  await page.waitForFunction(() => document.querySelector("#status").textContent === "Simulazione in errore");
+  assert.match(await page.textContent("#hint"), /errore di Motiontrack.*salva il file.*prova/);
+  assert.equal(await page.locator("#hint").isVisible(), true);
+  assert.match(await page.textContent("#btn-play"), /Avvia/);
+  await shot("trasmissione-errore");
+  await page.locator("#btn-play").click();
+  assert.match(await status(), /Si muove/);
+  assert.equal(await page.locator("#hint").isVisible(), false);
+  assert.deepEqual(errors.splice(0), ["prova"]);
+}
+
 assert.deepEqual(errors, []);
 await browser.close();
 console.log("trasmissione: ok");
