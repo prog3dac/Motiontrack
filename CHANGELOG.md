@@ -3,6 +3,14 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.43.0 · 2026-12-29
+
+- **Contorno automatico**: nel pannello di un'asta scrivi la **Larghezza** e l'elemento si disegna in misura, con le estremità tonde. Segue la lunghezza, e l'asta si modifica come prima.
+- **Contorno disegnato**: nell'Editor scegli linee, archi e cerchi e spunta **Fa parte del contorno**. Si quotano come le altre geometrie, e i giri interni sono vuoti.
+- **Massa dal contorno**: con spessore e materiale la massa si calcola da sola. Baricentro e inerzia sono quelli della forma vera, con fori e asole tolti.
+- Cambia un risultato: se una parte da DXF ha una massa scritta, ora è distribuita sul suo contorno e non più tra i punti. Forze e coppie possono variare.
+- Gli elementi senza contorno si disegnano e si calcolano come prima.
+
 ## 0.42.0 · 2026-12-29
 
 - **Parti da DXF**: **Parte da DXF…** apre nell'Editor il disegno di una parte. Metti fori e asole sui suoi centri, e con Fine la parte arriva sul foglio con il suo contorno.

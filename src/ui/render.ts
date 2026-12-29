@@ -1,5 +1,5 @@
 /** Disegno del meccanismo in SVG. Coordinate in mm con Y verso il basso (−y del modello); i simboli hanno misura costante sullo schermo. */
-import { hasOutline, type MLink, camMarks, corePoints, isDriving, linkOf, isCamBody, type MBelt, type MCam, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf } from "../model/doc";
+import { type MRef, type MLink, camMarks, corePoints, isDriving, linkOf, isCamBody, type MBelt, type MCam, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf } from "../model/doc";
 import { beltRatio, beltRun } from "../model/belts";
 import { leadOf } from "../model/motors";
 import { isLoose } from "../model/chain";
@@ -7,6 +7,7 @@ import { isRoller, linksOn } from "../model/shafts";
 import { lawTime, targetLaw } from "../sim/drive";
 import { camAngle, type CamMotion, camMotion, camPitch, camPlace, camShape, turnOf } from "../sim/cam";
 import { features, onArc } from "../model/skeleton";
+import { contourOf } from "../model/outline";
 import { boxes, outlineOf, refsPath } from "../model/refs";
 import { isDefined } from "../sim/sketch";
 import { type SlotPath, slotPath } from "../model/slots";
@@ -158,7 +159,8 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
   const pathIn = (s: MechDoc["slots"][number]) => slotPath(pos(s.a), pos(s.b), s.c ? pos(s.c) : undefined);
   // i corpi grandi sotto, le aste sopra
   // una parte con il contorno è larga e starebbe sopra a tutto: va per prima
-  const part = (l: MLink) => (o.outlines !== false && hasOutline(l) ? 1 : 0);
+  const contours = new Map(o.outlines === false ? [] : shown(doc.links).flatMap((l) => { const c = contourOf(doc, l); return c ? [[l.id, c] as const] : []; }));
+  const part = (l: MLink) => (contours.has(l.id) ? 1 : 0);
   for (const l of [...shown(doc.links)].sort((a, b) => part(b) - part(a) || b.points.length - a.points.length)) {
     if (isCamBody(doc, l)) continue;
     const d = pathOf(hull(l.points.map(pos)), l.points.length > 2);
@@ -167,7 +169,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const cuts = doc.slots.filter((x) => x.link === l.id).map((x) => ({ x, d: slotLine(pathIn(x)) }));
     const stroke = (cls: string, w: number, path: string, color?: string) => `<path class="${cls}" stroke-width="${f(w)}"${paint(color)} d="${path}"/>`;
     // il contorno nel colore del livello, il pieno appena tinto
-    const own = part(l) ? partSvg(l, pos, k, bad, tint[0]) : null;
+    const own = part(l) ? partSvg(l, contours.get(l.id)!, pos, k, bad, tint[0]) : null;
     let s = own ?? (stroke(`m-edge${bad}`, 13 * k, d, tint[0]) + striped(tint.slice(0, tint.length > 1 ? undefined : 0), 13 * k, d) + cuts.map((c) => stroke(`m-edge${bad}`, c.x.width + 13 * k, c.d, tint[0])).join("") +
       stroke("m-body", 10.6 * k, d) + cuts.map((c) => stroke("m-body", c.x.width + 10.6 * k, c.d)).join("") +
       wash(striped(tint, 10.6 * k, d, l.points.length > 2) + cuts.map((c) => striped(tint.slice(0, 1), c.x.width + 10.6 * k, c.d)).join("")));
@@ -371,16 +373,18 @@ export function partFrame(l: MLink, pos: (id: string) => Pt): { o: Pt; turn: num
   const o = pos(l.points[0]!), b = pos(l.points[1]!);
   return { o, turn: Math.atan2(b.y - o.y, b.x - o.x) - ((l.sketch?.turn ?? 0) * Math.PI) / 180 };
 }
-/** pieno e bordi di una parte importata; senza un contorno chiuso si vede anche l'asta schematica */
-function partSvg(l: MLink, pos: (id: string) => Pt, k: number, bad: string, tint?: string): string {
-  const { o, turn } = partFrame(l, pos), refs = l.sketch!.refs!, { d } = outlineOf(refs), bar = pathOf(hull(l.points.map(pos)), l.points.length > 2);
+/** pieno e bordi di un elemento con il contorno; senza un contorno chiuso si vede anche l'asta schematica */
+function partSvg(l: MLink, refs: readonly MRef[], pos: (id: string) => Pt, k: number, bad: string, tint?: string): string {
+  const { o, turn } = partFrame(l, pos), { d } = outlineOf(refs), bar = pathOf(hull(l.points.map(pos)), l.points.length > 2);
   return (d ? "" : `<path class="m-edge${bad}" stroke-width="${f(13 * k)}" d="${bar}"/><path class="m-body" stroke-width="${f(10.6 * k)}" d="${bar}"/>`) +
     `<g transform="translate(${f(o.x)} ${f(-o.y)}) rotate(${((-turn * 180) / Math.PI).toFixed(5)})">${d ? `<path class="m-part" fill-rule="evenodd" d="${d}"/>` : ""}<path class="m-edge${bad}" stroke-width="${f(1.4 * k)}"${paint(tint)} d="${refsPath(refs)}"/></g>`;
 }
 /** ingombro delle parti con il contorno */
-export const partExtent = (links: MLink[], pos: (id: string) => Pt): Pt[] => links.filter(hasOutline).flatMap((l) => {
+export const partExtent = (doc: MechDoc, links: MLink[], pos: (id: string) => Pt): Pt[] => links.flatMap((l) => {
+  const refs = contourOf(doc, l);
+  if (!refs) return [];
   const { o, turn } = partFrame(l, pos), cs = Math.cos(turn), sn = Math.sin(turn);
-  return boxes(l.sketch!.refs!).flatMap((b) => [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]].map(([x, y]) => ({ x: o.x + cs * x! - sn * y!, y: o.y + sn * x! + cs * y! })));
+  return boxes(refs).flatMap((b) => [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]].map(([x, y]) => ({ x: o.x + cs * x! - sn * y!, y: o.y + sn * x! + cs * y! })));
 });
 /** geometrie importate; senza `k` lo spessore è in pixel e non cambia con lo zoom */
 export const drawRefs = (s: MSketch, k?: number) => (s.refs ? `<path class="m-skel m-skel-ref" ${k === undefined ? `vector-effect="non-scaling-stroke" stroke-width="1.2"` : `stroke-width="${f(1.2 * k)}"`} d="${refsPath(s.refs)}"/>` : "");

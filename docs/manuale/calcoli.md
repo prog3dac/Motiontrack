@@ -115,7 +115,7 @@ circonferenza e i lati uguali. Lo scheletro non aggiunge vincoli né gradi di li
 
 Le geometrie importate da un DXF non entrano nelle equazioni dello scheletro. Coordinate e raggi sono arrotondati a 0,00001 mm.
 Ellissi, spline e cerchi con scale diverse sui due assi diventano spezzate, con uno scarto intorno a 1/8000 dell'ingombro della curva (0,025 mm su 200 mm).
-Nel contorno di un elemento gli estremi a meno di 0,01 mm si considerano uniti, per trovare i bordi chiusi. Il contorno non entra nel calcolo di moto e forze.
+Nel contorno di un elemento gli estremi a meno di 0,01 mm si considerano uniti, per trovare i bordi chiusi. Una geometria disegnata due volte conta una volta. Il contorno non cambia il moto; entra nelle forze attraverso la massa.
 Rendendole quotabili, gli estremi a meno di 0,00003 mm diventano lo stesso punto.
 
 ## Movimento voluto
@@ -153,6 +153,13 @@ Noti il moto e i carichi, le forze dei vincoli λ risolvono Jᵀ·λ = M·a − 
 - su un albero con più elementi calettati la coppia del motore comprende il carico di tutti, e ognuno riceve la sua parte attraverso il vincolo di calettamento;
 - spinta di cilindri e attuatori tra due punti, positiva quando lo stelo spinge; per l'attuatore su guida è positiva nel verso della guida;
 - reazione in una cerniera a telaio: risultante sul telaio. Nelle altre cerniere: la più grande tra le forze che le aste collegate esercitano sul perno.
+
+Con un **contorno chiuso** la massa è distribuita sul suo pieno. Area A, baricentro e momento polare si calcolano con le formule del poligono (teorema di Green), con gli archi divisi in tratti di 1°: l'area di un cerchio è esatta entro lo 0,01%.
+Un giro contenuto in un numero dispari di altri è un vuoto. Un'asola si toglie se il suo centro cade nel pieno; se è già disegnata nel contorno non si toglie due volte.
+Il contorno automatico di larghezza w è l'insieme dei punti entro w/2 dal poligono convesso dei punti: per un'asta di lunghezza L vale A = L·w + π·w²/4.
+Con lo spessore s la massa è m = A·s·ρ. Le densità proposte, in kg/m³: acciaio 7850, acciaio inox 7900, alluminio 2700, ottone 8500, POM 1410, nylon 1140; sono valori tipici, quella del materiale vero si scrive.
+
+Senza contorno valgono le regole che seguono.
 
 Un'asta di due punti ha massa uniforme, con la sua inerzia di rotazione. Gli estremi delle asole non contano e il materiale tolto non si sottrae. Se i punti sono allineati vale lo stesso, tra i due estremi: aggiungere un punto lungo
 l'asta non cambia le forze. Un corpo con punti non allineati è una piastra uniforme con il contorno dei punti esterni: contano il suo baricentro e la sua inerzia. Se il pezzo vero

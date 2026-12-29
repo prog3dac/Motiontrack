@@ -42,6 +42,9 @@ const RULES: Rule[] = [
   ["field", /^Forza Y$/, "Forza costante sul punto in verticale, positiva verso l'alto. Un peso appeso è negativo. Serve per coppie, spinte e reazioni: non cambia il moto."],
   ["field", /^Resistenza$/, "Forza che si oppone sempre al movimento del punto, come un attrito o una lavorazione. Non può essere negativa."],
   ["field", /^Massa$/, "Massa concentrata nel punto. Dà inerzia e, se il peso è attivo, una forza verso il basso.", { panel: /Punto|Corsoio/ }],
+  ["choice", /^Materiale$/, "Sceglie la densità per calcolare la massa. Per un materiale che non c'è scrivi la densità."],
+  ["field", /^Densità$/, "Massa di un metro cubo di materiale. L'acciaio è attorno a 7850 kg/m³."],
+  ["value", /^Massa$/, "Calcolata da contorno, spessore e densità. Per scriverla a mano togli lo spessore."],
   ["field", /^Massa$/, "Massa dell'elemento, da cui dipendono inerzia e peso. 0 la trascura. Non cambia il moto, solo le forze."],
 
   // --- aste, corpi e asole
@@ -54,6 +57,7 @@ const RULES: Rule[] = [
   ["field value", /^Inizio di lato$/, "Distanza del primo estremo dell'asola dalla base dell'elemento. 0 la mette sull'asse."],
   ["field value", /^.+ lungo .+–.+$/, "Posizione del punto misurata lungo la base dell'elemento, a partire dalla prima delle due cerniere.", { panel: /Asta|Corpo|Meccanismo/ }],
   ["field value", /^.+ di lato$/, "Distanza del punto dalla base dell'elemento, positiva a sinistra guardando dalla prima alla seconda cerniera."],
+  ["field", /^Larghezza$/, "Larghezza del pezzo, con le estremità tonde attorno ai punti. Il contorno segue la lunghezza e non cambia il moto. 0 torna alla vista schematica.", { section: /^Contorno$/ }],
   ["field value", /^Larghezza$/, "Larghezza dell'asola, cioè il diametro del perno che ci scorre. Serve al disegno: la corsa del perno dipende dall'interasse."],
   ["field value", /^Interasse$/, "Distanza tra i centri dei due estremi dell'asola: è la corsa disponibile per il perno."],
   ["field value", /^Raggio$/, "Raggio della linea media dell'asola ad arco."],
@@ -119,6 +123,7 @@ const RULES: Rule[] = [
   ["field value", /^Altezza base$/, "Altezza del profilo sulla guida della piastra quando l'alzata è zero. Cambiandola si sposta il cedente."],
   ["check", /^Blocca (il raggio|l'altezza) base$/, "Tiene fermo questo valore qualunque cosa si sposti: si adatta la posizione del cedente. Finché è bloccato si legge soltanto."],
   ["field", /^Raggio base 2$/, "Raggio base della seconda camma coniugata. Da qui si ricava la distanza tra i due rulli, o l'angolo tra i bracci."],
+  ["field", /^Spessore$/, "Spessore del pezzo. Con il contorno e il materiale dà la massa, che allora non si scrive più. 0 torna alla massa scritta.", { section: /^Contorno$/ }],
   ["field", /^Spessore$/, "Spessore della nervatura. Con il diametro dei rulli dà la distanza tra i loro centri."],
   ["field", /^Raggio rullo$/, "Raggio del rullo del cedente; 0 per una punta. Se è più grande della curvatura del profilo c'è sottotaglio."],
   ["field", /^Parte da$/, "Punto della legge in cui si trova la camma nella posizione disegnata. Cambiandolo la camma gira, o il profilo si sposta sulla piastra."],
@@ -211,6 +216,7 @@ const RULES: Rule[] = [
 
   // --- Editor e scheletro
   ["field", /^Lati$/, "Numero di lati del prossimo poligono, da 3 a 24."],
+  ["check", /^Fa parte del contorno/, "La geometria diventa un bordo dell'elemento, sul foglio e in Simula. Quando i bordi si chiudono danno il pieno; un giro interno è un vuoto."],
   ["check", /^Asse o costruzione/, "Disegna la geometria a tratto e punto. Gli agganci restano gli stessi."],
   ["field", /^(Orizzontale|Verticale) /, "Quota misurata lungo un solo asse dell'Editor."],
   ["field", /^Diametro /, "Quota del diametro. Dalla casella accanto alla quota si può passare al raggio."],

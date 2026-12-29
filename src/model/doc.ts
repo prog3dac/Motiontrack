@@ -38,6 +38,12 @@ export interface MLink {
   points: string[];
   /** massa in kg, per il calcolo delle forze */
   mass?: number;
+  /** larghezza in mm del contorno automatico, con le estremità tonde: segue la lunghezza dell'elemento (vedi `outline.ts`) */
+  width?: number;
+  /** spessore in mm: con un contorno chiuso la massa si calcola, e `mass` non conta */
+  thick?: number;
+  /** densità in kg/m³ per la massa calcolata; se manca è acciaio */
+  density?: number;
   /** id dell'albero, per chi gira su un supporto: stesso albero, calettati insieme (vedi `shafts.ts`) */
   shaft?: string;
   /** solo nei file fino alla 0.7: elemento bloccato. All'apertura diventa quote (vedi `upgradeSketches`) */
@@ -79,11 +85,11 @@ export interface MSketch {
   turn?: number;
   /** `mark`: punto disegnato per sé, che resta anche se nessuna geometria lo usa */
   nodes: { id: string; x: number; y: number; mark?: boolean }[];
-  /** `aux`: asse o geometria di costruzione, disegnata a tratto e punto */
-  lines: { id: string; a: string; b: string; aux?: boolean }[];
-  circles: { id: string; c: string; r: number; aux?: boolean }[];
+  /** `aux`: asse o geometria di costruzione, disegnata a tratto e punto. `edge`: in un elemento, fa parte del suo contorno */
+  lines: { id: string; a: string; b: string; aux?: boolean; edge?: boolean }[];
+  circles: { id: string; c: string; r: number; aux?: boolean; edge?: boolean }[];
   /** arco antiorario da `a` a `b`, centrato in `c` */
-  arcs: { id: string; c: string; a: string; b: string; aux?: boolean }[];
+  arcs: { id: string; c: string; a: string; b: string; aux?: boolean; edge?: boolean }[];
   /** geometrie importate da un DXF: riferimenti nello scheletro, contorno della parte in un elemento */
   refs?: MRef[];
   cons: MConstraint[];
@@ -340,8 +346,10 @@ export interface MechDoc {
 }
 
 export const emptySketch = (): MSketch => ({ nodes: [], lines: [], circles: [], arcs: [], cons: [] });
-/** l'elemento porta il contorno di una parte: la sua forma cambia solo nell'Editor */
-export const hasOutline = (l: MLink) => !!l.sketch?.refs?.length;
+/** geometrie dell'elemento segnate come contorno */
+export const edgesOf = (k: MSketch) => [...k.lines, ...k.circles, ...k.arcs].filter((x) => x.edge);
+/** l'elemento porta un contorno importato o disegnato: la sua forma cambia solo nell'Editor. Quello automatico (`width`) invece segue la forma */
+export const hasOutline = (l: MLink) => !!l.sketch && (!!l.sketch.refs?.length || edgesOf(l.sketch).length > 0);
 export const isEmptySketch = (k: MSketch) => !(k.nodes.length || k.lines.length || k.circles.length || k.arcs.length || k.cons.length || k.refs?.length || k.turn);
 /** andata, sosta, ritorno, sosta */
 export const defaultSteps = (to: number): MotionStep[] => [[1, to], [0.5, to], [1, 0], [0.5, 0]].map(([time, x]) => ({ time: time!, to: x!, profile: "cycloidal" }));
@@ -748,7 +756,7 @@ export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number, follo
   const m = (id: string) => map.get(id)!;
   for (const h of src.shafts) if (map.has(h.at)) { const n: MShaft = { ...h, id: newId(d, "h"), name: shaftNamed(d, h.name) ? nextShaftName(d) : h.name, at: m(h.at) }; d.shafts.push(n); hm.set(h.id, n.id); }
   for (const l of src.links) {
-    const n: MLink = { id: newId(d, "l"), name: nextLinkName(d), points: l.points.map(m), ...(l.mass ? { mass: l.mass } : {}), ...(l.layers ? { layers: [...l.layers] } : {}) };
+    const n: MLink = { id: newId(d, "l"), name: nextLinkName(d), points: l.points.map(m), ...bulk(l), ...(l.layers ? { layers: [...l.layers] } : {}) };
     d.links.push(n);
     // gli elementi calettati restano calettati tra loro
     if (l.shaft && hm.has(l.shaft)) n.shaft = hm.get(l.shaft)!;
@@ -815,7 +823,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
     .map((p) => ({ id: p.id, name: String(p.name ?? p.id), x: p.x, y: p.y, kind: p.kind === "ground" ? "ground" : "free", trace: !!p.trace, ...(p.locked && p.kind === "ground" ? { locked: true } : {}), ...tags(p.layers) }));
   const has = new Set(d.points.map((p) => p.id));
   d.links = arr<MLink>(r.links).filter((l) => Array.isArray(l.points) && fresh(l.id))
-    .map((l) => ({ id: l.id, name: String(l.name ?? l.id), points: [...new Set(l.points)].filter((p) => has.has(p)), ...(num(l.mass) && l.mass > 0 ? { mass: l.mass } : {}), ...(typeof l.shaft === "string" && l.shaft.trim() ? { shaft: l.shaft.trim().slice(0, 60) } : {}),
+    .map((l) => ({ id: l.id, name: String(l.name ?? l.id), points: [...new Set(l.points)].filter((p) => has.has(p)), ...bulk(l), ...(typeof l.shaft === "string" && l.shaft.trim() ? { shaft: l.shaft.trim().slice(0, 60) } : {}),
       ...(l.locked === true ? { locked: true } : {}), ...(l.sketch ? { sketch: readSketch(l.sketch) } : {}), ...tags(l.layers) }))
     .filter((l) => l.points.length >= 2);
   d.shafts = old ? [] : arr<MShaft>(r.shafts).filter((h) => has.has(h.at) && fresh(h.id)).map((h) => ({ id: h.id, name: String(h.name ?? "").trim().slice(0, 60), at: h.at, ...(h.keep === true ? { keep: true } : {}) }));
@@ -900,11 +908,17 @@ function readRefs(raw: unknown): MRef[] {
     return ref ? [ref] : [];
   });
 }
+/** massa e misure del contorno di un elemento, solo se valide */
+function bulk(l: MLink): Pick<MLink, "mass" | "width" | "thick" | "density"> {
+  const out: Pick<MLink, "mass" | "width" | "thick" | "density"> = {};
+  for (const k of ["mass", "width", "thick", "density"] as const) { const v = l[k]; if (typeof v === "number" && Number.isFinite(v) && v > 0) out[k] = v; }
+  return out;
+}
 function readSketch(raw: unknown): MSketch {
   const r = (raw ?? {}) as Partial<MSketch>, num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
   const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object") as T[] : []);
   const seen = new Set<string>(), fresh = (id: unknown, k: string) => typeof id === "string" && new RegExp(`^${k}\\d+$`).test(id) && !seen.has(id) && !!seen.add(id);
-  const refs = readRefs(raw), aux = (x: { aux?: boolean }) => (x.aux ? { aux: true } : {}), pair = (v: unknown): v is [number, number] => Array.isArray(v) && num(v[0]) && num(v[1]);
+  const refs = readRefs(raw), aux = (x: { aux?: boolean; edge?: boolean }) => ({ ...(x.aux ? { aux: true } : {}), ...(x.edge ? { edge: true } : {}) }), pair = (v: unknown): v is [number, number] => Array.isArray(v) && num(v[0]) && num(v[1]);
   return {
     ...(num(r.turn) ? { turn: r.turn } : {}), ...(refs.length ? { refs } : {}),
     nodes: arr<MSketch["nodes"][number]>(r.nodes).filter((n) => num(n.x) && num(n.y) && fresh(n.id, "n")).map((n) => ({ id: n.id, x: n.x, y: n.y, ...(n.mark ? { mark: true } : {}) })),

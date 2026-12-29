@@ -121,7 +121,14 @@ const TOUCH = 0.01;
 export function outlineOf(refs: readonly MRef[]): Outline {
   const old = closed.get(refs);
   if (old) return old;
-  const polys: XY[][] = [], d: string[] = [];
+  const polys = loopsOf(refs, Math.PI / 36), s = (v: number) => String(Math.round(v * 1e3) / 1e3 || 0);
+  const out = { d: polys.map((p) => `M${p.map((q) => `${s(q.x)} ${s(-q.y)}`).join("L")}Z`).join(""), polys };
+  closed.set(refs, out);
+  return out;
+}
+/** giri chiusi, con gli archi divisi in tratti ampi al massimo `step` radianti */
+function loopsOf(refs: readonly MRef[], step: number): XY[][] {
+  const polys: XY[][] = [];
   type Edge = { pts: XY[]; ends: [number, number]; gone?: boolean };
   // gli estremi vicini diventano un nodo solo: si cerca nelle caselle accanto
   const cells = new Map<string, number[]>(), nodes: XY[] = [], cell = (v: number) => Math.floor(v / TOUCH);
@@ -132,15 +139,18 @@ export function outlineOf(refs: readonly MRef[]): Outline {
     return n;
   };
   const edges: Edge[] = [];
+  // la stessa geometria disegnata due volte conta una volta: altrimenti pieno e vuoto si scambierebbero
+  const met = new Set<string>(), twice = (...v: number[]) => { const k = v.map((x) => Math.round(x / TOUCH)).join(" "); return met.has(k) || !met.add(k); };
   for (const r of refs) {
     if ("x" in r) continue;
     let pts: XY[];
-    if ("a" in r) { const n = Math.max(8, Math.ceil(r.a[4]! / (Math.PI / 36))); pts = Array.from({ length: n + 1 }, (_, i) => at(r.a, r.a[3]! + (r.a[4]! * i) / n)); }
+    if ("a" in r) { const n = Math.max(8, Math.ceil(r.a[4]! / step - 1e-9)); pts = Array.from({ length: n + 1 }, (_, i) => at(r.a, r.a[3]! + (r.a[4]! * i) / n)); }
     else { const v = "l" in r ? r.l : r.p; pts = Array.from({ length: v.length / 2 }, (_, i) => ({ x: v[2 * i]!, y: v[2 * i + 1]! })); }
-    if ("a" in r && isFull(r.a)) { polys.push(pts.slice(0, -1)); continue; }
+    if ("a" in r && isFull(r.a)) { if (!twice(r.a[0]!, r.a[1]!, r.a[2]!)) polys.push(pts.slice(0, -1)); continue; }
     const ends: [number, number] = [node(pts[0]!), node(pts[pts.length - 1]!)];
-    if (ends[0] === ends[1]) { if (pts.length > 3) polys.push(pts.slice(0, -1)); continue; }
-    edges.push({ pts, ends });
+    if (ends[0] === ends[1]) { if (pts.length > 3 && !twice(ends[0] * TOUCH, pts.length * TOUCH, pts[1]!.x, pts[1]!.y)) polys.push(pts.slice(0, -1)); continue; }
+    const mid = "a" in r ? at(r.a, r.a[3]! + r.a[4]! / 2) : pts.length % 2 ? pts[(pts.length - 1) / 2]! : { x: (pts[pts.length / 2]!.x + pts[pts.length / 2 - 1]!.x) / 2, y: (pts[pts.length / 2]!.y + pts[pts.length / 2 - 1]!.y) / 2 };
+    if (!twice(Math.min(...ends) * TOUCH, Math.max(...ends) * TOUCH, mid.x, mid.y)) edges.push({ pts, ends });
   }
   const on: Edge[][] = nodes.map(() => []);
   for (const e of edges) for (const n of e.ends) on[n]!.push(e);
@@ -169,10 +179,41 @@ export function outlineOf(refs: readonly MRef[]): Outline {
       n = e.ends[0] === n ? e.ends[1] : e.ends[0];
     }
   }
-  const s = (v: number) => String(Math.round(v * 1e3) / 1e3 || 0);
-  for (const p of polys) d.push(`M${p.map((q) => `${s(q.x)} ${s(-q.y)}`).join("L")}Z`);
-  const out = { d: d.join(""), polys };
-  closed.set(refs, out);
+  return polys;
+}
+/** area, baricentro e media di x² + y² di una figura piana piena */
+export interface Moments { area: number; x: number; y: number; r2: number }
+export function polyMoments(p: readonly XY[]): Moments {
+  let S = 0, x = 0, y = 0, r2 = 0;
+  // riferito al primo vertice: lontano dall'origine non si perdono cifre
+  const o = p[0]!;
+  p.forEach((g, i) => {
+    const h = p[(i + 1) % p.length]!, ax = g.x - o.x, ay = g.y - o.y, bx = h.x - o.x, by = h.y - o.y, k = ax * by - bx * ay;
+    S += k / 2; x += (k * (ax + bx)) / 6; y += (k * (ay + by)) / 6;
+    r2 += (k * (ax * ax + ax * bx + bx * bx + ay * ay + ay * by + by * by)) / 12;
+  });
+  if (!S) return { area: 0, x: o.x, y: o.y, r2: 0 };
+  x /= S; y /= S; r2 /= S;
+  return { area: Math.abs(S), x: x + o.x, y: y + o.y, r2: r2 + 2 * (x * o.x + y * o.y) + o.x * o.x + o.y * o.y };
+}
+/** somma di pieni (segno 1) e vuoti (segno −1); null se non resta niente */
+export function addMoments(all: [Moments, 1 | -1][]): Moments | null {
+  let S = 0, x = 0, y = 0, r2 = 0;
+  for (const [m, k] of all) { const a = k * m.area; S += a; x += a * m.x; y += a * m.y; r2 += a * m.r2; }
+  return S > 1e-6 ? { area: S, x: x / S, y: y / S, r2: r2 / S } : null;
+}
+const weighed = new WeakMap<readonly MRef[], Moments | null>();
+/** del pieno di un contorno: un giro dentro un altro è un vuoto, uno dentro un vuoto torna pieno. I giri non devono incrociarsi */
+export function momentsOf(refs: readonly MRef[]): Moments | null {
+  const old = weighed.get(refs);
+  if (old !== undefined) return old;
+  const polys = loopsOf(refs, Math.PI / 180), box = polys.map((p) => p.reduce((b, q) => ({ x0: Math.min(b.x0, q.x), y0: Math.min(b.y0, q.y), x1: Math.max(b.x1, q.x), y1: Math.max(b.y1, q.y) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }));
+  const out = addMoments(polys.map((p, i) => {
+    const w = { x: (p[0]!.x + p[1]!.x) / 2, y: (p[0]!.y + p[1]!.y) / 2 };
+    const depth = polys.filter((q, j) => j !== i && w.x > box[j]!.x0 && w.x < box[j]!.x1 && w.y > box[j]!.y0 && w.y < box[j]!.y1 && isInside([q], w)).length;
+    return [polyMoments(p), depth % 2 ? -1 : 1];
+  }));
+  weighed.set(refs, out);
   return out;
 }
 /** il punto è nel pieno della parte: dentro il bordo e fuori dai vuoti */

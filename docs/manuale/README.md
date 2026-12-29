@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.42.0**.
+Aggiornato alla versione **0.43.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -412,7 +412,17 @@ Sul foglio e in Simula il contorno si muove con l'elemento. Le geometrie che si 
 L'elemento si sceglie facendo clic nel pieno. **Mostra → Contorni delle parti** torna alla vista schematica. Il DXF porta il contorno sul layer CONTORNI, anche con la vista schematica.
 
 Un elemento con il contorno è **rigido**: si sposta e ruota, ma sul foglio non si allunga, altrimenti i fori non cadrebbero più al loro posto. La forma si cambia nell'Editor, dove si possono spostare i fori e il contorno resta fermo.
-Eliminando tutto il contorno l'elemento torna com'era. La massa per ora non usa il contorno: resta distribuita tra i punti dell'elemento.
+Eliminando tutto il contorno l'elemento torna com'era.
+
+### Contorno di un'asta fatta nell'app
+
+Nel pannello dell'elemento c'è la sezione **Contorno**. Senza contorno tutto funziona e si disegna come sempre.
+
+- **Automatico**: scrivi la **Larghezza**. L'elemento si disegna in misura, con le estremità tonde attorno ai punti; con tre o più punti il contorno gira attorno a quelli esterni. Segue la lunghezza: l'elemento si allunga e si quota come prima. Con 0 torna la vista schematica.
+- **Disegnato**: nell'Editor traccia linee, archi e cerchi, quotali come le altre geometrie di costruzione, poi sceglili e spunta **Fa parte del contorno** (anche dal tasto destro). Da tratteggiati diventano pieni, e il pannello dice se il contorno è chiuso. Un giro dentro un altro è un vuoto. I bordi non devono incrociarsi: due figure sovrapposte non si uniscono.
+- Un contorno disegnato si comporta come quello da DXF: l'elemento diventa rigido sul foglio e la larghezza automatica non conta. Si possono anche unire geometrie importate e disegnate.
+
+Con un contorno chiuso, di qualsiasi tipo, compaiono **Spessore**, **Materiale** e **Densità**: la massa si calcola da sola (vedi [Carichi e forze](#carichi-e-forze)).
 
 - Nel pannello le misure determinate da quote e vincoli si leggono soltanto.
 - Un elemento vincolato si può eliminare intero. Punti e asole quotati si tolgono dall'Editor; se è vincolato del tutto, lì si aggiungono anche quelli nuovi.
@@ -658,6 +668,8 @@ Un punto libero nel piano ha bisogno di **due azionamenti**. Il meccanismo deve 
 
 Nel pannello di un punto si scrivono la forza (X e Y), una resistenza che si oppone al moto e una massa. Nel pannello di un'asta, la sua massa:
 è distribuita in modo uniforme lungo l'asta o, se i punti non sono allineati, su una piastra con il loro contorno.
+Se l'elemento ha un contorno chiuso, baricentro e inerzia sono quelli del contorno, con i vuoti e le asole tolti. Scrivendo anche lo **Spessore** la massa si calcola da area, spessore e densità e si legge soltanto; con spessore 0 torna quella scritta.
+I fori delle cerniere si tolgono solo se sono disegnati nel contorno. Lo spessore è uno solo: mozzi, nervature e perni non entrano nel conto.
 In Simula compaiono coppia e potenza dei motori, coppia su ogni albero in una trasmissione, spinta e tiro di cilindri e attuatori, reazioni nelle cerniere e nelle guide.
 Il peso agisce verso il basso del foglio; si può togliere dal pannello Meccanismo.
 Se il meccanismo passa da posizioni con le aste allineate, come un parallelogramma, i massimi delle reazioni non considerano i 3° attorno a quelle posizioni: una nota nei risultati lo ricorda.
@@ -716,7 +728,7 @@ Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori man
 - Se lo stesso progetto è stato salvato anche da un'altra scheda, **Salva** non lo sovrascrive: crea una copia e lo dice.
 - Se la memoria del browser è piena, un avviso in basso resta finché le modifiche non sono al sicuro: da lì si esporta il file.
 - **Esporta disegno SVG** è in scala: un millimetro del meccanismo è un millimetro sul foglio.
-- **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, camme, percorso dell'asse dei rulli (`CAMME_ASSE_RULLO`), trasmissioni, cerniere, guide, traiettorie, quote, nomi e scheletro. Contiene gli assi delle aste, non i contorni; le asole hanno il contorno vero.
+- **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, camme, percorso dell'asse dei rulli (`CAMME_ASSE_RULLO`), trasmissioni, cerniere, guide, traiettorie, quote, nomi e scheletro. Contiene gli assi delle aste e, per gli elementi che ne hanno uno, il contorno sul layer `CONTORNI`; le asole hanno il contorno vero.
 - **Esporta dati CSV** contiene tutto il ciclo, forze comprese se ci sono carichi, con punto e virgola e virgola decimale, da aprire con Excel.
 
 ## Installare l'app

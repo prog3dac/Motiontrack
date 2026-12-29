@@ -1,5 +1,6 @@
 /** Esportazione DXF (R12, millimetri, scala 1:1): assi delle aste, cerniere, guide, traiettorie, quote. */
-import { camMarks, corePoints, hasOutline, isCamBody, type MechDoc, type MRef, dist, guideOf, pointOf, slotEnds } from "./doc";
+import { contourOf } from "./outline";
+import { camMarks, corePoints, isCamBody, type MechDoc, type MRef, dist, guideOf, pointOf, slotEnds } from "./doc";
 import { beltRun } from "./belts";
 import { features, onArc } from "./skeleton";
 import { slotPath } from "./slots";
@@ -32,10 +33,10 @@ export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], tra
     else if ("p" in r) poly(on, Array.from({ length: r.p.length / 2 }, (_, i) => ({ x: r.p[2 * i]!, y: r.p[2 * i + 1]! })));
     else e.push(`0\nPOINT\n8\n${on}\n10\n${n(p.x)}\n20\n${n(p.y)}\n30\n0.0`);
   }
-  const parts = doc.links.filter(hasOutline);
-  for (const l of parts) {
-    const o = pos(l.points[0]!), b = pos(l.points[1]!), t = Math.atan2(b.y - o.y, b.x - o.x) - ((l.sketch!.turn ?? 0) * Math.PI) / 180;
-    for (const r of l.sketch!.refs!) imported("CONTORNI", movedRef(r, o.x, o.y, t));
+  const parts = doc.links.flatMap((l) => { const refs = contourOf(doc, l); return refs ? [{ l, refs }] : []; });
+  for (const { l, refs } of parts) {
+    const o = pos(l.points[0]!), b = pos(l.points[1]!), t = Math.atan2(b.y - o.y, b.x - o.x) - ((l.sketch?.turn ?? 0) * Math.PI) / 180;
+    for (const r of refs) imported("CONTORNI", movedRef(r, o.x, o.y, t));
   }
   for (const l of doc.links) {
     if (isCamBody(doc, l)) continue;
