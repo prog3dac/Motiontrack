@@ -380,3 +380,19 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
 .cam-law .step:hover > input, .cam-law .step:focus-within > input { padding-left: 14px; }
 .el-input .step { width: 96px; }
 @media (pointer: coarse) { .field .step > button.step-up, .field .step > button.step-down { width: 28px; } .field .step > input { padding-right: 32px; } }
+
+/* informazioni al passaggio del mouse */
+#info-card { position: fixed; z-index: 60; width: max-content; max-width: min(340px, calc(100vw - 8px)); max-height: calc(100vh - 8px); overflow: hidden; padding: 9px 12px 10px; pointer-events: none;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 28px rgb(0 0 0 / .22); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.info-head { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; font-size: 13px; }
+.info-head span { color: var(--accent); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+#info-card p { margin: 5px 0 0; }
+#info-card ul { list-style: none; margin: 6px 0 0; padding: 6px 0 0; border-top: 1px solid var(--border); color: var(--muted); }
+#info-card li { padding: 1px 0; }
+#info-card li b { font-weight: 600; }
+#info-card li.on b { color: var(--accent); }
+#info-card dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 14px; margin: 5px 0 0; }
+#info-card dt { color: var(--muted); }
+#info-card dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+#info-card .info-note { color: var(--muted); }
+#info-card .info-bad { color: var(--error); }

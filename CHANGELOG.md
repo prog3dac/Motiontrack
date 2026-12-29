@@ -3,6 +3,12 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.39.0 · 2026-12-29
+
+- **Informazioni al passaggio del mouse**: fermandosi su un valore, una scelta, una casella o un risultato, un riquadro dice che cosa significa e che cosa cambia. Per le scelte spiega le voci dell'elenco.
+- **Anche sul foglio e nell'Editor**: su un punto, un'asta, un cilindro, una camma o un altro elemento compaiono misure, vincoli, collegamenti ed eventuali problemi. In Simula ci sono i valori dell'istante, come velocità e accelerazione.
+- Si disattivano da **Mostra**, «Informazioni al passaggio del mouse». La scelta resta in questo browser.
+
 ## 0.38.3 · 2026-12-29
 
 - **Motore dell'attuatore più chiaro**: è un blocco nero con una «M», al posto del rettangolo azzurro. Vale per l'attuatore tra due punti e per quello su guida.

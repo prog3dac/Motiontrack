@@ -7,6 +7,8 @@ import { nearestInSlot, slotPath } from "../model/slots";
 import { type Anchor, arc as arcFigure, circle, circumcenter, freeId as free, line, type Made, mark, polygon, rectangle } from "../sim/figures";
 import { addConstraint, beltShape, dimAnchor, entity, freedom, isDim, newDimension, removeFromShape, setValue, type Shape, meshShape, missing, shapeOf, skeletonShape, solveShape, type XY } from "../sim/sketch";
 import { ICON } from "./commands";
+import { type Card, hideInfo, hoverSheet } from "./hover";
+import { RULE_INFO } from "./infos";
 import { closeMenu, isRight, listing, type MenuItem, openMenu } from "./menu";
 import { bounds, drawMechanism, fmt } from "./render";
 import { MODULE_STEP, type StepOptions, stepSeries, withSteps } from "./steps";
@@ -434,6 +436,22 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
   const conName = (c: MConstraint) => c.type === "radius" ? `${c.dia ? "Diametro" : "Raggio"} ${nameOf(c.a)}` : c.type === "angle" ? `Angolo ${nameOf(c.a)} / ${nameOf(c.b!)}` : c.type === "distance"
     ? c.b === undefined ? `Lunghezza ${nameOf(c.a)}` : `${c.axis === "x" ? "Orizzontale" : c.axis === "y" ? "Verticale" : "Distanza"} ${nameOf(c.a)} – ${nameOf(c.b)}`
     : `${RULES.find((r) => r.type === c.type)!.name}: ${nameOf(c.a)}${c.b ? `, ${nameOf(c.b)}` : ""}${c.c ? ` rispetto a ${nameOf(c.c)}` : ""}`;
+  /** un elemento dello schizzo in breve, per il passaggio del mouse */
+  function about(id: string): Card | null {
+    const con = S.sketch.cons.find((c) => c.id === id);
+    if (con) return { title: conName(con), value: `${show(shown(con))}${con.type === "angle" ? "°" : " mm"}`, note: "Doppio clic: cambia il valore. Trascinando si sposta il numero." };
+    const e = entity(S, id), k = S.slots.find((x) => x.id === id), rows: [string, string][] = [];
+    if (!e || (id !== "X" && id !== "Y" && !exists(id))) return null;
+    if (id === "X" || id === "Y") return { title: `Asse ${id}`, text: "Riferimento fisso: quote e vincoli possono partire da qui." };
+    if (e.kind === "point") rows.push(["Posizione", `X ${show(e.p.x)}, Y ${show(e.p.y)} mm`]);
+    if (e.kind === "line") rows.push([k ? "Interasse" : "Lunghezza", `${show(dist(e.a, e.b))} mm`], ["Inclinazione", `${show((Math.atan2(e.b.y - e.a.y, e.b.x - e.a.x) * 180) / Math.PI)}°`]);
+    if (e.kind === "circle") rows.push(["Raggio", `${show(e.r)} mm`]);
+    if (k) rows.push(["Larghezza", `${show(k.width)} mm`]);
+    const ends = [...pointsOf([id])], on = S.sketch.cons.filter((c) => c.a === id || c.b === id || c.c === id).map(conName);
+    if (ends.length) rows.push(["Stato", state.fixed.has(id) || (e.kind === "line" && ends.every((x) => state.fixed.has(x))) ? "fermo, determinato da quote e vincoli" : "si può ancora muovere"]);
+    if (on.length) rows.push(["Quote e vincoli", on.join("; ")]);
+    return { title: nameOf(id).replace(/^./, (c) => c.toUpperCase()), rows };
+  }
   function button(text: string, run: () => void, cls = "", off = false) { const b = el("button", { type: "button", textContent: text, className: cls, disabled: off }); b.onclick = run; return b; }
   const note = (t: string) => el("p", { className: "panel-note", textContent: t }), h3 = (t: string) => el("h3", { textContent: t });
   function field(label: string, value: string, unit: string, apply: (s: string) => boolean | void, steps?: StepOptions) {
@@ -543,11 +561,12 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
       const b = el("button", { type: "button", className: `palette-item${t.id === tool ? " on" : ""}`, title: `${name} (${t.key.toUpperCase()})` });
       b.innerHTML = `<svg viewBox="0 0 36 32" width="42" height="37" aria-hidden="true">${t.icon}</svg><span>${name}</span>`;
       b.dataset.eltool = t.id;
+      b.dataset.info = (t.hint || "Seleziona: un clic sceglie un elemento, trascinando si sposta. Maiusc ne aggiunge altri, dal vuoto si sceglie con un riquadro.").replace(/^[^:]*: (.)/, (_, c: string) => c.toUpperCase());
       b.onclick = () => setTool(t.id);
       g.append(b);
     }
     const r = el("div", { className: "el-rules" });
-    for (const x of rules0) { const b = button("", () => applyRule(x.type), "", !rulesFor(x.type).length); b.append(el("b", { textContent: x.mark }), x.name); r.append(b); }
+    for (const x of rules0) { const b = button("", () => applyRule(x.type), "", !rulesFor(x.type).length); b.append(el("b", { textContent: x.mark }), x.name); b.dataset.info = RULE_INFO[x.type]!; b.dataset.infoTitle = x.name; r.append(b); }
     const count = el("input", { type: "number", min: 3, max: 24, value: sides });
     count.setAttribute("aria-label", "Lati del poligono");
     count.onchange = () => { sides = Math.min(24, Math.max(3, Math.round(Number(count.value)) || 6)); count.value = String(sides); };
@@ -571,7 +590,7 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
     if (err) { toast(err); return; }
     close();
   }
-  function close() { closeMenu(); open = false; root.hidden = true; root.replaceChildren(); document.removeEventListener("keydown", keys); document.removeEventListener("keyup", released); seen.disconnect(); }
+  function close() { closeMenu(); hideInfo(); open = false; root.hidden = true; root.replaceChildren(); document.removeEventListener("keydown", keys); document.removeEventListener("keyup", released); seen.disconnect(); }
 
   // --- puntatore -----------------------------------------------------------------------------
   /** gli stessi gesti del foglio (app.ts). `only`: con un clic senza trascinare resta scelto solo questo; `no`: perché la selezione non si sposta */
@@ -699,7 +718,9 @@ function openEditor(doc: MechDoc, link: string | null, done: (s: Shape) => strin
       const over = tool === "select" || tool === "dim" || tool === "angle" ? pick(w) : null;
       cursor = tool !== "select" && tool !== "dim" && tool !== "angle" ? anchor(w, e) : null;
       if (over !== hover || cursor) { hover = over; draw(); }
-      svg.classList.toggle("over", tool === "select" && !!(over ?? labelAt(e)));
+      const aim = tool === "select" ? over ?? labelAt(e) : null;
+      svg.classList.toggle("over", !!aim);
+      hoverSheet(e, aim, () => about(aim!));
       return;
     }
     if (!drag.moved && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 4) return;
