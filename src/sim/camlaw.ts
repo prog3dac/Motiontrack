@@ -2,11 +2,12 @@
  * Legge di una camma: quella scritta a tratti, oppure quella ricavata da un movimento voluto a valle.
  * Per ricavarla si toglie la camma, si impone il movimento mentre l'albero gira e si guarda dove va il cedente.
  */
-import { activeMotions, type CamCurve, driverIds, isDriving, motionDrivers, motionOf, type MCam, type MCamStep, type MechDoc, type MMotion, type MotionStep, targetName } from "../model/doc";
+import { activeMotions, type CamCurve, driverIds, driverName, isDriving, motionDrivers, motionOf, type MCam, type MCamStep, type MechDoc, type MMotion, type MotionStep, targetId, targetName } from "../model/doc";
+import { onlyConnected } from "../model/chain";
 import { motorAt } from "../model/shafts";
 import { followerDir } from "./cam";
 import { computeCycle, linkValue, sampleAt } from "./cycle";
-import { isSteady, lawTime, profile } from "./drive";
+import { isSteady, lawTime, profile, programTime } from "./drive";
 import { buildSystem, solveMotion, solvePosition } from "./system";
 
 const DEG = 180 / Math.PI;
@@ -93,6 +94,14 @@ function derived(doc: MechDoc): Map<string, CamCurve | string> {
 /** legge ricavata per punti di una camma; una stringa dice perché non c'è */
 export const derivedCurve = (doc: MechDoc, cam: string) => derived(doc).get(cam);
 
+const secs = (t: number) => String(Math.round(t * 1000) / 1000).replace(".", ",");
+/** azionamenti che non tornano alla partenza dopo un tempo T, con la loro durata */
+function offBeat(d: MechDoc, T: number): string[] {
+  const times: [string, number][] = [...d.motors.filter((m) => !m.belt).map((m): [string, number] => [m.id, m.law ? lawTime(m.law) : m.swing ? programTime(m.swing.program) : 60 / Math.abs(m.rpm)]),
+    ...d.cylinders.map((c): [string, number] => [c.id, c.axis ? lawTime(c.axis.law) : programTime(c.program)]), ...d.slides.map((s): [string, number] => [s.id, lawTime(s.axis.law)])];
+  return times.filter(([id, t]) => !motionOf(d, id) && t > 0 && Math.abs(T / t - Math.round(T / t)) > 1e-6).map(([id, t]) => `${driverName(d, id)} (${secs(t)} s)`);
+}
+
 function derive(doc: MechDoc): Map<string, CamCurve | string> {
   const out = new Map<string, CamCurve | string>(), list = doc.cams.flatMap((c) => { const w = motionOf(doc, c.id); return w ? [{ c, w }] : []; });
   const fail = (why: string) => { for (const { c } of list) if (!out.has(c.id)) out.set(c.id, why); return out; };
@@ -106,14 +115,20 @@ function derive(doc: MechDoc): Map<string, CamCurve | string> {
   if (out.size) return fail(`Un'altra camma non si può ricavare, quindi nemmeno ${them}.`);
   if (new Set(list.map(({ c }) => Math.abs(shaftOf(doc, c)!.rpm))).size > 1 && list.some(({ w }) => motionDrivers(w).length > 1)) return fail("Le due camme di una traiettoria devono fare un giro nello stesso tempo: dai ai loro motori la stessa velocità.");
   // il meccanismo senza quelle camme, mosso dai movimenti voluti
-  const base: MechDoc = { ...doc, cams: doc.cams.filter((c) => !list.some((x) => x.c === c)), motions: doc.motions.map((w) => { const x = list.find((y) => y.w === w); return x ? { ...w, law: camSteps(doc, x.c, w.law) } : w; }) };
+  // quello che non è collegato a loro non le cambia, quindi può avere i suoi tempi
+  const near = onlyConnected(doc, list.flatMap(({ c, w }) => [c.link, targetId(w.on)]));
+  const base: MechDoc = { ...near, cams: near.cams.filter((c) => !list.some((x) => x.c === c)), motions: near.motions.map((w) => { const x = list.find((y) => y.w === w); return x ? { ...w, law: camSteps(doc, x.c, w.law) } : w; }) };
   const cy = computeCycle(base);
   if (!cy) return fail(`Non si può ricavare la camma: ${them} non parte dalla posizione disegnata.`);
   if (cy.stop !== null || cy.limits) return fail(`Non si può ricavare la camma: ${them} non è raggiungibile${cy.stop === null ? "" : `, si blocca dopo ${cy.stop.toFixed(2).replace(".", ",")} s`}. Riduci la corsa o cambia le misure.`);
   const sys = buildSystem(base);
   for (const { c, w } of list) {
     const m = shaftOf(doc, c)!, T = 60 / Math.abs(m.rpm), dir = followerDir(doc, c)!, i = cy.index.get(c.point)! * 2, p0 = [sys.q0[i]!, sys.q0[i + 1]!] as const;
-    if (!cy.closed || cy.period > T * (1 + 1e-6)) { out.set(c.id, `Per ricavare la camma ${c.name} tutto il meccanismo deve ripetersi a ogni giro del suo albero: controlla i tempi degli altri azionamenti e l'ultima posizione.`); continue; }
+    if (!cy.closed || cy.period > T * (1 + 1e-6)) {
+      const late = offBeat(base, T);
+      out.set(c.id, `La camma ${c.name} si ricava da un movimento voluto, quindi quello che le è collegato deve ripetersi a ogni suo giro${late.length ? `, che dura ${secs(T)} s. Non è così per: ${late.join(", ")}. Cambia i tempi` : ": controlla i tempi degli altri azionamenti e l'ultima posizione"}.`);
+      continue;
+    }
     const steps = camSteps(doc, c, w.law).map((s) => (s.time / T) * 360), at: number[] = [];
     let from = 0;
     // un punto per grado e, ai due lati di ogni cambio di tratto, le derivate del proprio lato

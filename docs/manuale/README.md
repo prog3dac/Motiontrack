@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.38.1**.
+Aggiornato alla versione **0.38.2**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -544,6 +544,8 @@ Se il meccanismo non si chiude, o una quota non lo permette, non cambia niente.
 - **tra due punti**: un elettrocilindro. La sigla è A, come per l'attuatore su guida. Dal pannello di un cilindro si passa da «Cilindro pneumatico» ad «Attuatore lineare» e viceversa: il ciclo diventa una tabella.
   Tornando al cilindro valgono di nuovo la corsa e i tempi che aveva.
 
+Tra due punti, cilindro o attuatore, almeno un attacco deve potersi muovere: con tutti e due a telaio un errore lo dice. Se l'altro capo non spinge ancora niente, mettilo su un **corsoio a guida fissa**: «Mobile» da solo lo lascia senza guida.
+
 Il moto si scrive in una tabella. Ogni riga è un tratto: quanto dura, a che posizione arriva e con quale legge. Le posizioni si misurano da quella disegnata,
 che è la partenza. Una riga che non cambia posizione è una sosta. L'ultima posizione deve essere 0, perché il ciclo si ripeta; per una rotazione vanno bene anche i giri interi.
 
@@ -581,7 +583,7 @@ Un movimento non sempre ha un azionamento che lo produce:
 Disegna la camma, il suo cedente e quello che muove, poi imponi il movimento a un corsoio o a una leva a valle, anche dopo altre aste. Può essere anche il cedente stesso.
 
 - I tratti si scrivono in gradi di camma: insieme fanno 360°, e la durata la dà il motore. Allungando un tratto si accorcia il successivo.
-- Serve un motore a **rotazione continua** sull'albero, e tutto il meccanismo deve ripetersi a ogni giro. Le camme lineari non si ricavano.
+- Serve un motore a **rotazione continua** sull'albero, e quello che è collegato alla camma deve ripetersi a ogni giro: se un azionamento ha un'altra durata, l'errore lo nomina. Un motore o un attuatore che muove una parte separata può avere i suoi tempi. Le camme lineari non si ricavano.
 - Nel pannello della camma compaiono la legge di alzata che serve, l'angolo di pressione e il raggio di curvatura. Un profilo esatto può essere cattivo da costruire: guarda gli avvisi.
 - **Proponi il raggio base** cerca il più piccolo senza avvisi e sposta il cedente. Non conosce il diametro dell'albero né la durata del rullo: se servono, scrivi un raggio più grande.
 - **Fissa** trasforma il risultato in una legge a tratti da ritoccare a mano. Se tra camma e uscita ci sono altre aste il movimento si scosta un po', e il pannello dice quanto.

@@ -1,5 +1,5 @@
 /** Catena del moto: chi muove ogni albero, e da dove gli arriva. Serve a mostrare i collegamenti, non al calcolo. */
-import { linkOf, type MBelt, type MBeltWheel, type MCam, type MechDoc, type MLink, type MMotor, pointOf } from "./doc";
+import { linkOf, type MBelt, type MBeltWheel, type MCam, type MechDoc, type MLink, type MMotor, pointOf, targetId } from "./doc";
 import { beltNet, beltRatio, wheelShaft } from "./belts";
 import { linksOn, motorOn, shaftGroups, shaftOf } from "./shafts";
 
@@ -66,8 +66,8 @@ export function drivenBy(d: MechDoc, shaft: string): { motor: MMotor; ratio: num
   return motor ? { motor, ratio: chainTo(d, shaft).reduce((k, s) => (s.type === "belt" ? k * s.ratio : k), 1) } : null;
 }
 
-/** l'elemento o l'albero `id` è già mosso dal resto del meccanismo, cioè da un azionamento collegato attraverso aste, cilindri, guide o camme e non dalle sue trasmissioni. Quelle di altri alberi contano */
-export function isMoved(d: MechDoc, id: string): boolean {
+/** parti collegate tra loro attraverso aste, cilindri, guide, camme e trasmissioni: due id dello stesso gruppo hanno la stessa radice. Le trasmissioni su un albero di `without` non contano */
+export function connected(d: MechDoc, without: ReadonlySet<string> = new Set()): (id: string) => string {
   const up = new Map<string, string>(), root = (x: string): string => { const p = up.get(x); return p === undefined ? x : root(p); };
   const tie = (ids: string[]) => { for (const x of ids.slice(1)) { const a = root(ids[0]!), b = root(x); if (a !== b) up.set(b, a); } };
   // una cerniera a telaio non trasmette niente: due aste folli sullo stesso centro restano separate
@@ -77,8 +77,22 @@ export function isMoved(d: MechDoc, id: string): boolean {
   for (const c of d.cylinders) tie([c.id, ...free([c.a, c.b])]);
   for (const g of d.guides) if (g.on.type === "link") tie([g.point, g.on.link]); else if (g.on.type === "slot") { const s = d.slots.find((x) => g.on.type === "slot" && x.id === g.on.slot); if (s) tie([g.point, s.link]); }
   for (const c of d.cams) tie([c.link, c.point]);
-  const shaft = linkOf(d, id)?.shaft ?? id, own = beltNet(d, shaft);
-  for (const b of d.belts) { const on = b.wheels.flatMap((w) => wheelShaft(d, w) ?? []); if (on.length && !on.some((s) => own.has(s))) tie(on); }
+  for (const b of d.belts) { const on = b.wheels.flatMap((w) => wheelShaft(d, w) ?? []); if (on.length && !on.some((s) => without.has(s))) tie(on); }
+  return root;
+}
+/** l'elemento o l'albero `id` è già mosso dal resto del meccanismo, cioè da un azionamento collegato attraverso aste, cilindri, guide o camme e non dalle sue trasmissioni. Quelle di altri alberi contano */
+export function isMoved(d: MechDoc, id: string): boolean {
+  const root = connected(d, beltNet(d, linkOf(d, id)?.shaft ?? id));
   const me = root(id), driven = [...d.motors.filter((m) => !m.belt).flatMap((m) => [m.link, m.shaft ?? ""]).filter(Boolean), ...d.cylinders.map((c) => c.id), ...d.slides.map((s) => s.point)];
   return driven.some((x) => root(x) === me);
+}
+/** il meccanismo con le sole parti collegate a `ids`: il resto sparisce e i suoi punti restano fermi dove sono, così l'elenco dei punti non cambia */
+export function onlyConnected(d: MechDoc, ids: string[]): MechDoc {
+  const root = connected(d), roots = new Set(ids.map(root)), keep = (id: string | null | undefined) => !!id && roots.has(root(id));
+  return {
+    ...d, links: d.links.filter((l) => keep(l.id)), cylinders: d.cylinders.filter((c) => keep(c.id)), slides: d.slides.filter((s) => keep(s.point)), cams: d.cams.filter((c) => keep(c.link)),
+    motors: d.motors.filter((m) => keep(m.link) || keep(m.shaft)), belts: d.belts.filter((b) => b.wheels.some((w) => keep(wheelShaft(d, w)))), motions: d.motions.filter((w) => keep(targetId(w.on))),
+    slots: d.slots.filter((s) => keep(s.link)), guides: d.guides.filter((g) => keep(g.point)),
+    points: d.points.map((p) => (p.kind === "ground" || keep(p.id) ? p : { ...p, kind: "ground" as const })),
+  };
 }

@@ -92,7 +92,8 @@ export function analyse(whole: MechDoc): Analysis {
     else if (t.turns > 16) warn(`Con questi rapporti il ciclo completo dura ${t.turns} ${t.law ? "ripetizioni del moto" : "giri"} del motore: il calcolo è meno fitto. Un rapporto più semplice lo accorcia.`, ids);
   }
   for (const c of doc.cylinders) {
-    const L = dist(pointOf(doc, c.a)!, pointOf(doc, c.b)!);
+    const A = pointOf(doc, c.a)!, B = pointOf(doc, c.b)!, L = dist(A, B);
+    if (A.kind === "ground" && B.kind === "ground") { err(`${c.axis ? "L'attuatore" : "Il cilindro"} ${c.name} non può muoversi: i suoi attacchi ${A.name} e ${B.name} sono tutti e due a telaio. Metti uno dei due su un corsoio a guida fissa, o uniscilo a un'asta che si muove.`, [c.id]); continue; }
     if (L < 1e-6) err(`${driverName(doc, c.id)} ha lunghezza nulla.`, [c.id]);
     if (motionOf(doc, c.id)) continue;
     if (c.axis) {

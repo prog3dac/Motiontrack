@@ -3,6 +3,12 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.38.2 · 2026-12-29
+
+- **Attuatore o cilindro con i due attacchi a telaio**: ora un errore lo nomina e dice come rimediare. Prima, con le camme ricavate da un movimento voluto, gli errori parlavano solo delle camme.
+- **Tempi liberi per ciò che non è collegato alle camme ricavate**: un attuatore, un cilindro o un motore che muove una parte separata può avere una durata diversa dal giro della camma.
+- Se invece è collegato e la durata non va bene, l'errore dice quale azionamento è e quanto dura.
+
 ## 0.38.1 · 2026-12-29
 
 - **Simula funziona anche con il motore su un albero vuoto**, per esempio quando porta solo la puleggia di una cinghia che muove le camme. Prima il foglio restava fermo senza spiegazioni.
