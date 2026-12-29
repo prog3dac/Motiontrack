@@ -92,6 +92,14 @@ function lengthSpot(doc: MechDoc, l: MechDoc["links"][number], pos: (id: string)
   return { x: (a.x + b.x) / 2 - ((b.y - a.y) / L) * up * away, y: (a.y + b.y) / 2 + ((b.x - a.x) / L) * up * away };
 }
 
+/** motore di un attuatore, in pixel: un blocco pieno con la M, che resta dritta comunque sia girato l'attuatore */
+const MOTOR = { w: 18, h: 14 };
+function driveBox(x: number, y: number, k: number, turn: number, room = Infinity): string {
+  const w = Math.min(MOTOR.w * k, room), h = MOTOR.h * k;
+  return `<rect class="m-drive" stroke-width="${f(1.4 * k)}" x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="${f(1.5 * k)}"/>` +
+    (w < 12 * k ? "" : `<text class="m-drive-name" transform="translate(${f(x + w / 2)} ${f(y + h / 2)}) rotate(${f(-turn)})" y="${f(3.9 * k)}" text-anchor="middle" font-size="${f(11 * k)}">M</text>`);
+}
+
 export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOptions): string {
   const { k } = o, sel = o.sel ?? new Set<string>();
   const out: string[] = [];
@@ -176,14 +184,14 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const closed = c.from === "in" ? L0 : L0 - c.stroke, ear = Math.min(12 * k, closed * 0.1), end = Math.max(ear * 2, closed - ear * 1.6);
     // lo stantuffo percorre la camicia in proporzione alla corsa
     const x = ear + 3 * k + Math.max(0, Math.min(1, (L - closed) / (c.stroke || 1))) * Math.max(0, end - ear - 6 * k), h = 9 * k;
-    const w = f(1.6 * k), tint = tintOf(c.id), ink = paint(tint[0]);
-    out.push(`<g class="m-cyl${sel.has(c.id) ? " sel" : ""}${o.bad?.has(c.id) ? " bad" : ""}" transform="translate(${f(a.x)} ${f(-a.y)}) rotate(${f((Math.atan2(-(b.y - a.y), b.x - a.x) * 180) / Math.PI)})">` +
+    const w = f(1.6 * k), tint = tintOf(c.id), ink = paint(tint[0]), turn = (Math.atan2(-(b.y - a.y), b.x - a.x) * 180) / Math.PI;
+    out.push(`<g class="m-cyl${sel.has(c.id) ? " sel" : ""}${o.bad?.has(c.id) ? " bad" : ""}" transform="translate(${f(a.x)} ${f(-a.y)}) rotate(${f(turn)})">` +
       `<path class="m-edge" stroke-width="${f(4 * k)}"${ink} d="M0 0H${f(ear)}"/>` +
       `<rect class="m-barrel" stroke-width="${w}"${ink} x="${f(ear)}" y="${f(-h)}" width="${f(end - ear)}" height="${f(2 * h)}"/>` + wash(striped(tint, 2 * h - 1.6 * k, `M${f(ear + 0.8 * k)} 0H${f(end - 0.8 * k)}`).replace('stroke-linecap="round"', 'stroke-linecap="butt"')) +
       `<path class="m-edge" stroke-width="${f(5.6 * k)}"${ink} d="M${f(x)} 0H${f(L)}"/><path class="m-rod" stroke-width="${f(2.8 * k)}" d="M${f(x)} 0H${f(L)}"/>` +
       `<path class="m-edge" stroke-width="${f(4 * k)}" stroke-linecap="butt"${ink} d="M${f(x)} ${f(-h)}V${f(h)}"/>` +
       // un asse elettrico ha il motore di fianco alla camicia
-      `${c.axis ? `<rect class="m-drive" stroke-width="${w}" x="${f(ear)}" y="${f(-h - 11 * k)}" width="${f(Math.min(18 * k, end - ear))}" height="${f(11 * k)}"/>` : ""}</g>`);
+      `${c.axis ? driveBox(ear, -h - MOTOR.h * k, k, turn, end - ear) : ""}</g>`);
     const m = (ear + end) / 2 / (L || 1), ux = -(b.y - a.y) / (L || 1), uy = (b.x - a.x) / (L || 1), up = uy < 0 ? -1 : 1, away = (c.axis ? 32 : 21) * k;
     tag(c.name, "elem", [{ x: a.x + (b.x - a.x) * m + ux * up * away, y: a.y + (b.y - a.y) * m + uy * up * away }]);
   }
@@ -221,7 +229,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     let screw = "";
     for (let x = lo + 3 * k; x < hi - 3 * k; x += 5 * k) screw += `M${f(x)} ${f(-14.5 * k)}l${f(3 * k)} ${f(-5 * k)}`;
     out.push(`<g class="m-axis${sel.has(s.point) ? " sel" : ""}" transform="translate(${f(p0.x)} ${f(-p0.y)}) rotate(${f(-a)})"><path stroke-width="${f(k)}" d="M${f(lo)} ${f(-14.5 * k)}H${f(hi)}M${f(lo)} ${f(-19.5 * k)}H${f(hi)}${screw}"/>` +
-      `<rect class="m-drive" stroke-width="${f(1.4 * k)}" x="${f(lo - 16 * k)}" y="${f(-24 * k)}" width="${f(16 * k)}" height="${f(14 * k)}"/><rect class="m-drive" stroke-width="${f(1.4 * k)}" x="${f(at - 8 * k)}" y="${f(-22 * k)}" width="${f(16 * k)}" height="${f(13 * k)}"/></g>`);
+      `${driveBox(lo - MOTOR.w * k, (-17 - MOTOR.h / 2) * k, k, -a)}<rect class="m-carriage" stroke-width="${f(1.4 * k)}" x="${f(at - 8 * k)}" y="${f(-22 * k)}" width="${f(16 * k)}" height="${f(13 * k)}"/></g>`);
     tag(s.name, "elem", [{ x: p0.x + (lo - 8 * k) * Math.cos(th) - 34 * k * Math.sin(th), y: p0.y + (lo - 8 * k) * Math.sin(th) + 34 * k * Math.cos(th) }]);
   }
   // movimenti voluti: le posizioni da raggiungere, unite dalla corsa
@@ -305,6 +313,12 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const wide = Math.max(0, ...doc.slots.filter((x) => x.link === l.id).map((x) => x.width / 2)), d = wide + 17 * k;
     out.push(`<g class="m-lock" transform="translate(${f((a.x + b.x) / 2 - nx * d)} ${f(-((a.y + b.y) / 2 - ny * d))}) scale(${f(k)})"><rect x="-4.5" y="-1.5" width="9" height="7" rx="1"/><path d="M-2.8 -1.5V-4A2.8 2.8 0 0 1 2.8 -4V-1.5"/></g>`);
   }
+  // il nome di un attacco va a sinistra se a destra c'è il motore del suo attuatore. Si guarda il disegno fermo, come per le sigle
+  const leftName = new Set(shown(doc.cylinders).filter((c) => {
+    if (!c.axis) return false;
+    const a = pointOf(doc, c.a)!, b = pointOf(doc, c.b)!, L = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / L, uy = (b.y - a.y) / L, u = Math.min(12 * k, L * 0.1) + (MOTOR.w / 2) * k, v = (9 + MOTOR.h / 2) * k;
+    return Math.abs(ux * u - uy * v - 14 * k) < 17 * k && Math.abs(uy * u + ux * v - 13 * k) < 16 * k;
+  }).map((c) => c.a));
   const stacked = new Map<string, number>();
   if (o.names !== false) for (const p of shown(doc.points)) {
     if (marks.has(p.id) && !sel.has(p.id)) continue;
@@ -312,7 +326,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     // due punti scollegati ma ancora sovrapposti: i nomi vanno uno sopra l'altro
     const q = pos(p.id), key = `${f(q.x)} ${f(q.y)}`, over = stacked.get(key) ?? 0;
     stacked.set(key, over + 1);
-    out.push(`<text class="m-name" x="${f(q.x + 9 * k)}" y="${f(-q.y - (9 + 13 * over) * k)}" font-size="${f(12.5 * k)}" stroke-width="${f(3.5 * k)}">${esc(p.name)}</text>`);
+    out.push(`<text class="m-name"${leftName.has(p.id) ? ' text-anchor="end"' : ""} x="${f(q.x + (leftName.has(p.id) ? -9 : 9) * k)}" y="${f(-q.y - (9 + 13 * over) * k)}" font-size="${f(12.5 * k)}" stroke-width="${f(3.5 * k)}">${esc(p.name)}</text>`);
   }
   if (o.tags ?? o.names !== false) {
     // i posti si scelgono sul disegno fermo: in simulazione le sigle non saltano da un lato all'altro
@@ -332,7 +346,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
       } else tag(b.name, "elem", run.stops.flatMap((x, i, all) => { const y = all[(i + 1) % all.length]!; return [0.5, 0.35, 0.65].map((t) => ({ x: x.to.x + (y.from.x - x.to.x) * t, y: x.to.y + (y.from.y - x.to.y) * t })); }));
     }
     const taken: Box[] = [...shown(doc.points).filter((p) => p.kind === "ground").map((p) => ({ x: p.x, y: p.y - 6 * k, w: 30 * k, h: 26 * k })),
-      ...(o.names === false ? [] : shown(doc.points).filter((p) => !marks.has(p.id) && !ends.has(p.id)).map((p) => ({ x: p.x + 14 * k, y: p.y + 13 * k, w: 12 * k, h: 13 * k }))),
+      ...(o.names === false ? [] : shown(doc.points).filter((p) => !marks.has(p.id) && !ends.has(p.id)).map((p) => ({ x: p.x + (leftName.has(p.id) ? -14 : 14) * k, y: p.y + 13 * k, w: 12 * k, h: 13 * k }))),
       ...shown(doc.links).filter((l) => !isCamBody(doc, l) && corePoints(doc, l).length === 2).map((l) => { const c = lengthSpot(doc, l, still, k); return { ...c, w: 34 * k, h: 13 * k }; })];
     for (const t of tags) {
       const w = 7.4 * t.text.length + 10, hits = (p: Pt) => taken.filter((b) => Math.abs(b.x - p.x) < (b.w + w * k) / 2 && Math.abs(b.y - p.y) < (b.h + 17 * k) / 2).length;

@@ -131,7 +131,7 @@ Dove passa per zero l'azionamento sta fermo mentre l'uscita si muove; dove cresc
 **Fissa e scarto.** Le posizioni dell'azionamento a fine tratto diventano la sua legge, con gli stessi tempi. Il meccanismo si ricalcola con quella legge e lo scarto è la distanza massima, sui passi del ciclo,
 tra il movimento che ne esce e quello voluto. Per un cilindro pneumatico la legge si riduce a corsa e tempi; con più di due posizioni non esiste.
 
-**Camma ricavata.** Si toglie la camma e al suo posto si impone il movimento, con l'albero mosso dal suo motore; un ciclo dura un giro. Ogni grado, e ai due lati di ogni cambio di tratto, si leggono spostamento,
+**Camma ricavata.** Si toglie la camma e al suo posto si impone il movimento, con l'albero mosso dal suo motore; un ciclo dura un giro. Si calcolano solo le parti collegate alle camme da ricavare attraverso aste, cilindri, guide, camme e trasmissioni: le altre hanno i loro tempi, e il ciclo della simulazione li comprende tutti. Ogni grado, e ai due lati di ogni cambio di tratto, si leggono spostamento,
 velocità e accelerazione del cedente: divisi per la velocità dell'albero danno l'alzata e le sue due derivate rispetto a φ. L'alzata zero è il punto più basso. Tra un punto e l'altro si interpola con un polinomio di quinto grado, che
 rispetta tutti e tre i valori ai due estremi. Da qui il profilo segue le formule delle [camme](#camme). La simulazione usa la camma ricavata, non il movimento imposto: se l'uscita si scosta di oltre lo 0,1% della corsa compare un avviso.
 
