@@ -404,3 +404,24 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
 #info-card dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 #info-card .info-note { color: var(--muted); }
 #info-card .info-bad { color: var(--error); }
+
+/* geometrie importate da un DXF */
+.m-skel-ref { stroke-linecap: round; stroke-linejoin: round; opacity: .55; }
+.e-ref { fill: none; stroke: var(--s7); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; opacity: .7; }
+.el-load { width: 100%; margin: 8px 0 4px; }
+dialog.dialog { margin: 6vh auto auto; color: var(--text); overflow: hidden; }
+dialog.dialog:not([open]) { display: none; }
+dialog.dialog::backdrop { background: color-mix(in srgb, var(--text) 35%, transparent); }
+.dxf-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; margin: 12px 0; min-height: 0; flex: 1; }
+.dxf-view { width: 100%; height: 56vh; border: 1px solid var(--border); border-radius: 8px; background: var(--sheet); }
+.dxf-view path { fill: none; stroke: var(--ink); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.dxf-side { display: flex; flex-direction: column; min-height: 0; max-height: 56vh; }
+.dxf-size { margin: 6px 0; font-weight: 600; }
+.dxf-size.bad { color: var(--error); }
+.dxf-head { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+.dxf-head h3 { margin: 0; flex: 1; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.dxf-layers { overflow-y: auto; margin: 6px 0; min-height: 60px; }
+.dxf-layer { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dxf-layers small { color: var(--muted); }
+.dxf footer { display: flex; justify-content: flex-end; gap: 8px; }
+@media (max-width: 760px) { .dxf-body { grid-template-columns: 1fr; overflow-y: auto; } .dxf-view { height: 30vh; } .dxf-side { max-height: none; } }

@@ -308,6 +308,7 @@ export function removeFromShape(s: Shape, ids: ReadonlySet<string>): Shape {
   n.points = n.points.filter((p) => !gone.has(p.id) && !lost.includes(p.id));
   const k = n.sketch;
   k.nodes = k.nodes.filter((x) => !gone.has(x.id)); k.lines = k.lines.filter((x) => !gone.has(x.id)); k.circles = k.circles.filter((x) => !gone.has(x.id)); k.arcs = k.arcs.filter((x) => !gone.has(x.id)); k.cons = k.cons.filter((x) => !gone.has(x.id));
+  if (k.refs?.some((x) => gone.has(x.id))) { k.refs = k.refs.filter((x) => !gone.has(x.id)); if (!k.refs.length) delete k.refs; }
   pruneSketch(k, new Set([...n.points.map((p) => p.id), ...n.slots.filter((x) => !x.c).map((x) => x.id)]));
   return n;
 }

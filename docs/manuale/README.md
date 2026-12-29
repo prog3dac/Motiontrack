@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.40.0**.
+Aggiornato alla versione **0.41.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -157,6 +157,25 @@ Lo scheletro è uno schizzo quotato su cui posizionare gli elementi. Non entra n
 
 **Fine, torna al foglio** chiude l'ambiente. Sul foglio lo scheletro resta visibile, in viola, ma non si può scegliere, spostare o eliminare.
 **Annulla** scarta le modifiche. Per cambiarlo si rientra con Modifica scheletro.
+
+### Importare un DXF nello scheletro
+
+**Importa DXF…** sta nella sezione Scheletro e, dentro l'ambiente, sotto gli strumenti. La finestra mostra l'anteprima e chiede:
+
+- **Unità**: quella scritta nel file, se c'è. Le **dimensioni** in millimetri dicono subito se è giusta.
+- **Posizione**: come nel file, o con il centro del disegno nell'origine. La seconda è proposta quando il disegno è lontano dall'origine.
+- **Layer**: quelli spenti o congelati nel CAD partono senza spunta.
+
+Entrano linee, archi, circonferenze, punti, polilinee, ellissi e spline, anche dentro i blocchi. Testi, quote, tratteggi e solidi restano fuori: la finestra dice quanti sono.
+Una polilinea entra divisa in linee e archi, che si eliminano uno per uno. Ellissi e spline diventano curve per punti. I doppioni esatti entrano una volta sola.
+Il file deve essere un DXF di testo: un DWG o un DXF binario va prima salvato dal CAD come DXF. Il massimo è 20.000 geometrie.
+
+Le geometrie importate sono **riferimenti**: niente viene interpretato e non contano tra le quote mancanti.
+
+- Si scelgono con un clic o con il riquadro e si eliminano con Canc.
+- Le figure nuove si agganciano ai loro estremi, centri, punti medi, quadranti e incroci, e poi alle curve. L'aggancio dà la posizione e non crea un vincolo.
+- Non si trascinano, per non spostarle per sbaglio. Nel pannello a destra **Sposta…** chiede un punto di partenza e uno di arrivo, e **Ruota di 90°** le gira attorno al loro centro. Valgono per quelle scelte, o per tutte se non ne scegli.
+- **Rendi quotabile** le trasforma in geometrie dello scheletro: gli estremi che si toccano diventano un punto solo e nessun altro vincolo viene aggiunto. Le curve per punti restano riferimenti. Il comando si ferma se lo scheletro supererebbe 300 geometrie quotabili: il calcolo delle quote rallenterebbe.
 
 Sul foglio aste, cilindri, cerniere, corsoi e punti si agganciano a estremi, centri, punti medi, quadranti e incroci, poi alle linee e agli archi.
 Un cerchietto arancione mostra l'aggancio; Alt lo sospende. Un corsoio messo su una linea ne prende la direzione.

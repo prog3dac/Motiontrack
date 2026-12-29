@@ -67,6 +67,12 @@ export interface MSlot {
  * archi (a…), asole diritte (s…) o gli assi «X» e «Y».
  * Lo scheletro di riferimento del foglio è uno schizzo senza corpo, nelle coordinate del foglio.
  */
+/**
+ * Geometria importata, che fa solo da riferimento: ci si aggancia, ma non entra nelle equazioni di quote e vincoli.
+ * Una linea [x1,y1,x2,y2], un arco antiorario [x,y,r,inizio,ampiezza] in radianti (una circonferenza ha ampiezza 2π),
+ * una curva per punti [x1,y1,x2,y2,…] o un punto [x,y].
+ */
+export type MRef = { id: string } & ({ l: number[] } | { a: number[] } | { p: number[] } | { x: number[] });
 export interface MSketch {
   /** inclinazione dal primo al secondo punto del corpo, in gradi. Manca nei file fino alla 0.22, dove valeva sempre 0 */
   turn?: number;
@@ -77,6 +83,8 @@ export interface MSketch {
   circles: { id: string; c: string; r: number; aux?: boolean }[];
   /** arco antiorario da `a` a `b`, centrato in `c` */
   arcs: { id: string; c: string; a: string; b: string; aux?: boolean }[];
+  /** geometrie importate da un DXF, solo nello scheletro */
+  refs?: MRef[];
   cons: MConstraint[];
 }
 export type ConstraintType = "distance" | "angle" | "radius" | "horizontal" | "vertical" | "parallel" | "perpendicular" | "coincident" | "tangent" | "equal" | "midpoint" | "symmetric" | "fix";
@@ -331,7 +339,7 @@ export interface MechDoc {
 }
 
 export const emptySketch = (): MSketch => ({ nodes: [], lines: [], circles: [], arcs: [], cons: [] });
-export const isEmptySketch = (k: MSketch) => !(k.nodes.length || k.lines.length || k.circles.length || k.arcs.length || k.cons.length || k.turn);
+export const isEmptySketch = (k: MSketch) => !(k.nodes.length || k.lines.length || k.circles.length || k.arcs.length || k.cons.length || k.refs?.length || k.turn);
 /** andata, sosta, ritorno, sosta */
 export const defaultSteps = (to: number): MotionStep[] => [[1, to], [0.5, to], [1, 0], [0.5, 0]].map(([time, x]) => ({ time: time!, to: x!, profile: "cycloidal" }));
 export const defaultProgram = (): Program => ({ delay: 0, out: 1, hold: 0.5, back: 1, rest: 0.5, profile: "cycloidal" });
@@ -854,7 +862,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
   if (b && typeof b.image === "string" && /^(data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+|img\d+)$/.test(b.image) && [b.x, b.y, b.width, b.ratio].every(num) && b.width > 0 && b.ratio > 0) {
     d.background = { image: b.image, x: b.x, y: b.y, width: b.width, ratio: b.ratio, opacity: num(b.opacity) ? Math.min(1, Math.max(0.05, b.opacity)) : 0.5 };
   }
-  if (top && r.skeleton) { d.skeleton = readSketch(r.skeleton); if (r.skeletonOff === true) d.skeletonOff = true; if (r.skeletonFront === true) d.skeletonFront = true; }
+  if (top && r.skeleton) { d.skeleton = readSketch(r.skeleton); const refs = readRefs(r.skeleton); if (refs.length) d.skeleton.refs = refs; if (r.skeletonOff === true) d.skeletonOff = true; if (r.skeletonFront === true) d.skeletonFront = true; }
   if (top) {
     const y = arr<MLayer>(r.layers).filter((x) => fresh(x.id)).map((x): MLayer => ({ id: x.id, name: String(x.name ?? x.id).slice(0, 60), ...(typeof x.color === "string" && /^#[0-9a-f]{6}$/i.test(x.color) ? { color: x.color.toLowerCase() } : {}), ...(x.hidden === true ? { hidden: true } : {}) }));
     if (y.length && y.every((x) => x.hidden)) delete y[0]!.hidden;
@@ -874,6 +882,19 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
   return d;
 }
 const CONSTRAINTS: ConstraintType[] = ["distance", "angle", "radius", "horizontal", "vertical", "parallel", "perpendicular", "coincident", "tangent", "equal", "midpoint", "symmetric", "fix"];
+function readRefs(raw: unknown): MRef[] {
+  const list = (raw as { refs?: unknown } | null)?.refs, seen = new Set<string>();
+  if (!Array.isArray(list)) return [];
+  const nums = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every(Number.isFinite);
+  return (list as Record<string, unknown>[]).flatMap((r): MRef[] => {
+    if (!r || typeof r.id !== "string" || !/^d\d+$/.test(r.id) || seen.has(r.id)) return [];
+    const id = r.id, p = r.p as number[];
+    const ref = nums(r.l, 4) ? { id, l: r.l as number[] } : nums(r.a, 5) && (r.a as number[])[2]! > 0 && (r.a as number[])[4]! > 0 ? { id, a: r.a as number[] } : nums(r.x, 2) ? { id, x: r.x as number[] }
+      : Array.isArray(p) && p.length >= 4 && p.length % 2 === 0 && p.every(Number.isFinite) ? { id, p } : null;
+    if (ref) seen.add(id);
+    return ref ? [ref] : [];
+  });
+}
 function readSketch(raw: unknown): MSketch {
   const r = (raw ?? {}) as Partial<MSketch>, num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
   const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object") as T[] : []);

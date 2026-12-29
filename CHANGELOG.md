@@ -3,6 +3,13 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.41.0 · 2026-12-29
+
+- **DXF nello scheletro**: **Importa DXF…** porta nello scheletro le geometrie di un disegno CAD. Prima di importare scegli layer, unità e posizione, e vedi le dimensioni.
+- **Riferimenti a cui agganciarsi**: le geometrie importate si eliminano una per una, si spostano e si ruotano. Aste e cerniere si agganciano a estremi, centri, punti medi e incroci.
+- **Rendi quotabile**: trasforma quelle che scegli in geometrie dello scheletro, da quotare e vincolare. Niente viene riconosciuto o vincolato in automatico.
+- Il resto dello scheletro e dell'Editor funziona come prima.
+
 ## 0.40.0 · 2026-12-29
 
 - **Lo sfondo non si perde più**: dopo Salva e una ricarica della pagina l'immagine spariva, e salvando di nuovo si perdeva anche dal progetto.
