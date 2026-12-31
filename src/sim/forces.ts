@@ -3,7 +3,8 @@
  * Jᵀλ = M·q̈ − F. Da λ si ricavano coppia dei motori, spinta dei cilindri e reazioni nelle cerniere.
  */
 import { bodyMass, contourMoments, frameOf, hull } from "../model/outline";
-import { corePoints, driverName, loadOf, springForce, type MechDoc, type MLink, type MTorsion, motorMates, pointOf } from "../model/doc";
+import { balance, rubs } from "./friction";
+import { corePoints, damperForce, driverName, loadOf, springForce, type MechDoc, type MLink, type MTorsion, motorMates, pointOf } from "../model/doc";
 import { linksOn } from "../model/shafts";
 import { deflection, torsionTorque } from "../model/torsion";
 import { type Cycle, unwrap } from "./cycle";
@@ -25,6 +26,10 @@ export interface Forces {
   cams: { id: string; force: number[] }[];
   /** reazione della guida fissa, N */
   guides: { point: string; force: number[] }[];
+  /** potenza persa, W: attrito e smorzatori. Manca se non ci sono */
+  lost?: { rub: number[]; damp: number[] };
+  /** posizioni in cui l'attrito impunta il meccanismo: lì i valori sono senza attrito */
+  jam?: number[];
 }
 
 /** sforzi degli azionamenti con gli alberi che muovono: quello del motore e quelli che trascina con le trasmissioni. La coppia comprende quella che le trasmissioni chiedono al suo albero */
@@ -119,12 +124,17 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
     guides: guideRows.map((x) => ({ point: x.point, force: [] })),
   };
 
+  const rub = rubs(doc, s, c, (id) => ownerIndex.get(id)!), damps = doc.springs.some((r) => r.type === "damp");
+  if (rub.length || damps) out.lost = { rub: [], damp: [] };
+  if (rub.length) out.jam = [];
+  let last = rub.map(() => 0);
   // forza che ogni elemento scarica su ogni punto
   const f = owners.map(() => new Float64Array(N));
   for (const k of c.samples) {
     const { q, v, a } = k;
     for (const x of f) x.fill(0);
     const ext = new Float64Array(N);
+    let damped = 0;
     for (const l of loads) {
       const { i } = l, sp = Math.hypot(v[i]!, v[i + 1]!);
       // la resistenza cambia verso con continuità quando il punto si ferma
@@ -142,7 +152,8 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
     }
 
     springs.forEach(({ r, A, B, o }, j) => {
-      const dx = q[B]! - q[A]!, dy = q[B + 1]! - q[A + 1]!, L = Math.hypot(dx, dy), S = springForce(r, L), F = f[o]!;
+      const dx = q[B]! - q[A]!, dy = q[B + 1]! - q[A + 1]!, L = Math.hypot(dx, dy), rate = L > 1e-9 ? (dx * (v[B]! - v[A]!) + dy * (v[B + 1]! - v[A + 1]!)) / L : 0, S = springForce(r, L) + damperForce(r, rate), F = f[o]!;
+      damped -= (damperForce(r, rate) * rate) / 1000;
       if (L > 1e-9) { F[A]! -= (S * dx) / L; F[A + 1]! -= (S * dy) / L; F[B]! += (S * dx) / L; F[B + 1]! += (S * dy) / L; }
       out.springs[j]!.length.push(L); out.springs[j]!.force.push(S);
     });
@@ -154,28 +165,44 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
       x.torque.push(T);
     });
 
-    const b = new Float64Array(n);
-    for (let i = 0; i < N; i++) { const col = s.col[i]!; if (col >= 0) { let t = ext[i]!; for (const F of f) t += F[i]!; b[col] = -t; } }
-    // λ di norma minima: con vincoli ridondanti la ripartizione tra gli appoggi non è unica, coppie e spinte sì
-    const J = jacobian(s, q, k.drive);
-    const solve = () => { const x = new Factor(J, n).solveNormal(b); return J.map((r) => { let t = 0; for (let i = 0; i < n; i++) t += r[i]! * x[i]!; return t; }); };
-    let lam = solve();
-    // una spinta negativa la dà il contatto opposto, se c'è: agisce in un altro punto e con un'altra normale
-    const swap = s.rows.flatMap((r, i) => (r.mate && lam[i]! < 0 ? [i] : [])), jac = (i: number) => (swap.includes(i) ? s.rows[i]!.mate! : s.rows[i]!.jac);
-    if (swap.length) {
-      for (const i of swap) { const row = J[i]!; row.fill(0); jac(i)(q, k.drive, (co, val) => { const c = s.col[co]!; if (c >= 0) row[c]! += val; }); }
-      lam = solve();
-    }
+    // le reazioni per un dato attrito `N` in ogni contatto. Senza attrito basta un calcolo
+    const f0 = f.map((F) => F.slice()), ext0 = ext.slice(), J0 = jacobian(s, q, k.drive), whole = new Factor(J0, n);
+    let lam: number[] = [], swap: number[] = [];
+    const jac = (i: number) => (swap.includes(i) ? s.rows[i]!.mate! : s.rows[i]!.jac);
+    const settle = (rubbing: number[] | null) => {
+      f.forEach((F, i) => F.set(f0[i]!)); ext.set(ext0);
+      rubbing?.forEach((N, i) => rub[i]!.apply(N, q, v, f, ext));
+      const b = new Float64Array(n);
+      for (let i = 0; i < N; i++) { const col = s.col[i]!; if (col >= 0) { let t = ext[i]!; for (const F of f) t += F[i]!; b[col] = -t; } }
+      // λ di norma minima: con vincoli ridondanti la ripartizione tra gli appoggi non è unica, coppie e spinte sì
+      const solve = (J: Float64Array[], by: Factor) => { const x = by.solveNormal(b); return J.map((r) => { let t = 0; for (let i = 0; i < n; i++) t += r[i]! * x[i]!; return t; }); };
+      swap = []; lam = solve(J0, whole);
+      // una spinta negativa la dà il contatto opposto, se c'è: agisce in un altro punto e con un'altra normale
+      swap = s.rows.flatMap((r, i) => (r.mate && lam[i]! < 0 ? [i] : []));
+      if (swap.length) {
+        const J = J0.map((r) => r.slice());
+        for (const i of swap) { const row = J[i]!; row.fill(0); jac(i)(q, k.drive, (co, val) => { const c = s.col[co]!; if (c >= 0) row[c]! += val; }); }
+        lam = solve(J, new Factor(J, n));
+      }
 
-    s.rows.forEach((r, i) => {
-      if (r.owner === null) return;
-      if (r.parts) { for (const p of r.parts) { const F = f[ownerIndex.get(p.owner)!]!; p.jac(q, k.drive, (co, val) => { F[co]! += val * lam[i]!; }); } return; }
-      const F = f[ownerIndex.get(r.owner)!]!;
-      // sul perno del primo rullo la spinta arriva dalla camma; quella del secondo passa dal corpo del cedente
-      // senza un corpo che porti i due rulli non c'è niente da ripartire
-      const apart = swap.includes(i) && !!r.body, B = apart ? f[ownerIndex.get(r.body!)!]! : F;
-      jac(i)(q, k.drive, (co, val) => { (apart && !r.side!(co) ? B : F)[co]! += val * lam[i]!; });
-    });
+      s.rows.forEach((r, i) => {
+        if (r.owner === null) return;
+        if (r.parts) { for (const p of r.parts) { const F = f[ownerIndex.get(p.owner)!]!; p.jac(q, k.drive, (co, val) => { F[co]! += val * lam[i]!; }); } return; }
+        const F = f[ownerIndex.get(r.owner)!]!;
+        // sul perno del primo rullo la spinta arriva dalla camma; quella del secondo passa dal corpo del cedente
+        // senza un corpo che porti i due rulli non c'è niente da ripartire
+        const apart = swap.includes(i) && !!r.body, B = apart ? f[ownerIndex.get(r.body!)!]! : F;
+        jac(i)(q, k.drive, (co, val) => { (apart && !r.side!(co) ? B : F)[co]! += val * lam[i]!; });
+      });
+      return rub.map((r) => r.size(f, lam));
+    };
+    if (!rub.length) settle(null);
+    else {
+      const x = balance(settle, last);
+      if (x) { settle(x); last = x; } else { if (!k.weak) out.jam!.push(c.samples.indexOf(k)); settle(null); }
+      out.lost!.rub.push(x ? x.reduce((t, N, i) => t + rub[i]!.loss(N, q, v), 0) : 0);
+    }
+    if (out.lost) { if (!rub.length) out.lost.rub.push(0); out.lost.damp.push(damped); }
     doc.cams.forEach((x, j) => { const i = camRow.get(x.id)!, l = lam[i] ?? 0; out.cams[j]!.force.push(swap.includes(i) ? -l : l); });
     turning.forEach((x, j) => { let arm = 0; s.rows[x.row]!.jac(q, k.drive, (co, val) => { if (co === x.i) arm -= val * x.r; }); out.shafts[j]!.torque.push((lam[x.row]! * arm) / 1000); });
     s.drivers.forEach((d, i) => {
@@ -194,6 +221,6 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
     });
     guideRows.forEach((x, j) => out.guides[j]!.force.push(Math.abs(lam[x.row]!)));
   }
-  if (c.samples.some((k) => k.weak)) for (const v of [...out.drivers.flatMap((d) => [d.effort, d.power]), ...out.shafts.map((x) => x.torque), ...[...out.joints, ...out.cams, ...out.guides].map((x) => x.force)]) bridge(c, v);
+  if (c.samples.some((k) => k.weak)) for (const v of [...out.drivers.flatMap((d) => [d.effort, d.power]), ...out.shafts.map((x) => x.torque), ...[...out.joints, ...out.cams, ...out.guides].map((x) => x.force), ...(out.lost ? [out.lost.rub] : [])]) bridge(c, v);
   return out;
 }

@@ -3,6 +3,13 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.54.0 · 2026-12-31
+
+- **Attrito** nei perni e nelle guide: si accende nel pannello Meccanismo, sotto **Forze**, con i coefficienti e il diametro dei perni. Un punto può avere valori suoi, per esempio un cuscinetto. Se l'attrito impunta il meccanismo, i risultati dicono dove.
+- **Smorzatore**, nuovo elemento (tasto N): frena in proporzione alla velocità, con valori separati in chiusura e in apertura. Dati e lucchetti funzionano come nelle molle.
+- In Simula il confronto **Senza / Con** attrito e smorzatori, l'energia persa in un ciclo e la potenza media. Le due potenze perse sono anche nel CSV.
+- Senza attrito né smorzatori i risultati sono quelli di prima. Il grafico Forza delle molle ora si chiama **Forza di molle e smorzatori**.
+
 ## 0.53.0 · 2026-12-31
 
 - **DXF degli ingranaggi**: il file contiene il contorno vero dei denti, a evolvente con angolo di pressione di 20°, sul layer nuovo `INGRANAGGI`. Comprende il raccordo al piede, il sottotaglio sotto 17 denti e le corone interne. Le ruote sono orientate per ingranare, nella posizione mostrata.

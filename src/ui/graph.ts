@@ -23,7 +23,7 @@ export const QUANTITIES: { id: Quantity; of: "point" | "link" | "other"; name: s
   { id: "mu", of: "other", name: "Angolo di trasmissione", unit: "°", dec: 1 },
   { id: "torque", of: "other", name: "Coppia motori", unit: "N·m", dec: 3 },
   { id: "thrust", of: "other", name: "Spinta cilindri e attuatori", unit: "N", dec: 1 },
-  { id: "spring", of: "other", name: "Forza delle molle", unit: "N", dec: 1 },
+  { id: "spring", of: "other", name: "Forza di molle e smorzatori", unit: "N", dec: 1 },
   { id: "twist", of: "other", name: "Coppia delle molle di torsione", unit: "N·mm", dec: 0 },
   { id: "contact", of: "other", name: "Spinta delle camme sul cedente", unit: "N", dec: 1 },
   { id: "power", of: "other", name: "Potenza", unit: "W", dec: 2 },
