@@ -22,6 +22,10 @@
           <hr>
           <button data-act="save">Salva <kbd>Ctrl+S</kbd></button>
           <button data-act="save-copy" title="Salva come progetto nuovo e continua su quello">Salva una copia</button>
+          <hr class="disk">
+          <button class="disk" data-act="disk-open" title="Apre un file .motiontrack e lo tiene collegato: Salva aggiorna anche il file">Apri file dal computer…</button>
+          <button class="disk" data-act="disk-save" title="Scrive il progetto in un file e lo tiene collegato: da lì in poi Salva aggiorna anche il file">Salva su file…</button>
+          <button id="btn-unlink" data-act="disk-leave" title="Salva torna a scrivere solo nel browser. Il file resta dov'è" hidden>Scollega dal file</button>
           <hr>
           <button data-act="import">Importa file .motiontrack…</button>
           <button data-act="export">Esporta file .motiontrack</button>
