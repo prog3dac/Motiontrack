@@ -61,6 +61,18 @@ const RULES: Rule[] = [
   ["value", /^Contatto minimo camma$/, "La spinta più bassa tra camma e rullo nel ciclo. Se è negativa il rullo si stacca."],
   ["value", /^Forza$/, "Forza della molla nella posizione disegnata."],
 
+  ["choice", /^Lavora tra$/, "I due elementi collegati dalla molla. Con il telaio un braccio resta fermo."],
+  ["choice", /^Spinge$/, "Il verso in cui la molla fa girare l'elemento. Se è sbagliato la molla frena invece di aiutare."],
+  ["field value", /^αo angolo libero$/, "Angolo tra i due bracci a molla scarica, come a catalogo. Serve a sapere dove va appoggiato il braccio fisso: non cambia la coppia."],
+  ["field value", /^αmax freccia massima$/, "Di quanti gradi si può caricare la molla. Se nel ciclo si va oltre compare un avviso."],
+  ["field value", /^K rigidezza angolare$/, "Quanto aumenta la coppia per ogni grado."],
+  ["field value", /^α1 freccia angolare$/, "Di quanti gradi la molla è caricata nella posizione disegnata. Segue l'elemento se lo giri. Se la scrivi si sposta il braccio fisso."],
+  ["value", /^Angolo tra i bracci$/, "αo meno α1: come vedi la molla montata sul foglio."],
+  ["value", /^Direzione braccio fisso$/, "Angolo del braccio che appoggia sul telaio, o sull'altro elemento, misurato dall'orizzontale in senso antiorario."],
+  ["value", /^(Coppia della molla|Coppia minima molla|Coppia massima molla)$/, "K per la freccia. 1000 N·mm sono 1 N·m."],
+  ["value", /^Freccia nel ciclo$/, "Tra quali valori si carica la molla nel ciclo. Sotto zero è scarica."],
+  ["value", /^Margine su αmax$/, "Quanti gradi mancano al limite della molla. Se è negativo si rovinerebbe."],
+
   // --- aste, corpi e asole
   ["field value", /^Lungh\. alla partenza$/, "Distanza tra i due attacchi nella posizione disegnata, da cui si misurano le posizioni della tabella."],
   ["field value", /^Lungh\. chiuso$/, "Distanza tra i due attacchi con lo stelo tutto dentro. La lunghezza massima è questa più la corsa."],
@@ -346,6 +358,7 @@ const OPTIONS: [RegExp, string][] = [
   [/^Coppia motori/, "coppia richiesta a ogni motore, dai carichi e dalle masse"],
   [/^Spinta cilindri/, "forza di cilindri e attuatori, negativa quando tirano"],
   [/^Forza delle molle/, "positiva quando la molla spinge, negativa quando tira"],
+  [/^Coppia delle molle di torsione/, "coppia di ogni molla di torsione; zero dove è scarica"],
   [/^Spinta delle camme/, "forza sul cedente; negativa dove si staccherebbe o lavora il contatto opposto"],
   [/^Potenza/, "potenza richiesta a ogni azionamento; negativa quando il carico lo trascina"],
   [/^Reazioni nelle cerniere/, "forza su ogni cerniera, senza segno"],

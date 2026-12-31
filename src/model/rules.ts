@@ -11,6 +11,7 @@ const RULES = {
   gear: `Una ruota dentata sta su un albero: ${SUPPORT}. ${FIRST}`,
   cam: "Una camma a disco sta su un albero: parti da un supporto o da un posto vuoto",
   plate: "Una camma lineare sta su un corsoio a guida fissa: parti da lì o da un posto vuoto",
+  torsion: "Una molla di torsione sta su una cerniera attorno a cui gira almeno un elemento",
   slide: "Un attuatore lineare muove un corsoio a guida fissa. Per il resto trascina tra due punti",
 };
 export type Rule = keyof typeof RULES;

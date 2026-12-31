@@ -20,7 +20,7 @@ export function byKind(d: MechDoc): Record<Kind, KindItem[]> {
     motor: d.motors.filter((m) => !m.belt).map((m) => ({ id: m.id, pick: [m.pivot] })),
     cylinder: same(d.cylinders.filter((c) => !c.axis)),
     actuator: [...same(d.cylinders.filter((c) => c.axis)), ...d.slides.map((s) => ({ id: s.id, pick: [s.point] }))],
-    spring: same(d.springs),
+    spring: same([...d.springs, ...d.torsions]),
     cam: same(d.cams),
     belt: same(d.belts.filter((b) => !b.module)),
     gear: same(d.belts.filter((b) => b.module)),
@@ -38,6 +38,7 @@ export function filterKinds(d: MechDoc, base: ReadonlySet<string> | null, off: R
   for (const l of d.links) { if (isCamBody(d, l) ? !off.has("cam") : true) keep(l, ...l.points); }
   for (const s of d.slots) if (ids.has(s.link)) keep(s);
   for (const c of [...d.cylinders, ...d.springs]) keep(c, c.a, c.b);
+  for (const t of d.torsions) keep(t, t.at);
   for (const c of d.cams) keep(c, c.pivot, c.point);
   for (const b of d.belts) keep(b, ...b.wheels.map((w) => w.point));
   for (const m of d.motors) if (!off.has("motor")) keep(m, m.pivot);

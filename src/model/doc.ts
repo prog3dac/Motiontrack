@@ -4,6 +4,7 @@
  * sono quelle che si ricavano dalle coordinate dei punti.
  */
 
+import { addTorsion, torsionStands } from "./torsion";
 import { nextColor, seatBelts, settleLayers } from "./layers";
 import { alignBelts, beltNet } from "./belts";
 import { mirroredRef, movedRef } from "./refs";
@@ -366,6 +367,7 @@ export interface MechDoc {
   motors: MMotor[];
   cylinders: MCylinder[];
   springs: MSpring[];
+  torsions: MTorsion[];
   slides: MSlide[];
   motions: MMotion[];
   cams: MCam[];
@@ -392,11 +394,28 @@ export const edgesOf = (k: MSketch) => [...k.lines, ...k.circles, ...k.arcs].fil
 export const hasOutline = (l: MLink) => !!l.sketch && (!!l.sketch.refs?.length || edgesOf(l.sketch).length > 0);
 export const isEmptySketch = (k: MSketch) => !(k.nodes.length || k.lines.length || k.circles.length || k.arcs.length || k.cons.length || k.refs?.length || k.turn);
 /** andata, sosta, ritorno, sosta */
+export type TorsionKey = "a0" | "am" | "k" | "a1";
+/** molla di torsione sulla cerniera `at`: spinge l'elemento `b` a girare rispetto ad `a`, o al telaio se `a` è null */
+export interface MTorsion {
+  id: string; name: string; at: string; a: string | null; b: string;
+  /** verso in cui spinge `b`: 1 antiorario, −1 orario */
+  dir: 1 | -1;
+  /** angolo tra i due bracci a molla scarica, gradi */
+  a0: number;
+  /** freccia angolare massima, gradi */
+  am: number;
+  /** rigidezza, N·mm per grado */
+  k: number;
+  /** freccia angolare nella posizione disegnata, gradi. Sotto zero la molla è scarica */
+  a1: number;
+  locks: TorsionKey[];
+  layers?: string[];
+}
 export const defaultSteps = (to: number): MotionStep[] => [[1, to], [0.5, to], [1, 0], [0.5, 0]].map(([time, x]) => ({ time: time!, to: x!, profile: "cycloidal" }));
 export const defaultProgram = (): Program => ({ delay: 0, out: 1, hold: 0.5, back: 1, rest: 0.5, profile: "cycloidal" });
 
 export const emptyDoc = (name = "Meccanismo senza nome"): MechDoc =>
-  ({ format: "motiontrack", version: 2, name, points: [], shafts: [], links: [], guides: [], slots: [], motors: [], cylinders: [], springs: [], slides: [], motions: [], cams: [], belts: [], loads: [], gravity: true, variants: [] });
+  ({ format: "motiontrack", version: 2, name, points: [], shafts: [], links: [], guides: [], slots: [], motors: [], cylinders: [], springs: [], torsions: [], slides: [], motions: [], cams: [], belts: [], loads: [], gravity: true, variants: [] });
 
 export const pointOf = (d: MechDoc, id: string) => d.points.find((p) => p.id === id);
 export const linkOf = (d: MechDoc, id: string) => d.links.find((l) => l.id === id);
@@ -435,7 +454,7 @@ export const dist = (a: { x: number; y: number }, b: { x: number; y: number }) =
 
 /** primo id libero con il prefisso dato: p1, p2… */
 export function newId(d: MechDoc, prefix: string): string {
-  const used = new Set([...d.points, ...d.links, ...d.shafts, ...d.guides, ...d.slots, ...d.motors, ...d.cylinders, ...d.springs, ...d.slides, ...d.motions, ...d.cams, ...d.belts, ...d.variants, ...(d.layers ?? [])].map((e) => e.id));
+  const used = new Set([...d.points, ...d.links, ...d.shafts, ...d.guides, ...d.slots, ...d.motors, ...d.cylinders, ...d.springs, ...d.torsions, ...d.slides, ...d.motions, ...d.cams, ...d.belts, ...d.variants, ...(d.layers ?? [])].map((e) => e.id));
   let n = 1;
   while (used.has(prefix + n)) n++;
   return prefix + n;
@@ -716,6 +735,7 @@ export function removeItems(d: MechDoc, ids: ReadonlySet<string>): void {
   // il supporto nato con la molla se ne va con lei, se non regge altro
   const alone = new Set(d.springs.filter((c) => ids.has(c.id)).flatMap((c) => [c.a, c.b]).filter((p) => pointOf(d, p)?.kind === "ground" && !linked.has(p) && !d.shafts.some((s) => s.at === p) && !d.belts.some((b) => b.wheels.some((w) => w.point === p)) && !d.springs.some((o) => !ids.has(o.id) && (o.a === p || o.b === p))));
   d.springs = d.springs.filter((c) => !ids.has(c.id));
+  d.torsions = d.torsions.filter((c) => !ids.has(c.id));
   d.points = d.points.filter((p) => !alone.has(p.id));
   d.cylinders = d.cylinders.filter((c) => !ids.has(c.id) && has.has(c.a) && has.has(c.b));
   d.cams = d.cams.filter((c) => !ids.has(c.id) && has.has(c.pivot) && has.has(c.point) && d.links.some((l) => l.id === c.link));
@@ -753,6 +773,7 @@ export function mergePoints(d: MechDoc, from: string, into: string): string | nu
   for (const h of d.shafts) h.at = r(h.at);
   for (const m of d.motors) m.pivot = r(m.pivot);
   for (const c of [...d.cylinders, ...d.springs]) { c.a = r(c.a); c.b = r(c.b); }
+  for (const t of d.torsions) t.at = r(t.at);
   for (const s of d.slides) s.point = r(s.point);
   for (const { on } of d.motions) if (on.type !== "turn") on.point = r(on.point); else on.pivot = r(on.pivot);
   for (const c of d.cams) { c.pivot = r(c.pivot); c.point = r(c.point); }
@@ -783,6 +804,7 @@ export function prune(d: MechDoc): void {
     return !!l && l.points.includes(g.on.a) && l.points.includes(g.on.b) && !l.points.includes(g.point);
   });
   d.springs = d.springs.filter((c) => c.a !== c.b && has.has(c.a) && has.has(c.b));
+  d.torsions = d.torsions.filter((t) => torsionStands(d, t));
   d.cylinders = d.cylinders.filter((c) => c.a !== c.b && has.has(c.a) && has.has(c.b));
   d.loads = d.loads.filter((l) => has.has(l.point));
   const rollers = new Set<string>();
@@ -904,6 +926,7 @@ export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number, follo
   }
   for (const c of src.cylinders) { const n = addCylinder(d, m(c.a), m(c.b)); dm.set(c.id, n.id); Object.assign(n, structuredClone({ stroke: c.stroke, from: c.from, program: c.program, ...(c.axis ? { axis: c.axis } : {}), ...(c.layers ? { layers: c.layers } : {}) })); retagCylinder(d, n); }
   for (const r of src.springs) { const { id: _i, name: _n, a, b, ...rest } = r; Object.assign(addSpring(d, m(a), m(b)), structuredClone(rest)); }
+  for (const t of src.torsions) { const { id: _i, name: _n, at, a, b, ...rest } = t; Object.assign(addTorsion(d, m(at), a && lm.get(a)!, lm.get(b)!), structuredClone(rest)); }
   for (const s of src.slides) { const n = addSlide(d, m(s.point)); n.axis = structuredClone(s.axis); dm.set(s.id, n.id); }
   for (const c of src.cams) dm.set(c.id, Object.assign(addCam(d, lm.get(c.link)!, m(c.pivot), m(c.point), c.roller, structuredClone(c.law)), { type: c.type, phase: c.phase, ...(c.cw ? { cw: true } : {}), ...(c.linear ? { linear: true } : {}), ...(c.base !== undefined ? { base: c.base } : {}), ...(c.base2 !== undefined ? { base2: c.base2 } : {}), ...(c.rib !== undefined ? { rib: c.rib } : {}), ...(c.mm ? { mm: true } : {}) }).id);
   for (const o of src.motions) d.motions.push({ id: newId(d, "w"), driver: dm.get(o.driver) ?? "", ...(o.second && dm.has(o.second) ? { second: dm.get(o.second)! } : {}), ...(o.smooth ? { smooth: true } : {}), on: o.on.type !== "turn" ? { type: o.on.type, point: m(o.on.point) } : { type: "turn", link: lm.get(o.on.link)!, pivot: m(o.on.pivot) }, law: structuredClone(o.law) });
@@ -974,6 +997,10 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
     const pos = (x: unknown, or: number) => (num(x) && x > 0 ? x : or), zero = (x: unknown, or: number) => (num(x) && x >= 0 ? x : or);
     const type = c.type === "pull" || c.type === "gas" ? c.type : "push", lo = pos(c.lo, 100);
     return { id: c.id, name: String(c.name ?? c.id), a: c.a, b: c.b, type, f1: zero(c.f1, 0), lo, l1: pos(c.l1, lo), lb: zero(c.lb, lo * 0.4), k: pos(c.k, 1), p: zero(c.p, 0), c: pos(c.c, lo * 0.4), f: pos(c.f, 100), i: zero(c.i, 25), locks: (Array.isArray(c.locks) ? c.locks : []).filter((x) => ["f1", "l1", "lo", "lb", "k", "p", "c", "f", "i"].includes(x)), ...tags(c.layers) };
+  });
+  d.torsions = arr<MTorsion>(r.torsions).filter((t) => fresh(t.id)).map((t) => {
+    const pos = (x: unknown, or: number) => (num(x) && x > 0 ? x : or);
+    return { id: t.id, name: String(t.name ?? t.id), at: t.at, a: typeof t.a === "string" ? t.a : null, b: t.b, dir: t.dir === -1 ? -1 : 1, a0: num(t.a0) && t.a0 >= 0 ? t.a0 : 180, am: pos(t.am, 120), k: pos(t.k, 100), a1: num(t.a1) ? t.a1 : 0, locks: (Array.isArray(t.locks) ? t.locks : []).filter((x) => ["a0", "am", "k", "a1"].includes(x)), ...tags(t.layers) };
   });
   d.slides = arr<MSlide>(r.slides).filter((s) => fresh(s.id)).map((s) => ({ id: s.id, name: String(s.name ?? s.id), point: s.point, axis: axis(s.axis) }));
   d.motions = arr<MMotion>(r.motions).filter((m) => (m.on?.type === "slide" || m.on?.type === "turn" || m.on?.type === "path") && fresh(m.id)).map((m) => ({ id: m.id, driver: String(m.driver ?? ""), ...(typeof m.second === "string" && m.second ? { second: m.second } : {}), ...(m.on.type === "path" && m.smooth === true ? { smooth: true } : {}),

@@ -1,5 +1,6 @@
 /** Disegno del meccanismo in SVG. Coordinate in mm con Y verso il basso (−y del modello); i simboli hanno misura costante sullo schermo. */
 import { type MRef, type MLink, camMarks, corePoints, isDriving, linkOf, isCamBody, type MBelt, type MCam, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf, gasBody, springForce, springState } from "../model/doc";
+import { arms, coil, deflection, torsionState, torsionTorque } from "../model/torsion";
 import { beltRatio, beltRun } from "../model/belts";
 import { leadOf } from "../model/motors";
 import { isLoose } from "../model/chain";
@@ -45,6 +46,8 @@ export interface RenderOptions {
   colors?: ReadonlyMap<string, string>;
   /** rotazione di un albero con una trasmissione, rad: serve per le ruote di un albero vuoto */
   turn?(shaft: string): number | undefined;
+  /** freccia di una molla di torsione in questo istante, gradi; senza, si ricava dalla posizione */
+  bend?(id: string): number | undefined;
   /** disegno da mettere sopra gli elementi e sotto le traiettorie */
   over?: string;
   /** colori dei livelli di aste, cilindri, camme, trasmissioni e punti isolati: con più di uno si alternano */
@@ -224,6 +227,16 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     let nx = -(b.y - a.y) / L, ny = (b.x - a.x) / L;
     if (nx < 0) { nx = -nx; ny = -ny; }
     if (o.names !== false) out.push(`<text class="m-name m-spring-name" x="${f((a.x + b.x) / 2 + nx * 17 * k)}" y="${f(-((a.y + b.y) / 2 + ny * 17 * k) + 4 * k)}" font-size="${f(12.5 * k)}" stroke-width="${f(3.5 * k)}">${esc(r.name)} · ${state === "long" ? "oltre L1" : state === "short" ? (r.type === "gas" ? "a fine corsa" : "a pacco") : slack ? "scarica" : `${fmt(Math.abs(S), Math.abs(S) < 100 ? 1 : 0)} N`}</text>`);
+  }
+  for (const t of shown(doc.torsions)) {
+    const q = pos(t.at), bend = o.bend?.(t.id) ?? deflection(doc, t, pos), g = arms(doc, t, pos, bend), state = torsionState(t, bend), tint = tintOf(t.id)[0];
+    const xy = (deg: number, r: number) => `${f(r * k * Math.cos((deg * Math.PI) / 180))} ${f(-r * k * Math.sin((deg * Math.PI) / 180))}`, turns = coil(t, g, 48, 26, 20), d = `M${turns.map((p) => xy(p.deg, p.r)).join("L")}`;
+    const [cx, cy] = xy(g.a, 48).split(" ");
+    out.push(`<g class="m-spring${sel.has(t.id) ? " sel" : ""}${state === "over" ? " bad" : state === "slack" ? " slack" : ""}"${tint ? ` style="--spring:${tint}"` : ""} transform="translate(${f(q.x)} ${f(-q.y)})"><path class="m-coil-back" stroke-width="${f(5.4 * k)}" d="${d}"/><path class="m-coil" stroke-width="${f(2 * k)}" d="${d}"/><circle class="m-coil m-peg" stroke-width="${f(2 * k)}" cx="${cx}" cy="${cy}" r="${f(3.2 * k)}"/></g>`);
+    if (o.names === false) continue;
+    // il nome sta dalla parte opposta ai bracci
+    const a = (g.a * Math.PI) / 180, b = (g.b * Math.PI) / 180, x = Math.cos(a) + Math.cos(b), y = Math.sin(a) + Math.sin(b), n = Math.hypot(x, y), ux = n > 0.2 ? -x / n : -Math.sin(b), uy = n > 0.2 ? -y / n : Math.cos(b);
+    out.push(`<text class="m-name m-spring-name" text-anchor="${ux > 0.35 ? "start" : ux < -0.35 ? "end" : "middle"}" x="${f(q.x + ux * 34 * k)}" y="${f(-(q.y + uy * 40 * k) + 4 * k)}" font-size="${f(12.5 * k)}" stroke-width="${f(3.5 * k)}">${esc(t.name)} · ${state === "slack" ? "scarica" : state === "over" ? "oltre αmax" : `${fmt(torsionTorque(t, bend), 0)} N·mm`}</text>`);
   }
   for (const c of shown(doc.cams)) {
     const m = camMotion(doc, c), on = sel.has(c.id) ? " sel" : "";

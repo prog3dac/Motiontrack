@@ -3,9 +3,10 @@
  * Jᵀλ = M·q̈ − F. Da λ si ricavano coppia dei motori, spinta dei cilindri e reazioni nelle cerniere.
  */
 import { bodyMass, contourMoments, frameOf, hull } from "../model/outline";
-import { corePoints, driverName, loadOf, springForce, type MechDoc, type MLink, motorMates, pointOf } from "../model/doc";
+import { corePoints, driverName, loadOf, springForce, type MechDoc, type MLink, type MTorsion, motorMates, pointOf } from "../model/doc";
 import { linksOn } from "../model/shafts";
-import type { Cycle } from "./cycle";
+import { deflection, torsionTorque } from "../model/torsion";
+import { type Cycle, unwrap } from "./cycle";
 import { basePair, buildSystem, type DriverType, Factor, jacobian } from "./system";
 
 export const G = 9.80665; // m/s²
@@ -18,6 +19,8 @@ export interface Forces {
   joints: { point: string; force: number[] }[];
   /** forza delle molle, N: positiva se spinge, negativa se tira */
   springs: { id: string; length: number[]; force: number[] }[];
+  /** molle di torsione: freccia angolare in gradi e coppia in N·mm */
+  torsions: { id: string; bend: number[]; torque: number[] }[];
   /** spinta della camma sul cedente lungo la normale, N; negativa dove si staccherebbe, o dove lavora il contatto opposto */
   cams: { id: string; force: number[] }[];
   /** reazione della guida fissa, N */
@@ -32,7 +35,7 @@ export function driverTotals(doc: MechDoc, F: Forces): (Forces["drivers"][number
   });
 }
 
-export const hasLoads = (doc: MechDoc) => doc.loads.length > 0 || doc.springs.length > 0 || doc.links.some((l) => bodyMass(doc, l) > 0);
+export const hasLoads = (doc: MechDoc) => doc.loads.length > 0 || doc.springs.length > 0 || doc.torsions.length > 0 || doc.links.some((l) => bodyMass(doc, l) > 0);
 
 /**
  * Come è distribuita la massa di un corpo, nel riferimento della sua base a → b lunga 1: baricentro (x, y) e media r2 di x² + y².
@@ -71,6 +74,10 @@ function bridge(c: Cycle, v: number[]) {
   }
 }
 
+/** freccia di una molla di torsione lungo il ciclo, gradi: segue anche i giri interi */
+export const torsionBends = (doc: MechDoc, c: Cycle, t: MTorsion): number[] =>
+  unwrap(c.samples.map((s) => deflection(doc, t, (id) => { const i = c.index.get(id)! * 2; return { x: s.q[i]!, y: s.q[i + 1]! }; })));
+
 export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
   if (!hasLoads(doc)) return null;
   const s = buildSystem(doc);
@@ -80,6 +87,7 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
   const at = (id: string) => s.index.get(id)! * 2;
   const owners = [...doc.links.map((l) => l.id), ...doc.cylinders.map((y) => y.id), ...doc.springs.map((r) => r.id)];
   const springs = doc.springs.map((r) => ({ r, A: at(r.a), B: at(r.b), o: owners.indexOf(r.id) }));
+  const torsions = doc.torsions.map((t) => ({ bend: torsionBends(doc, c, t), t, on: ([[t.b, t.dir], [t.a, -t.dir]] as [string | null, number][]).flatMap(([id, sign]) => { if (!id) return []; const [a, b] = basePair(doc, id); return [{ o: owners.indexOf(id), A: at(a), B: at(b), sign }]; }) }));
   const ownerIndex = new Map(owners.map((o, i) => [o, i]));
   const loads = doc.loads.map((l) => ({ ...l, i: at(l.point) }));
   const g = doc.gravity ? G : 0;
@@ -106,6 +114,7 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
     shafts: turning.map((x) => ({ id: x.id, torque: [] })),
     joints: pins.map((p) => ({ point: p.id, force: [] })),
     springs: doc.springs.map((r) => ({ id: r.id, length: [], force: [] })),
+    torsions: torsions.map(({ t, bend }) => ({ id: t.id, bend, torque: [] })),
     cams: doc.cams.map((x) => ({ id: x.id, force: [] })),
     guides: guideRows.map((x) => ({ point: x.point, force: [] })),
   };
@@ -136,6 +145,13 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
       const dx = q[B]! - q[A]!, dy = q[B + 1]! - q[A + 1]!, L = Math.hypot(dx, dy), S = springForce(r, L), F = f[o]!;
       if (L > 1e-9) { F[A]! -= (S * dx) / L; F[A + 1]! -= (S * dy) / L; F[B]! += (S * dx) / L; F[B + 1]! += (S * dy) / L; }
       out.springs[j]!.length.push(L); out.springs[j]!.force.push(S);
+    });
+
+    // la coppia su un elemento è data da due forze opposte sui suoi punti base
+    torsions.forEach(({ t, bend, on }, j) => {
+      const x = out.torsions[j]!, T = torsionTorque(t, bend[x.torque.length]!);
+      for (const { o, A, B, sign } of on) { const dx = q[B]! - q[A]!, dy = q[B + 1]! - q[A + 1]!, w = (sign * T) / (dx * dx + dy * dy), F = f[o]!; F[A]! += w * dy; F[A + 1]! -= w * dx; F[B]! -= w * dy; F[B + 1]! += w * dx; }
+      x.torque.push(T);
     });
 
     const b = new Float64Array(n);

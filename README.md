@@ -10,7 +10,7 @@ Online: <https://prog3dac.github.io/Motiontrack/> (la versione su `main`, aggior
 - Traiettoria voluta di un punto, da cui si ricavano due azionamenti o due camme.
 - Camme con punteria o leva oscillante: a disco (rullo, gola, nervatura, coniugate) e lineari (rullino singolo, in cava, doppio). Profilo dalla legge di alzata, angolo di pressione, sottotaglio.
 - Traiettorie, velocità, accelerazioni, corse, punti morti e gradi di libertà.
-- Molle a compressione, a trazione e a gas, con i dati di catalogo.
+- Molle a compressione, a trazione, a gas e di torsione, con i dati di catalogo.
 - Forze, coppie e reazioni; angolo di trasmissione; confronto tra varianti.
 - Ricerca del meccanismo da una traiettoria disegnata.
 - Scheletro di riferimento quotato, a cui si agganciano gli elementi, anche importato da un DXF.
