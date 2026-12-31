@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.44.0**.
+Aggiornato alla versione **0.45.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -455,7 +455,7 @@ cinque tempi: attesa, andata, sosta, ritorno, sosta finale. La legge di moto dic
 | Polinomiale 3-4-5 | Come la cicloidale, con velocità e accelerazione massime un po' più basse |
 | Armonica | Accelerazione più bassa della cicloidale, ma presente già alla partenza |
 | Trapezia | Un terzo del tempo per accelerare, un terzo a velocità costante, un terzo per frenare |
-| Velocità costante | Parte e si ferma di colpo |
+| Velocità costante | Velocità piana, con raccordi alle estremità. Senza raccordi parte e si ferma di colpo. Vedi [Tratti a velocità costante](#tratti-a-velocità-costante) |
 
 Per mettere in sequenza più cilindri si usano le attese, con cicli della stessa durata. L'esempio «Cilindri in sequenza» fa A+ B+ B− A−, e il
 grafico «Corsa cilindri e attuatori» mostra le fasi.
@@ -672,6 +672,49 @@ Un punto libero nel piano ha bisogno di **due azionamenti**. Il meccanismo deve 
 - Due camme su alberi diversi devono avere motori alla stessa velocità.
 - **Fissa** tiene solo le posizioni a fine tratto: nel mezzo i tratti non sono più dritti, e il pannello dice di quanto. Una curva continua non si può fissare; il comando completo è nel CSV.
 - Vicino a dove due aste si allineano il punto perde un grado di libertà e i comandi crescono molto: gli avvisi dicono quando.
+
+## Tratti: le leggi in fase
+
+**Tratti** (tasto D), o **Modifica nel grafico…** in un pannello, apre una finestra sotto il foglio con le leggi di camme, movimenti voluti, traiettorie, motori a posizioni e attuatori. Si usa in Disegno; il foglio resta visibile.
+
+| Vista | A che serve |
+| --- | --- |
+| Corsie | Una riga per curva, ognuna con la sua scala. Una traiettoria ne ha due, X e Y |
+| Sovrapposte | Tutte le curve in un grafico, per confrontarle. Si modifica quella scelta; le altre sono più larghe e chiare. mm e gradi hanno scale diverse |
+| Ciclogramma | Una barra per tratto: si vede chi si muove e chi è fermo |
+
+| Gesto | Effetto |
+| --- | --- |
+| Trascinare un nodo | Cambia la durata del tratto e la posizione di arrivo. Una sosta si sposta tutta insieme |
+| Trascinare un tratto | Lo sposta nel ciclo senza cambiarne la durata |
+| Maiusc e trascinare | In una camma a disco sposta l'intera legge, cioè la fase |
+| Doppio clic su un tratto | Aggiunge un nodo |
+| Canc | Toglie il nodo scelto |
+| Frecce | Spostano il nodo scelto; con Maiusc dieci passi alla volta, con Alt un decimo |
+| Esc | Annulla il trascinamento |
+| Alt e trascinare | Sospende l'aggancio |
+
+- Con **Aggancia** i nodi si fermano su quelli delle altre curve: compare una linea e si legge con quale curva sono in fase.
+- Sulla scala in alto si trascina il cursore, e **Avvia** muove il meccanismo. **Come disegnato** lo riporta alla posizione di partenza. Se il meccanismo non è calcolabile Avvia è spento.
+- L'asse è in gradi del motore di riferimento, contati dalla posizione disegnata, oppure in secondi.
+- Le curve tratteggiate si vedono soltanto: camme ricavate da un movimento voluto, cilindri pneumatici e motori che vanno avanti e indietro. Passandoci sopra si legge dove si modificano.
+- Stanno insieme le curve che hanno un ciclo comune di al massimo 12 ripetizioni. Le altre hanno un asse loro, e si scelgono dall'elenco in alto. Una camma lineare ha sempre il suo, in mm di corsa della piastra.
+- I nodi pieni sono fissi: sono la partenza di un movimento o di una traiettoria.
+
+### Tratti a velocità costante
+
+Scegli **Velocità costante** come legge del tratto. Sotto la tabella compaiono:
+
+- **Velocità costante**: il valore, in mm/s o °/s. In una camma vale ai giri attuali del motore, e cambia in proporzione con loro. Se il motore non gira a velocità costante è in mm per grado.
+- **Per ottenerla cambia**: la durata del tratto, i raccordi interni o la posizione di arrivo. Se il valore non è raggiungibile si legge fin dove si arriva.
+- **Raccordi, nei tratti accanto**: i tratti prima e dopo partono o arrivano già a quella velocità. È la scelta di partenza nelle camme.
+- **Raccordi, dentro il tratto**: il tratto si avvia e si ferma da solo nella parte indicata da **Raccordo interno**. È la scelta di partenza nelle traiettorie.
+
+Casi da conoscere:
+
+- Una sosta deve restare ferma e non può raccordare: da quel lato il raccordo sta dentro il tratto. **Separa i raccordi in tratti** ne fa tratti da trascinare.
+- Un tratto accanto troppo lungo, con poca corsa o che torna indietro va oltre le posizioni scritte, e un avviso dice di quanto. **Adatta i tratti accanto** ne corregge la durata, quando basta.
+- In una traiettoria i raccordi nei tratti accanto piegano il percorso vicino agli angoli: un avviso dice di quanti mm.
 
 ## Carichi e forze
 

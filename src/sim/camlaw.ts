@@ -7,7 +7,8 @@ import { onlyConnected } from "../model/chain";
 import { motorAt } from "../model/shafts";
 import { followerDir } from "./cam";
 import { computeCycle, linkValue, sampleAt } from "./cycle";
-import { isSteady, lawTime, profile, programTime } from "./drive";
+import { isSteady, lawTime, programTime } from "./drive";
+import { hasKinks, lawRange, lawValue } from "./law";
 import { buildSystem, solveMotion, solvePosition } from "./system";
 
 const DEG = 180 / Math.PI;
@@ -17,18 +18,8 @@ const DEG = 180 / Math.PI;
  * La legge di una camma che gira si ripete; quella di una lineare parte da zero e agli estremi resta ferma.
  */
 export function lawAt(law: MCamStep[], at: number, linear = false): [number, number, number] {
-  if (linear && at <= 0) return [0, 0, 0];
-  let u = linear ? at : ((at % 360) + 360) % 360, from = linear ? 0 : law[law.length - 1]!.to;
-  for (const [i, s] of law.entries()) {
-    if (u < s.deg || (!linear && i === law.length - 1)) {
-      const h = s.to - from, w = s.deg * (linear ? 1 : 1 / DEG);
-      if (!h) return [s.to, 0, 0];
-      const [p, v, a] = profile(s.profile, Math.min(1, u / s.deg));
-      return [from + h * p, (h * v) / w, (h * a) / (w * w)];
-    }
-    u -= s.deg; from = s.to;
-  }
-  return [from, 0, 0];
+  const [s, v, a] = lawValue(law, at, "to", linear ? "line" : "loop"), k = linear ? 1 : DEG;
+  return [s, v * k, a * k * k];
 }
 
 export interface CamLaw {
@@ -51,7 +42,7 @@ export function camLaw(doc: MechDoc, c: MCam): CamLaw | string {
   const curve = c.curve ?? derived(doc).get(c.id);
   if (typeof curve === "string") return curve;
   if (curve) return { at: (u) => curveAt(curve, u), steps: curve.steps, top: Math.max(...curve.s), phase: 0, kinks: curve.kinks };
-  return { own: true, at: (u) => lawAt(c.law, u, c.linear), steps: c.law.map((s) => s.deg), top: Math.max(...c.law.map((s) => s.to)), phase: c.phase, kinks: c.law.some((s) => s.profile === "const") };
+  return { own: true, at: (u) => lawAt(c.law, u, c.linear), steps: c.law.map((s) => s.deg), top: lawRange(c.law, c.linear ? "line" : "loop")[1], phase: c.phase, kinks: hasKinks(c.law, c.linear ? "line" : "loop") };
 }
 
 /** interpolazione di quinto grado: tra due punti rispetta posizione, velocità e accelerazione */
@@ -133,7 +124,7 @@ function derive(doc: MechDoc): Map<string, CamCurve | string> {
     let from = 0;
     // un punto per grado e, ai due lati di ogni cambio di tratto, le derivate del proprio lato
     for (const s of steps) { const n = Math.max(2, Math.ceil(s)); for (let j = 0; j <= n; j++) at.push(from + Math.min(s - 1e-6, Math.max(1e-6, (s * j) / n))); from += s; }
-    const curve: CamCurve = { u: [], s: [], v: [], a: [], steps, kinks: !w.smooth && w.law.some((s) => s.profile === "const") }, om = 360 / T / DEG;
+    const curve: CamCurve = { u: [], s: [], v: [], a: [], steps, kinks: !w.smooth && hasKinks(w.law, "time") }, om = 360 / T / DEG;
     const zero = dir.link ? linkValue(doc, cy, cy.samples[0]!, dir.link, "angle") : 0;
     for (const u of at) {
       const t = (u / 360) * T, near = sampleAt(cy, t), q = solvePosition(sys, near.q, t) ?? near.q, k = solveMotion(sys, q, t), s = k.singular ? near : { ...near, q, v: k.v, a: k.a };

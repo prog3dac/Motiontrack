@@ -38,6 +38,20 @@ La guida passa per la posizione disegnata del punto. I corsoi non hanno fine cor
 Il disegno ne mostra il tratto percorso nel ciclo; se il meccanismo non è calcolabile resta il tratto dell'ultimo ciclo riuscito.
 Spostando gli elementi sul foglio, un corsoio lungo A–B mantiene la distanza che aveva dalla retta.
 
+### Velocità costante e raccordi
+
+In un tratto di durata T e corsa h, a e b sono le parti usate per avviarsi e fermarsi. La velocità sale e scende come mezza cosinusoide e nel mezzo vale V = 2·(h/T)/(2 − a − b): senza raccordi è h/T.
+In partenza, con x = t/T, v(x) = V·[1 − cos(πx/a)]/2; l'accelerazione massima è V·π/(2·a·T). La posizione è l'integrale esatto.
+
+Con i raccordi nei tratti accanto, dal lato in cui il vicino si muove a o b è zero e il vicino diventa un polinomio di quinto grado, con accelerazione nulla agli estremi e le velocità v₀ e v₁ dei tratti costanti che tocca:
+s(x) = s₀ + v₀T·x + A·x³ + B·x⁴ + C·x⁵, con A = 10h − 6v₀T − 4v₁T, B = −15h + 8v₀T + 7v₁T, C = 6h − 3(v₀T + v₁T). Senza tratti costanti accanto è la legge scelta.
+Un vicino fermo, o a velocità costante con i raccordi dentro, non raccorda.
+
+Il polinomio può superare le posizioni ai suoi estremi: l'alzata massima di una camma ne tiene conto. Se la corsa è h e la velocità da raggiungere è V, **Adatta i tratti accanto** usa la durata 2h/V.
+In una traiettoria X e Y hanno velocità agli estremi diverse, quindi il raccordo non è una retta; lo scostamento indicato è la distanza massima dalla retta.
+
+**Tratti in fase.** Le leggi stanno sullo stesso asse se c'è un tempo multiplo di tutti i loro periodi, con al massimo 12 ripetizioni della più breve. Una camma parte dal punto della legge della posizione disegnata.
+
 ## Posizioni
 
 Il sistema si risolve con il metodo di Newton-Raphson, partendo dalla posizione precedente, a passi di 1° del motore più veloce

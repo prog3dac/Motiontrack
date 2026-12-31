@@ -7,6 +7,7 @@ import { motorGroups } from "../model/motors";
 import { slotPath } from "../model/slots";
 import { camMotion, camReport, camTypes, followerOf, isPlate, pressLimit, ribRange } from "./cam";
 import { camLaw } from "./camlaw";
+import { type LawMode, type LawStep, troubles } from "./law";
 import { beltTurns, type Cycle, type Sample } from "./cycle";
 import { buildSystem, jacobian, rank } from "./system";
 
@@ -106,7 +107,18 @@ export function analyse(whole: MechDoc): Analysis {
     if (!(c.program.out > 0 && c.program.back > 0)) err(`Il cilindro ${c.name} ha un tempo di andata o di ritorno nullo.`, [c.id]);
   }
 
+  /** raccordi che portano oltre le posizioni scritte, e velocità che saltano */
+  const blends = (law: LawStep[], mode: LawMode, what: string, unit: string, ids: string[]) => {
+    for (const t of troubles(law, mode)) warn(t.kind === "jump" ? `I tratti ${t.step + 1} e ${t.next + 1} ${what} sono tutti e due a velocità costante, ma diversa: tra uno e l'altro c'è un urto. Metti un tratto in mezzo.`
+      : `Il tratto ${t.step + 1} ${what} fa da raccordo e va oltre le posizioni scritte di ${t.by.toFixed(2).replace(".", ",")}${unit}. Accorcialo o dagli più corsa.`, ids);
+  };
+  for (const s of doc.slides) if (!motionOf(doc, s.id)) blends(s.axis.law, "time", `dell'attuatore ${s.name}`, " mm", [s.point]);
+  for (const c of doc.cylinders) if (c.axis && !motionOf(doc, c.id)) blends(c.axis.law, "time", `dell'attuatore ${c.name}`, " mm", [c.id]);
+  for (const m of doc.motors) if (m.law && !m.belt && !motionOf(doc, m.id)) blends(m.law, "time", `del motore ${m.name ?? ""}`, "°", [m.pivot]);
+  for (const w of activeMotions(doc)) if (w.on.type !== "path") blends(w.law, "time", `del movimento voluto di ${targetName(doc, w.on)}`, w.on.type === "turn" ? "°" : " mm", [targetId(w.on)]);
+
   for (const c of doc.cams) {
+    if (!motionOf(doc, c.id)) blends(c.law, c.linear ? "line" : "loop", `della camma ${c.name}`, followerOf(doc, c)?.type === "rocker" && !c.mm ? "°" : " mm", [c.id]);
     const roll = pointOf(doc, c.point)!.name, m = camMotion(doc, c), sum = c.law.reduce((a, s) => a + s.deg, 0), f = followerOf(doc, c);
     if (!f) { err(`Il rullo ${roll} della camma ${c.name} deve stare su una guida fissa o su un'asta con una cerniera a telaio.`, [c.point]); continue; }
     const rule = camLaw(doc, c);

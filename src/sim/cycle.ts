@@ -8,6 +8,7 @@ import { motorGroups } from "../model/motors";
 import { linksOn, motorAt, motorOn, shaftLinks } from "../model/shafts";
 import { camDir, camPath } from "./cam";
 import { camLaw, derivedCurve } from "./camlaw";
+import { fineSpan, isStill } from "./law";
 import { isSteady, lawTime, mainMotor, moveTime, programTime } from "./drive";
 import { basePair, buildSystem, localOf, type Override, solveMotion, solvePosition, type System, tangent, type Turns } from "./system";
 
@@ -124,7 +125,7 @@ function changePoints(poses: Pose[], near: number, closed: boolean): Set<number>
 }
 
 /** durata comune: quante volte ripetere il ciclo più lungo perché tutti finiscano insieme; null se non basta il limite */
-function repeats(periods: number[], limit: number): number | null {
+export function repeats(periods: number[], limit: number): number | null {
   const T = Math.max(...periods);
   for (let k = 1; k <= limit; k++) if (periods.every((p) => Math.abs((T * k) / p - Math.round((T * k) / p)) < 1e-6)) return k;
   return null;
@@ -140,7 +141,7 @@ function camStep(doc: MechDoc): number {
     const law = camLaw(doc, c);
     if (typeof law === "string") return Infinity;
     // i tratti in cui l'alzata non cambia non hanno massimi
-    const steps = law.own ? c.law.filter((s, i, l) => s.to !== (c.linear && !i ? 0 : l[(i + l.length - 1) % l.length]!.to)).map((s) => s.deg) : law.steps, least = Math.min(...steps) / CAM_STEPS;
+    const steps = law.own ? c.law.flatMap((_, i) => (isStill(c.law, i, c.linear ? "line" : "loop") ? [] : [fineSpan(c.law, i, c.linear ? "line" : "loop")])) : law.steps, least = Math.min(...steps) / CAM_STEPS;
     if (!c.linear) {
       const m = motorAt(doc, c.link), by = m || !doc.belts.length ? null : drivenBy(doc, linkOf(doc, c.link)?.shaft ?? "");
       if (m && isSteady(doc, m)) return least / (6 * Math.abs(m.rpm));
