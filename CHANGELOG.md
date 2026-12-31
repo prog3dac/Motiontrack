@@ -3,6 +3,12 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.46.0 · 2026-12-31
+
+- **Percorso della traiettoria** nella finestra **Tratti**: accanto alle curve X e Y si vede il percorso nel piano, e i suoi punti si trascinano. Si allineano agli altri in orizzontale e in verticale.
+- La finestra **Tratti** si sposta trascinandola per la barra e si ridimensiona dai bordi e dagli angoli. Posto e misura restano per la volta dopo; il doppio clic sulla barra la fa riempire.
+- Doppio clic su una linea del percorso aggiunge un punto, Canc lo toglie. Un pallino segue il moto con **Avvia**.
+
 ## 0.45.0 · 2026-12-31
 
 - **Tratti** (tasto D): una finestra sotto il foglio con le leggi di camme, traiettorie, movimenti voluti e attuatori sullo stesso asse, in fase. Nodi e tratti si trascinano, e si agganciano a quelli delle altre curve.

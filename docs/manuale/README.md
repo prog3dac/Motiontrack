@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.45.0**.
+Aggiornato alla versione **0.46.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -675,7 +675,10 @@ Un punto libero nel piano ha bisogno di **due azionamenti**. Il meccanismo deve 
 
 ## Tratti: le leggi in fase
 
-**Tratti** (tasto D), o **Modifica nel grafico…** in un pannello, apre una finestra sotto il foglio con le leggi di camme, movimenti voluti, traiettorie, motori a posizioni e attuatori. Si usa in Disegno; il foglio resta visibile.
+**Tratti** (tasto D), o **Modifica nel grafico…** in un pannello, apre una finestra con le leggi di camme, movimenti voluti, traiettorie, motori a posizioni e attuatori. Si usa in Disegno.
+
+La finestra si sposta trascinandola per la barra in alto e si ridimensiona da bordi e angoli. Il doppio clic sulla barra, o **⤢**, la fa riempire e poi tornare com'era. Posto e misura restano su questo computer.
+Aprendola il disegno si riadatta nello spazio che lascia libero, se è abbastanza.
 
 | Vista | A che serve |
 | --- | --- |
@@ -700,6 +703,17 @@ Un punto libero nel piano ha bisogno di **due azionamenti**. Il meccanismo deve 
 - Le curve tratteggiate si vedono soltanto: camme ricavate da un movimento voluto, cilindri pneumatici e motori che vanno avanti e indietro. Passandoci sopra si legge dove si modificano.
 - Stanno insieme le curve che hanno un ciclo comune di al massimo 12 ripetizioni. Le altre hanno un asse loro, e si scelgono dall'elenco in alto. Una camma lineare ha sempre il suo, in mm di corsa della piastra.
 - I nodi pieni sono fissi: sono la partenza di un movimento o di una traiettoria.
+
+### Percorso di una traiettoria
+
+Quando è scelta una traiettoria, a destra delle curve compare il suo percorso nel piano, con X e Y nella stessa scala.
+
+- Trascina un punto per cambiarne X e Y insieme: curve, tabella e meccanismo si aggiornano. I tempi non cambiano. Una sosta si sposta intera.
+- Con **Aggancia** il punto si allinea agli altri in orizzontale e in verticale; Alt lo sospende.
+- Doppio clic su una linea aggiunge un punto, Canc toglie quello scelto. Le quattro frecce lo spostano.
+- I numeri sono i tratti che finiscono in quel punto. Se sono più di uno, scegli prima il tratto dalla curva: il suo punto va sopra e si prende quello.
+- Il punto pieno è la partenza: sta nella posizione disegnata e non si sposta.
+- Se un punto è fuori dalla portata del meccanismo, lo dice il controllo in alto a destra.
 
 ### Tratti a velocità costante
 

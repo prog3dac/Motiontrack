@@ -126,7 +126,77 @@ await pull(node(laneOf, 0, "y"), 0, -12);
 const t1 = (await draft()).motions[0].law;
 assert.notEqual(t1[0].y, t0[0].y);
 assert.equal(t1[0].to, t0[0].to);
+
+// --- percorso nel piano: il punto si trascina in X e Y, i tempi restano ---
+const spot = (i) => `#laws .tl-plan [data-node="${i}"] .area`, path = async () => (await draft()).motions[0].law;
+await pull(spot(0), 14, -10, "Alt");
+let t2 = await path();
+assert.ok(t2[0].to > t1[0].to && t2[0].y > t1[0].y);
+assert.deepEqual(t2.map((s) => s.time), t1.map((s) => s.time));
+await shot("tratti-percorso");
+await page.keyboard.press("Control+z");
+assert.deepEqual(await path(), t1, "un solo annulla");
+// allineato in verticale con la partenza
+await pull(spot(0), 3, -10);
+near((await path())[0].to, 0);
+await page.keyboard.press("Control+z");
+// una sosta si sposta intera
+const dwell = t1.findIndex((s, i) => i && s.to === t1[i - 1].to && s.y === t1[i - 1].y);
+await pull(spot(dwell), 9, 6, "Alt");
+t2 = await path();
+assert.notEqual(t2[dwell].to, t1[dwell].to);
+assert.deepEqual([t2[dwell].to, t2[dwell].y], [t2[dwell - 1].to, t2[dwell - 1].y]);
+await page.keyboard.press("Control+z");
+// la partenza non si sposta; Esc annulla
+await pull(spot(t1.length - 1), 20, 20);
+assert.deepEqual(await path(), t1);
+{ const [x, y] = await mid(spot(0)); await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 20, y - 20, { steps: 3 }); await page.keyboard.press("Escape"); await page.mouse.up(); }
+assert.deepEqual(await path(), t1);
+// doppio clic: punto nuovo; Canc lo toglie e il punto del meccanismo resta
+{ const b = await page.locator('#laws .tl-plan [data-seg="1"]').boundingBox(); await page.mouse.dblclick(b.x + b.width / 2, b.y + b.height / 2); }
+assert.equal((await path()).length, t1.length + 1);
+await page.keyboard.press("Delete");
+assert.equal((await path()).length, t1.length);
+assert.equal((await draft()).motions.length, 1);
+await page.keyboard.press("Control+z"); await page.keyboard.press("Control+z");
+// frecce
+await page.mouse.click(...await mid(spot(0)));
+await page.keyboard.press("ArrowRight");
+assert.ok((await path())[0].to > t1[0].to);
+await page.keyboard.press("Control+z");
 await shot("tratti-traiettoria");
+
+// --- finestra: si sposta, si ridimensiona, ricorda la misura e resta nello schermo ---
+const box = () => page.locator("#laws").boundingBox();
+const hold = async (x, y, dx, dy) => { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx, y + dy, { steps: 4 }); await page.mouse.up(); };
+let b0 = await box();
+await hold(b0.x + b0.width - 4, b0.y + b0.height - 4, -120, -60);
+let b1 = await box();
+near(b1.width, b0.width - 120, 2); near(b1.height, b0.height - 60, 2); near(b1.x, b0.x, 1);
+const chart = await page.locator("#laws .tl-body svg").boundingBox();
+assert.ok(chart.x + chart.width <= b1.x + b1.width, "i grafici seguono la finestra");
+await hold(b1.x + 200, b1.y - 3, 0, -80);
+let b2 = await box();
+near(b2.height, b1.height + 80, 2); near(b2.y + b2.height, b1.y + b1.height, 2);
+const grip = await page.locator("#laws .tl-bar h2").boundingBox();
+await hold(grip.x + 5, grip.y + 5, 60, -40);
+b1 = await box();
+near(b1.x, b2.x + 60, 2); near(b1.y, b2.y - 40, 2); near(b1.width, b2.width, 1);
+await shot("tratti-finestra");
+await page.locator("#laws .tl-bar h2").dblclick();
+assert.ok((await box()).width > 1400);
+await page.locator("#laws").getByLabel("Riduci").click();
+near((await box()).width, b1.width, 1);
+await page.reload();
+await page.waitForFunction(() => document.body.dataset.ready === "1");
+await page.locator("#canvas").click({ position: { x: 20, y: 20 } });
+await page.keyboard.press("d");
+near((await box()).width, b1.width, 1); near((await box()).x, b1.x, 1);
+await hold(b1.x + 8, b1.y + 5, 3000, 3000);
+b2 = await box();
+assert.ok(b2.x + b2.width <= 1440 && b2.y + b2.height <= 900, "resta nello schermo");
+await hold(b2.x - 3, b2.y + 60, 3000, 0);
+near((await box()).width, 380, 1);
 
 // --- ogni esempio si apre, e la finestra sparisce in Simula ---
 for (const id of await page.$$eval("#examples option", (o) => o.map((x) => x.value).filter(Boolean))) {
