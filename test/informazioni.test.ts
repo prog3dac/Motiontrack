@@ -47,7 +47,7 @@ describe("informazioni al passaggio del mouse", () => {
   });
 
   it("ogni voce fissa degli elenchi, grandezza del grafico e vincolo dell'Editor è spiegata", () => {
-    const names = ["Cicloidale (dolce)", "Polinomiale 3-4-5", "Armonica", "Trapezia", "Velocità costante", "Rullo", "Rullo in gola", "A nervatura", "Coniugate", "Rullino singolo", "Rullino in cava", "Doppio rullino", "Rotazione continua", "Avanti e indietro", "A posizioni", ...QUANTITIES.map((q) => `${q.name} [${q.unit}]`)];
+    const names = ["Cicloidale (dolce)", "Polinomiale 3-4-5", "Armonica", "Trapezia", "Trapezia modificata", "Seno modificato", "Velocità costante", "Rullo", "Rullo in gola", "A nervatura", "Coniugate", "Rullino singolo", "Rullino in cava", "Doppio rullino", "Rotazione continua", "Avanti e indietro", "A posizioni", ...QUANTITIES.map((q) => `${q.name} [${q.unit}]`)];
     expect(names.filter((n) => !optionInfo(n))).toEqual([]);
     // la velocità del grafico non è quella di una legge di moto, e viceversa
     expect(optionInfo("Velocità [m/s]")).toMatch(/punti/);

@@ -301,6 +301,8 @@ const OPTIONS: [RegExp, string][] = [
   [/^Cicloidale/, "parte e arriva senza strappi"],
   [/^Polinomiale 3-4-5/, "come la cicloidale, con massimi un po' più bassi"],
   [/^Armonica/, "accelerazione più bassa, ma già presente alla partenza"],
+  [/^Trapezia modificata/, "parte e arriva senza scatti, con l'accelerazione massima più bassa tra le leggi dolci: adatta a masse grandi"],
+  [/^Seno modificato/, "parte e arriva senza scatti, con velocità e coppia più basse e graduali: adatta a tavole e inerzie grandi"],
   [/^Trapezia/, "un terzo del tempo accelera, un terzo va costante, un terzo frena"],
   [/^Velocità costante/, "parte e si ferma di colpo"],
   [/^Sosta$/, "l'elemento resta fermo"],

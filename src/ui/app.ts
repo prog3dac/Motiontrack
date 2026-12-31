@@ -109,7 +109,7 @@ const HINTS: Partial<Record<Tool, string>> = {
   image: "Sfondo: trascina l'immagine dove serve.",
   calibrate: "Scala: fai clic su due punti dell'immagine di cui conosci la distanza.",
 };
-const PROFILES: [Profile, string][] = [["cycloidal", "Cicloidale (dolce)"], ["poly5", "Polinomiale 3-4-5"], ["harmonic", "Armonica"], ["trapezoid", "Trapezia"], ["const", "Velocità costante"]];
+const PROFILES: [Profile, string][] = [["cycloidal", "Cicloidale (dolce)"], ["poly5", "Polinomiale 3-4-5"], ["harmonic", "Armonica"], ["trapezoid", "Trapezia"], ["modtrap", "Trapezia modificata"], ["modsine", "Seno modificato"], ["const", "Velocità costante"]];
 const HIT = 13; // pixel
 
 export function start() {

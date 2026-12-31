@@ -31,8 +31,11 @@ Con x da 0 a 1 durante la corsa, s(x) vale:
 | Cicloidale | x − sin(2πx) / 2π | 2 | 6,28 |
 | Polinomiale 3-4-5 | 10x³ − 15x⁴ + 6x⁵ | 1,88 | 5,77 |
 | Trapezia (1/3) | 2,25x² nel primo terzo, poi lineare, poi simmetrica | 1,5 | 4,5 |
+| Trapezia modificata | accelerazione A costante, con raccordi a quarto di sinusoide lunghi 1/8: A·sin(4πx) fino a 1/8, A fino a 3/8, A·cos(4π(x − 3/8)) fino a 1/2, poi simmetrica; A = 8π/(π + 2) | 2 | 4,89 |
+| Seno modificato | accelerazione A·sin(4πx) fino a 1/8, A·cos(4π(x − 1/8)/3) fino a 7/8, poi simmetrica; A = 4π²/(π + 4) | 1,76 | 5,53 |
 
 La velocità va moltiplicata per corsa / tempo, l'accelerazione per corsa / tempo². Il ritorno usa la stessa legge.
+La coppia che serve a muovere una massa segue il prodotto di velocità e accelerazione: il suo massimo vale 8,16 per la cicloidale, 8,09 per la trapezia modificata, 6,69 per la 3-4-5 e 5,46 per il seno modificato.
 
 La guida passa per la posizione disegnata del punto. I corsoi non hanno fine corsa: la guida è illimitata.
 Il disegno ne mostra il tratto percorso nel ciclo; se il meccanismo non è calcolabile resta il tratto dell'ultimo ciclo riuscito.

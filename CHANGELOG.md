@@ -3,6 +3,11 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.51.0 · 2026-12-31
+
+- Due leggi di moto in più, **Trapezia modificata** e **Seno modificato**, per camme, motori, cilindri, attuatori e movimenti voluti. Partono e arrivano senza scatti.
+- La trapezia modificata ha l'accelerazione massima più bassa tra le leggi dolci, 4,89 contro 6,28 della cicloidale. Il seno modificato richiede meno coppia per muovere le masse, circa un terzo in meno della cicloidale.
+
 ## 0.50.0 · 2026-12-31
 
 - **Salva su file…** nel menu File, con Chrome ed Edge su computer: scrive il progetto in un file del computer e lo tiene collegato. Da lì in poi **Salva** aggiorna il browser e anche il file. Senza un file collegato Salva funziona come prima.
