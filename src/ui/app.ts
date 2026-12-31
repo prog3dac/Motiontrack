@@ -22,6 +22,7 @@ import { crankAngle, csv } from "../sim/results";
 import type { GuideRail } from "../sim/rails";
 import type { Draft, SpeedBy } from "../sim/law";
 import { checkCycle, checkDrives } from "../sim/inverse";
+import { checkCollisions, collide, type Collisions, hasPlanes } from "../sim/collisions";
 import { computeForces, type Forces, hasLoads } from "../sim/forces";
 import { mainMotor } from "../sim/drive";
 import { computeCycle, type Cycle, type Sample, sampleAt, whyStuck } from "../sim/cycle";
@@ -123,7 +124,7 @@ export function start() {
     get isOff() { return isOff; }, get toggleLayer() { return toggleLayer; }, get onlyLayer() { return onlyLayer; }, get title() { return title; },
     get snapPt() { return snapPt; }, get snapV() { return snapV; }, get toWorld() { return toWorld; }, get baseName() { return baseName; },
     get lostWheels() { return lostWheels; }, get send() { return send; }, get fileName() { return fileName; },
-    posAt, reference, forces, toast, edit, look, reveal, setTool, refresh, runCommand, changeLaw, setMode, renderPalette, fit, showLayers, showKinds,
+    posAt, reference, forces, clashes, goTo, toast, edit, look, reveal, setTool, refresh, runCommand, changeLaw, setMode, renderPalette, fit, showLayers, showKinds,
     showRows, raiseSkeleton, open, begin, closeDialogs,
   };
   const ctx = own as Ctx;
@@ -155,7 +156,7 @@ export function start() {
   const { pickAt } = motionsPart;
   const { damperPanel, springPanel, torsionPanel } = springsPart;
   const { proposeRadius, camPanel, CAM_NAMES, PLATE_NAMES, camEdit } = camsPart;
-  const { linkPanel, cylinderPanel, slotPanel, pairFields, importPart, editElement, editBelt, editSkeleton } = linksPart;
+  const { linkPanel, cylinderPanel, slotPanel, pairFields, planeFields, importPart, editElement, editBelt, editSkeleton } = linksPart;
   const { beltPanel, centerAt, growBelt } = beltsPart;
   const { resultPanel, docPanel, EMPTY, seriesFor } = resultsPart;
   const { syncLayers, syncKinds, placeLayerWindow, layerFields, showLayerWindow } = layersPart;
@@ -186,6 +187,7 @@ export function start() {
   const view = { x: 0, y: 0, k: 2 };
   const opts = { grid: true, snap: true, traces: true, names: true, lengths: true, vectors: true, loads: true, pitch: true, outlines: true, image: true, ghost: false, tints: true, tags: true, info: loadInfo() };
   let pending: { from: Pt; id: string | null; link: string | null; slot?: string; to: Pt; downAt: Pt } | null = null;
+  let clashCache: { c: Cycle | null; x: Collisions | null } = { c: null, x: null };
   let forcesCache: { c: Cycle | null; f: Forces | null } = { c: null, f: null };
   /** variante con cui si confronta: è solo una scelta di vista, non entra nel file */
   let compare: string | null = null;
@@ -321,11 +323,20 @@ export function start() {
       info = { ...info, ok: false, issues: [...info.issues, { level: "error", ...whyStuck(doc) }] };
     }
     if (cycle) info = { ...info, issues: [...info.issues, ...checkCycle(doc, cycle)] };
+    const hits = clashes();
+    if (hits) info = { ...info, issues: [...info.issues, ...checkCollisions(doc, cycle!, hits)] };
     if (cycle && (doc.motions.length || doc.slides.length || doc.cylinders.some((c) => c.axis))) {
       const limited = [...doc.slides, ...doc.cylinders].some((x) => x.axis?.force !== undefined);
       info = { ...info, issues: [...info.issues, ...checkDrives(doc, cycle, limited ? forces() : null)] };
     }
   }
+  /** urti lungo il ciclo; null se nessun elemento ha un piano */
+  function clashes(): Collisions | null {
+    if (clashCache.c !== cycle) clashCache = { c: cycle, x: cycle && hasPlanes(doc) ? collide(doc, cycle) : null };
+    return clashCache.x;
+  }
+  /** porta la simulazione al campione `i` */
+  function goTo(i: number) { if (!cycle) return; playing = false; time = Math.min(cycle.samples[i]!.t, cycle.period * 0.999999); refresh(); }
   function forces(): Forces | null {
     if (forcesCache.c !== cycle) forcesCache = { c: cycle, f: cycle ? computeForces(doc, cycle) : null };
     return forcesCache.f;
@@ -608,7 +619,7 @@ export function start() {
     const box = $("#properties"), top = box.scrollTop;
     const p = sel.size === 1 ? pointOf(doc, [...sel][0]!) : undefined, l = sel.size === 1 ? linkOf(doc, [...sel][0]!) : undefined, y = sel.size === 1 ? cylinderOf(doc, [...sel][0]!) : undefined, k = sel.size === 1 ? slotOf(doc, [...sel][0]!) : undefined, cam = sel.size === 1 ? camOf(doc, [...sel][0]!) : undefined, belt = sel.size === 1 ? beltOf(doc, [...sel][0]!) : undefined, axle = sel.size === 1 ? shaftOf(doc, [...sel][0]) : undefined;
     const nodes = sim && cycle ? resultPanel() : p ? pointPanel(p) : l ? linkPanel(l) : y ? cylinderPanel(y) : sel.size === 1 && springOf(doc, [...sel][0]!) ? (springOf(doc, [...sel][0]!)!.type === "damp" ? damperPanel : springPanel)(springOf(doc, [...sel][0]!)!) : sel.size === 1 && torsionOf(doc, [...sel][0]!) ? torsionPanel(torsionOf(doc, [...sel][0]!)!) : k ? slotPanel(k) : cam ? camPanel(cam) : belt ? beltPanel(belt) : axle ? shaftPanel(axle) : sel.size > 1
-      ? [h2(`${sel.size} elementi selezionati`), ...pairFields(), ...fixedFields(), ...pickedShafts(), ...commonMotor(pickedMotors(), "Gli elementi scelti hanno motori diversi. Per dare a tutti lo stesso comando scegli quale seguire."), note("Unisci in un corpo rigido blocca tra loro i punti e le aste scelti."), el("div", { className: "actions" }, button("Unisci in un corpo rigido", () => runCommand("join")), button("Elimina", () => runCommand("delete"), "danger"))]
+      ? [h2(`${sel.size} elementi selezionati`), ...pairFields(), ...fixedFields(), ...planeFields(), ...pickedShafts(), ...commonMotor(pickedMotors(), "Gli elementi scelti hanno motori diversi. Per dare a tutti lo stesso comando scegli quale seguire."), note("Unisci in un corpo rigido blocca tra loro i punti e le aste scelti."), el("div", { className: "actions" }, button("Unisci in un corpo rigido", () => runCommand("join")), button("Elimina", () => runCommand("delete"), "danger"))]
       : docPanel();
     if (!sim && sel.size) {
       const last = nodes[nodes.length - 1] as Element, fields = layerFields();

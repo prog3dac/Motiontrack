@@ -77,7 +77,7 @@ export function paletteSections(ctx: Ctx) {
 
   // --- varianti --------------------------------------------------------------------------
   /** sfondo, scheletro ed elenco dei livelli appartengono al foglio, non alla variante */
-  const plain = (d: MechDoc): MechDoc => { const { background: _, skeleton: __, skeletonOff: ____, skeletonFront: _____, layers: ___, ...rest } = structuredClone(d); return { ...rest, variants: [] }; };
+  const plain = (d: MechDoc): MechDoc => { const { background: _, skeleton: __, skeletonOff: ____, skeletonFront: _____, walls: ______, layers: ___, ...rest } = structuredClone(d); return { ...rest, variants: [] }; };
   function variantPalette(): Node[] {
     const add = ctx.button("Salva come variante", () => {
       ctx.edit(() => { let n = 1; while (ctx.doc.variants.some((v) => v.name === `Variante ${n}`)) n++; ctx.doc.variants.push({ id: newId(ctx.doc, "v"), name: `Variante ${n}`, doc: plain(ctx.doc) }); });
@@ -90,7 +90,7 @@ export function paletteSections(ctx: Ctx) {
       const on = ctx.compare === v.id;
       return el("div", { className: `variant${on ? " on" : ""}` }, name, el("div", { className: "row" },
         ctx.button(on ? "Togli confronto" : "Confronta", () => { ctx.compare = on ? null : v.id; if (ctx.compare && !ctx.reference()) { ctx.compare = null; ctx.toast("Questa variante non si muove: non si può confrontare"); } ctx.renderPalette(); ctx.refresh(); }),
-        ctx.button("Apri", () => { ctx.edit(() => { const { variants, background, skeleton, skeletonOff, skeletonFront, layers } = ctx.doc; ctx.doc = { ...structuredClone(v.doc), name: ctx.doc.name, variants, ...(background ? { background } : {}), ...(skeleton ? { skeleton } : {}), ...(skeletonOff ? { skeletonOff } : {}), ...(skeletonFront ? { skeletonFront } : {}), ...(layers ? { layers } : {}) }; ctx.sel.clear(); }, false, true); ctx.renderPalette(); ctx.fit(); }),
+        ctx.button("Apri", () => { ctx.edit(() => { const { variants, background, skeleton, skeletonOff, skeletonFront, walls, layers } = ctx.doc; ctx.doc = { ...structuredClone(v.doc), name: ctx.doc.name, variants, ...(background ? { background } : {}), ...(skeleton ? { skeleton } : {}), ...(skeletonOff ? { skeletonOff } : {}), ...(skeletonFront ? { skeletonFront } : {}), ...(walls ? { walls } : {}), ...(layers ? { layers } : {}) }; ctx.sel.clear(); }, false, true); ctx.renderPalette(); ctx.fit(); }),
         ctx.button("Elimina", () => { ctx.edit(() => { ctx.doc.variants = ctx.doc.variants.filter((x) => x.id !== v.id); }); ctx.renderPalette(); }, "danger")));
     });
     return [ctx.title("Varianti"), el("div", { className: "stack" }, add, ...list),

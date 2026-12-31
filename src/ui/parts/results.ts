@@ -8,6 +8,7 @@ import { driveSeries } from "../../sim/inverse";
 import { computeForces, driverTotals, hasLoads } from "../../sim/forces";
 import { isSteady, mainMotor } from "../../sim/drive";
 import type { Cycle } from "../../sim/cycle";
+import { clashName, hasPlanes, planed, spanText } from "../../sim/collisions";
 import { camMotion, camSeries, isPositive } from "../../sim/cam";
 import { describe, family, transmission } from "../../sim/analysis";
 import { torsionOf } from "../../model/torsion";
@@ -49,7 +50,24 @@ export function resultPanels(ctx: Ctx) {
     if (hasLoads(ctx.doc)) out.push(ctx.h3("Forze"), ctx.check("Il peso agisce verso il basso", ctx.doc.gravity, (v) => ctx.edit(() => { ctx.doc.gravity = v; })),
       ctx.check("Attrito nei perni e nelle guide", !!ctx.doc.friction, (v) => { if (!v && ctx.doc.friction!.own.length) ctx.toast(`Tolti anche i valori diversi in ${listing(ctx.doc.friction!.own.map((o) => pointOf(ctx.doc, o.point)!.name))}. Annulla li riporta`); ctx.edit(() => { if (v) ctx.doc.friction = { ...NEW_FRICTION, own: [] }; else delete ctx.doc.friction; }); }),
       ...(ctx.doc.friction ? [...ctx.rubFields(ctx.doc.friction, () => ctx.doc.friction!), ...(ctx.doc.friction.own.length ? [ctx.note(`Valori diversi in ${listing(ctx.doc.friction.own.map((o) => pointOf(ctx.doc, o.point)!.name))}.`)] : [])] : []));
+    if (hasPlanes(ctx.doc)) {
+      const by = new Map<number, string[]>();
+      for (const l of planed(ctx.doc)) by.set(l.plane!, [...(by.get(l.plane!) ?? []), ctx.linkTitle(l)]);
+      out.push(ctx.h3("Urti"), ctx.table([...by].sort((a, b) => a[0] - b[0]).map(([n, l]): [string, string] => [`Piano ${n}`, l.join(", ")])),
+        ...(ctx.doc.skeleton ? [ctx.check("Lo scheletro è un ostacolo", !!ctx.doc.walls, (v) => ctx.edit(() => { if (v) ctx.doc.walls = true; else delete ctx.doc.walls; }))] : []));
+    }
     return out;
+  }
+  /** urti e distanze minime tra gli elementi con un piano */
+  function clashRows(c: Cycle): Node[] {
+    const x = ctx.clashes();
+    if (!x) return [];
+    const seen = x.list.filter((k) => ctx.sees(k.a) && (!k.b || ctx.sees(k.b))), hits = seen.filter((k) => k.spans.length), joined = x.joined.filter(([a, b]) => ctx.sees(a) && ctx.sees(b));
+    if (!seen.length && !joined.length) return [];
+    const t = ctx.table(seen.map((k) => [clashName(ctx.doc, k.a, k.b), k.spans.length ? spanText(ctx.doc, c, k, x.stride) : k.gap && Number.isFinite(k.gap.d) ? `${fmt(k.gap.d, 1)} mm ${when(ctx.doc, c, k.gap.i)}` : "nessun urto"]));
+    seen.forEach((k, i) => { if (k.spans.length) t.querySelectorAll("tr")[i]!.querySelector("td:last-child")!.classList.add("warn"); });
+    return [ctx.h3("Urti"), ...(seen.length ? [t] : []), ...hits.map((k) => ctx.button(`Vai all'urto: ${clashName(ctx.doc, k.a, k.b)}`, () => ctx.goTo(k.spans[0]![0]), "link")),
+      ...(joined.length ? [ctx.note(`Collegati tra loro, quindi non controllati: ${joined.map(([a, b]) => clashName(ctx.doc, a, b)).join("; ")}.`)] : [])];
   }
   /** posizione del ciclo in cui cade un valore: gradi di manovella, o secondi */
   const when = (d: MechDoc, c: Cycle, i: number) => { const s = c.samples[i]!; return c.byAngle ? `a ${fmt(crankAngle(d, s.angle), 1)}°` : `a ${fmt(s.t, 2)} s`; };
@@ -60,6 +78,7 @@ export function resultPanels(ctx: Ctx) {
     out.push(ctx.table([["Ciclo", `${fmt(c.period, 3)} s`], ...(c.limits ? [["Corsa del motore", deg(c.limits.max - c.limits.min)] as [string, string]] : [])]));
     if (wild) out.push(ctx.note("Vicino al blocco velocità e forze crescono senza limite: i massimi non sono significativi."));
     if (F && !wild && c.samples.some((s) => s.weak)) out.push(ctx.note("Il meccanismo passa da posizioni con le aste allineate. Lì, con aste perfettamente rigide, le reazioni crescerebbero senza limite: entro 3° da quelle posizioni le forze sono ricavate dai valori vicini e i massimi non le considerano."));
+    out.push(...clashRows(c));
     if (ref) out.push(compareTable(ref));
     if (ctx.seen) out.push(ctx.note("Il calcolo comprende tutto il foglio. Qui e nel grafico ci sono solo gli elementi visibili: li scelgono i livelli e il filtro per tipo."));
     if (ctx.shown(ctx.doc.springs).length || ctx.shown(ctx.doc.torsions).length) {

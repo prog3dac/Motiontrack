@@ -302,6 +302,13 @@ oltre finché bastano 6000 passi con l'albero più veloce a non più di 6° per 
 Se una trasmissione prende il moto dal meccanismo, quanto girano i suoi alberi si sa solo dopo averlo mosso: il calcolo si ripete più fitto se uno supera 6° per passo, e il ciclo si allunga finché tutti hanno fatto un numero intero di giri, sempre entro 6000 passi.
 Se dopo quel tempo il meccanismo è in un'altra configurazione, il calcolo prosegue fino a 4 volte tanto.
 
+## Urti
+
+Si confrontano le coppie di elementi con lo stesso piano (`src/sim/collisions.ts`), nelle posizioni già calcolate del ciclo: tutte fino a 1440, oltre una ogni tante a passi uguali.
+La forma è il contorno, con gli archi divisi in tratti di 5° al massimo (scarto fino a 0,1% del raggio); senza contorno è il segmento tra i due punti, o il poligono convesso tra più punti. Le asole contano come piene.
+Due pezzi si toccano se la distanza tra i bordi è sotto 0,001 mm o se uno sta nel pieno dell'altro; un pezzo dentro un vuoto non lo tocca. La distanza minima è quella tra i tratti dei due bordi, nella posizione calcolata più vicina.
+Dello scheletro contano linee, archi e geometrie importate, tranne gli assi e quello che sta attorno ai supporti dell'elemento, entro 1,5 volte la distanza tra il supporto e il bordo del pezzo (almeno 1 mm). Conta come linee e non come pieno: un pezzo dentro un telaio chiuso è libero finché non ne tocca il bordo.
+
 ## Misure modificate
 
 Quando si cambia una quota, la nuova posizione si trova con gli stessi vincoli, portando la misura dal vecchio al nuovo valore in 40 passi
@@ -314,6 +321,7 @@ lo scarto massimo ammesso sulle posizioni è 0,0000001 mm.
 Per le forze confrontano la coppia del biella-manovella con il lavoro virtuale, il peso e la forza centrifuga di una manovella con le formule, la coppia J·α di un'asta
 accelerata, il peso, la forza centrifuga e l'inerzia di una piastra e la spinta di un cilindro con l'equilibrio dei momenti. Per la ricerca controllano che una curva nota si ritrovi entro il 2% della sua larghezza.
 Per le molle confrontano la spinta sul rullo di una camma con m·(g + a) più la forza della molla, e la potenza dell'azionamento con quella che la molla assorbe o restituisce, per i tre tipi. Lo stesso confronto vale per quelle di torsione, verso il telaio e tra due aste.
+Per gli urti confrontano la distanza minima tra una manovella e un montante, e gli angoli in cui si toccano, con i valori geometrici.
 Per il parallelogramma controllano che coppia e reazioni restino regolari alle aste allineate. Provano anche varianti casuali degli esempi, che devono dare un moto valido o una spiegazione.
 Per le asole confrontano velocità e accelerazione angolare della leva con le formule del glifo oscillante, e gli angoli di arresto con quelli geometrici.
 Per le quote controllano fori, angoli e tangenze con i valori esatti, il rifiuto delle quote ripetute o incompatibili e che un elemento vincolato resti uguale trascinandone i punti.

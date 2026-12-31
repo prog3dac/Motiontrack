@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.56.0**.
+Aggiornato alla versione **0.57.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola deformazioni, e non controlla se le aste si urtano.
@@ -897,6 +897,26 @@ I risultati sono ordinati per **trasmissione minima**, che conta di più, poi pe
 Se le tre posizioni sono una rotazione attorno a un punto fisso, la prima proposta è una **cerniera semplice**.
 
 **Limiti.** Cerca solo quadrilateri, non biella-manovella. Non controlla se il pezzo o le aste urtano qualcosa. Le posizioni disegnate non si salvano nel progetto.
+
+## Urti
+
+L'app controlla che i pezzi non si tocchino mentre il meccanismo si muove. Il foglio è piano, ma i pezzi veri stanno a profondità diverse, quindi sei tu a dire quali lavorano affiancati.
+
+1. Dai agli elementi la loro forma, con la **Larghezza** o con un contorno (vedi [Contorno](#contorno-di-unasta-fatta-nellapp)). Senza forma contano come aste sottili, e un corpo con tre o più punti come il poligono che li unisce.
+2. Scegli un elemento, o più insieme, e nella sezione **Urti** scrivi il **Piano**: un numero da 1 a 99. Chi ha lo stesso numero si controlla. Con 0, il valore iniziale, l'elemento non si controlla.
+3. In **Simula** la sezione **Urti** dei Risultati dice, per ogni coppia, dove i pezzi si toccano oppure la distanza minima. **Vai all'urto** porta in quella posizione, e sul foglio i pezzi che si toccano sono rossi. L'avviso compare anche nell'elenco dei problemi.
+
+Per esempio, in un quadrilatero la manovella e il bilanciere stanno spesso sul piano 1 e la biella sul piano 2.
+
+Per controllare anche il telaio disegnalo nello [scheletro](#scheletro-di-riferimento), o importalo da DXF, poi nel pannello Meccanismo spunta **Lo scheletro è un ostacolo**. Vale per tutti gli elementi con un piano, qualunque sia il numero. Gli assi non contano, e nemmeno la parte di scheletro attorno ai supporti dell'elemento, dove il pezzo sta per forza sul telaio. Un ostacolo fermo può essere anche un elemento con tutti i punti a telaio.
+
+**Che cosa non si controlla**
+
+- Due elementi collegati tra loro (stessa cerniera, stesso albero, perno in un'asola): vicino al collegamento si sovrappongono sempre. I Risultati li elencano.
+- Camme, ruote, cinghie, cilindri e molle.
+- Lo spessore dei pezzi: due elementi su piani diversi non si urtano mai, anche se nella realtà uno è più spesso della distanza tra i piani.
+
+Il controllo è a passi, di solito di 1° di manovella: un contatto più breve di un passo può sfuggire. Guarda anche la distanza minima, e tieni un margine.
 
 ## Varianti
 
