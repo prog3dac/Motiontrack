@@ -160,6 +160,8 @@ export interface MAxis {
   law: MotionStep[];
   /** corsa utile, mm */
   stroke?: number;
+  /** corsa utile bloccata: si legge soltanto */
+  hold?: true;
   /** mm/s */
   speed?: number;
   /** m/s² */
@@ -282,6 +284,10 @@ export interface MCylinder {
   program: Program;
   /** attuatore lineare (elettrocilindro) invece di un cilindro pneumatico: `stroke`, `from` e `program` non contano */
   axis?: MAxis;
+  /** lunghezza bloccata, mm: la distanza tra gli attacchi nel disegno resta questa. Se manca, si legge dal disegno */
+  length?: number;
+  /** corsa bloccata: si legge soltanto */
+  hold?: true;
   layers?: string[];
 }
 
@@ -551,8 +557,9 @@ export function springFoot(d: MechDoc, r: MSpring): MPoint | undefined {
   return [r.a, r.b].map((id) => pointOf(d, id)!).find((p) => p.kind === "ground" && !p.locked && !used.has(p.id) && !d.shafts.some((s) => s.at === p.id) && !d.belts.some((b) => b.wheels.some((w) => w.point === p.id)));
 }
 /** porta il supporto della molla a `L` dall'altro attacco, nella direzione in cui si trova */
-export function placeSpring(d: MechDoc, r: MSpring, L: number, before: MechDoc = d): boolean {
-  const foot = springFoot(d, r);
+export const placeSpring = (d: MechDoc, r: MSpring, L: number, before: MechDoc = d): boolean => placeFoot(d, r, springFoot(d, r), L, before);
+/** porta `foot`, un attacco di `r`, a `L` dall'altro */
+function placeFoot(d: MechDoc, r: { a: string; b: string }, foot: MPoint | undefined, L: number, before: MechDoc): boolean {
   if (!foot) return false;
   const o = pointOf(d, foot.id === r.a ? r.b : r.a)!, was = pointOf(before, foot.id), wasO = pointOf(before, o.id);
   let x = foot.x - o.x, y = foot.y - o.y;
@@ -587,6 +594,21 @@ export function fitSpring(r: MSpring, min: number, drawn: number): void {
   if (r.type === "push" && !r.locks.includes("lo") && r.lo <= drawn) r.lo = Math.ceil(drawn * 1.1);
   if (r.type === "pull" && !r.locks.includes("lo") && r.lo >= drawn) r.lo = Math.max(1, Math.floor(drawn * 0.9));
   if (r.type === "gas" && !r.locks.includes("c")) r.c = Math.max(1, Math.ceil(r.l1 - min + 5));
+}
+
+/** attacco che regge solo questo cilindro e si può spostare: con la lunghezza bloccata è quello che segue. Se lo sono tutti e due, segue quello non spostato apposta */
+export function cylinderFoot(d: MechDoc, c: MCylinder, before: MechDoc = d): MPoint | undefined {
+  const free = (p: MPoint) => !p.locked && !guideOf(d, p.id) && cylindersAt(d, p.id).length === 1 && !linksAt(d, p.id).length && !springsAt(d, p.id).length &&
+    !d.shafts.some((s) => s.at === p.id) && !d.belts.some((b) => b.wheels.some((w) => w.point === p.id));
+  const all = [c.a, c.b].map((id) => pointOf(d, id)!).filter(free);
+  return all.find((p) => { const o = pointOf(before, p.id); return o && dist(o, p) < 1e-9; }) ?? all[0];
+}
+/** la lunghezza sul foglio non è quella bloccata */
+const lengthOff = (d: MechDoc, c: MCylinder) => c.length !== undefined && Math.abs(dist(pointOf(d, c.a)!, pointOf(d, c.b)!) - c.length) > 1e-6;
+/** riporta alla loro lunghezza i cilindri e gli attuatori bloccati spostando l'attacco che regge solo loro. Restituisce quello che non può restare bloccato */
+export function holdCylinders(d: MechDoc, before: MechDoc = d): MCylinder | null {
+  for (const c of d.cylinders) if (lengthOff(d, c) && !placeFoot(d, c, cylinderFoot(d, c, before), c.length!, before)) return c;
+  return d.cylinders.find((c) => lengthOff(d, c)) ?? null;
 }
 
 export function addCylinder(d: MechDoc, a: string, b: string): MCylinder {
@@ -924,7 +946,7 @@ export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number, follo
     if (!to) delete rest.rev;
     d.motors.push({ ...rest, id, pivot: map.get(pivot) ?? "", link: lm.get(link) ?? "", ...(shaft && hm.has(shaft) ? { shaft: hm.get(shaft)! } : {}), ...(to ? { follow: to } : {}) });
   }
-  for (const c of src.cylinders) { const n = addCylinder(d, m(c.a), m(c.b)); dm.set(c.id, n.id); Object.assign(n, structuredClone({ stroke: c.stroke, from: c.from, program: c.program, ...(c.axis ? { axis: c.axis } : {}), ...(c.layers ? { layers: c.layers } : {}) })); retagCylinder(d, n); }
+  for (const c of src.cylinders) { const n = addCylinder(d, m(c.a), m(c.b)); dm.set(c.id, n.id); Object.assign(n, structuredClone({ stroke: c.stroke, from: c.from, program: c.program, ...(c.axis ? { axis: c.axis } : {}), ...(c.length !== undefined ? { length: c.length } : {}), ...(c.hold ? { hold: true } : {}), ...(c.layers ? { layers: c.layers } : {}) })); retagCylinder(d, n); }
   for (const r of src.springs) { const { id: _i, name: _n, a, b, ...rest } = r; Object.assign(addSpring(d, m(a), m(b)), structuredClone(rest)); }
   for (const t of src.torsions) { const { id: _i, name: _n, at, a, b, ...rest } = t; Object.assign(addTorsion(d, m(at), a && lm.get(a)!, lm.get(b)!), structuredClone(rest)); }
   for (const s of src.slides) { const n = addSlide(d, m(s.point)); n.axis = structuredClone(s.axis); dm.set(s.id, n.id); }
@@ -982,6 +1004,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
   const axis = (v: unknown): MAxis => {
     const a = (v ?? {}) as Partial<MAxis>, out: MAxis = { law: steps(a.law, 40) };
     for (const k of AXIS_LIMITS) { const x = a[k]; if (num(x) && x > 0) out[k] = x; }
+    if (a.hold === true && out.stroke !== undefined) out.hold = true;
     return out;
   };
   d.guides = arr<MGuide>(r.guides).filter((g) => g.on && fresh(g.id) &&
@@ -992,7 +1015,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
     .map((m) => ({ id: m.id, ...(typeof m.name === "string" && m.name.trim() ? { name: m.name.trim().slice(0, 60) } : {}), ...(m.rev === true ? { rev: true } : {}), ...(typeof m.shaft === "string" ? { shaft: m.shaft } : {}), ...(typeof m.follow === "string" ? { follow: m.follow } : {}), ...(typeof m.belt === "string" && num(m.ratio) && m.ratio ? { belt: m.belt, ratio: m.ratio } : {}), pivot: m.pivot, link: m.link, rpm: m.rpm,
       ...(m.swing && num(m.swing.angle) ? { swing: { angle: m.swing.angle, program: program(m.swing.program) } } : {}), ...(m.law ? { law: steps(m.law, 60) } : {}) }));
   d.cylinders = arr<MCylinder>(r.cylinders).filter((c) => num(c.stroke) && fresh(c.id))
-    .map((c) => ({ id: c.id, name: String(c.name ?? c.id), a: c.a, b: c.b, stroke: c.stroke, from: c.from === "out" ? "out" : "in", program: program(c.program), ...(c.axis ? { axis: axis(c.axis) } : {}), ...tags(c.layers) }));
+    .map((c) => ({ id: c.id, name: String(c.name ?? c.id), a: c.a, b: c.b, stroke: c.stroke, from: c.from === "out" ? "out" : "in", program: program(c.program), ...(c.axis ? { axis: axis(c.axis) } : {}), ...(num(c.length) && c.length > 0 ? { length: c.length } : {}), ...(c.hold === true ? { hold: true as const } : {}), ...tags(c.layers) }));
   d.springs = arr<MSpring>(r.springs).filter((c) => fresh(c.id)).map((c) => {
     const pos = (x: unknown, or: number) => (num(x) && x > 0 ? x : or), zero = (x: unknown, or: number) => (num(x) && x >= 0 ? x : or);
     const type = c.type === "pull" || c.type === "gas" ? c.type : "push", lo = pos(c.lo, 100);
@@ -1039,6 +1062,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
   prune(d);
   // un file con dati bloccati che non tornano con il disegno: vale il disegno
   for (const r of d.springs) if (springHeld(r) && Math.abs(dist(pointOf(d, r.a)!, pointOf(d, r.b)!) - springLength(r)) > 1e-6) r.locks = r.locks.filter((k) => k !== "f1" && k !== "l1");
+  for (const c of d.cylinders) if (lengthOff(d, c)) delete c.length;
   tuneSprings(d);
   alignBelts(d);
   seatBelts(d);

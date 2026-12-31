@@ -182,7 +182,8 @@ export function fixDrive(doc: MechDoc, c: Cycle, motion: string): Fixed | string
     else {
       const p = asProgram(law);
       if (!p) return `${driverName(doc, id)} è pneumatico e ha solo due posizioni: questo movimento ne chiede di più. Usa un attuatore lineare.`;
-      Object.assign(y!, p);
+      if (y!.hold && Math.abs(p.stroke - y!.stroke) > 0.01) return `${driverName(doc, id)} ha la corsa bloccata a ${num(y!.stroke)} mm e questo movimento ne chiede ${num(p.stroke)}: sblocca la corsa dal suo pannello.`;
+      Object.assign(y!, p, y!.hold && { stroke: y!.stroke });
     }
     return null;
   }

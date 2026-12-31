@@ -43,7 +43,7 @@ import { bodyMass, computedMass, contourMoments, contourOf, STEEL } from "../mod
 import { isInside, outlineOf } from "../model/refs";
 import { initPwa } from "./pwa";
 import { addTorsion, arms, deflection, fitTorsion, TORSION_KEYS, torsionOf, torsionPairs, torsionsAt, torsionState, torsionTorque, tuneTorsions } from "../model/torsion";
-import { type MTorsion, type TorsionKey, addSpring, placeSpring, springLength, tuneSprings, type MSpring, fitSpring, SPRING_KEYS, type SpringKey, springForce, springOf, springsAt, springState } from "../model/doc";
+import { cylinderFoot, holdCylinders, type MTorsion, type TorsionKey, addSpring, placeSpring, springLength, tuneSprings, type MSpring, fitSpring, SPRING_KEYS, type SpringKey, springForce, springOf, springsAt, springState } from "../model/doc";
 import { Graph, QUANTITIES, type Quantity, type Series, valuesOf } from "./graph";
 import { type Card, hideInfo, hoverSheet, initInfo, setInfo } from "./hover";
 import { imageData, loadImage, pack, unpack } from "./images";
@@ -297,7 +297,7 @@ export function start() {
   function respectSketches(before: MechDoc): boolean {
     const no = (t: string) => { toast(t); return false; };
     const moved = new Set(doc.points.filter((p) => { const o = pointOf(before, p.id); return o && dist(o, p) > 1e-9; }).map((p) => p.id));
-    if (moved.size && (doc.slots.length || doc.guides.some((g) => g.on.type === "link") || doc.links.some((l) => l.sketch?.cons.length || hasOutline(l)))) settle(before, doc, moved);
+    if (moved.size && (doc.slots.length || doc.guides.some((g) => g.on.type === "link") || doc.links.some((l) => l.sketch?.cons.length || hasOutline(l)) || doc.cylinders.some((c) => c.length !== undefined))) settle(before, doc, moved);
     for (const o of before.links) {
       const l = linkOf(doc, o.id);
       // un elemento quotato si può eliminare intero, non a pezzi
@@ -321,6 +321,14 @@ export function start() {
   /** centri che una trasmissione rimasta sul foglio ha perso perché la loro cerniera a telaio non c'è più */
   const lostWheels = (was: MechDoc, now: MechDoc) => was.belts.flatMap((b) => { const x = beltOf(now, b.id); return x ? b.wheels.filter((w) => !x.wheels.some((y) => y.point === w.point) && pointOf(now, w.point)?.kind !== "ground").map((w) => ({ b, w })) : []; });
   const springStuck = (r: MSpring) => `Molla ${r.name}: ${r.type === "gas" ? "L1 è bloccata" : "Lo e f1 sono bloccate"} e il suo supporto non può seguire. Sblocca ${r.type === "gas" ? "L1" : "f1"} per fare questa modifica`;
+  const cylinderStuck = (c: MCylinder) => `${c.axis ? "Attuatore" : "Cilindro"} ${c.name}: la lunghezza è bloccata a ${show(c.length!)} mm e i suoi attacchi non possono seguire. Sbloccala per fare questa modifica`;
+  /** il cilindro bloccato che da solo impedisce lo spostamento: senza il suo blocco i punti si riassestano */
+  const cylinderBlame = (was: MechDoc, moved: ReadonlySet<string>, to: MechDoc, grab: string): MCylinder | undefined => doc.cylinders.find((c) => {
+    if (c.length === undefined || cylinderFoot(doc, c, was)) return false;
+    const d = structuredClone(to);
+    delete cylinderOf(d, c.id)!.length;
+    return settle(was, d, moved) && dist(pointOf(d, grab)!, pointOf(was, grab)!) > 0.01;
+  });
   /** molle di torsione girate intere, con tutto il loro meccanismo: la freccia non cambia */
   const whole = new Set<string>();
   function changed(before: string, swap = false) {
@@ -334,6 +342,8 @@ export function start() {
     const tight = tuneSprings(doc, JSON.parse(before) as MechDoc);
     if (!swap) tuneTorsions(doc, JSON.parse(before) as MechDoc, false, whole);
     if (tight && !swap) { meant = false; doc = JSON.parse(before) as MechDoc; toast(springStuck(tight)); refresh(); return; }
+    const rod = holdCylinders(doc, JSON.parse(before) as MechDoc);
+    if (rod && !swap) { meant = false; doc = JSON.parse(before) as MechDoc; toast(cylinderStuck(rod)); refresh(); return; }
     if (idle.length) warn(`${idle.length > 1 ? "Tolti i motori" : "Tolto il motore"} ${listing(idle.map((m) => m.name!))}: l'albero è già mosso dalla trasmissione`);
     if (offKinds.size) for (const k of newKinds(JSON.parse(before) as MechDoc, doc)) offKinds.delete(k);
     if (offRows.size) {
@@ -1300,7 +1310,9 @@ export function start() {
   /** limiti dell'asse: vuoti non si controllano */
   function limitFields(a: MAxis, get: () => MAxis): Node[] {
     return [h3("Limiti dell'asse"), ...AXIS_LIMITS.map((k) => {
-      const [label, unit] = LIMIT_NAMES[k], row = field(label, a[k] ?? 0, unit, () => {}, (n) => n > 0, `${label} massima`), i = row.querySelector("input")!;
+      const [label, unit] = LIMIT_NAMES[k];
+      if (k === "stroke" && a.hold) return lockRow(true, label, () => { delete get().hold; }, field(label, a.stroke!, unit, () => {}));
+      const row = field(label, a[k] ?? 0, unit, () => {}, (n) => n > 0, `${label} massima`), i = row.querySelector("input")!;
       if (a[k] === undefined) i.value = "";
       i.placeholder = "–";
       i.onchange = () => {
@@ -1308,7 +1320,7 @@ export function start() {
         if (t && !(n > 0)) { row.classList.add("invalid"); toast("Valore non valido"); return; }
         edit(() => { if (t) get()[k] = n; else delete get()[k]; });
       };
-      return row;
+      return k === "stroke" && a.stroke !== undefined ? lockRow(false, label, () => { get().hold = true; }, row) : row;
     }), note("Facoltativi: se il movimento li supera, un avviso dice quale e quando. La spinta si controlla solo con dei carichi.")];
   }
   function slideFields(id: string): Node[] {
@@ -1427,10 +1439,13 @@ export function start() {
   /** un campo con il suo lucchetto */
   function withLock<K extends string>(get: () => { locks: K[] }, key: K, sign: string, row: HTMLElement): Node {
     const held = get().locks.includes(key);
+    return lockRow(held, sign, () => { const x = get(); x.locks = held ? x.locks.filter((k) => k !== key) : [...x.locks, key]; }, row);
+  }
+  function lockRow(held: boolean, sign: string, toggle: () => void, row: HTMLElement): Node {
     const lock = el("button", { type: "button", className: `lock${held ? " held" : ""}`, title: held ? `Sblocca ${sign}` : `Blocca ${sign}: resta questo valore` });
     lock.setAttribute("aria-label", `Blocca ${sign}`); lock.setAttribute("aria-pressed", String(held));
     lock.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="9" width="12" height="8" rx="1.5"/><path d="${held ? "M6.5 9V6.5a3.5 3.5 0 0 1 7 0V9" : "M6.5 9V6.5a3.5 3.5 0 0 1 6.6 -1.6"}"/></svg>`;
-    lock.onclick = () => edit(() => { const x = get(); x.locks = held ? x.locks.filter((k) => k !== key) : [...x.locks, key]; });
+    lock.onclick = () => edit(toggle);
     if (held) row.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input, button").forEach((x) => { x.disabled = true; });
     return el("div", { className: "lockable" }, row, lock);
   }
@@ -1561,12 +1576,20 @@ export function start() {
     if (free.length === 1) put(free[0]!);
     else openMenu(e.clientX + 30, e.clientY, `Tra quali elementi lavora la molla in ${p.name}?`, [free.map((x) => ({ label: between(x), run: () => put(x) }))]);
   }
+  /** le misure bloccabili: la lunghezza, e la corsa se c'è */
+  const cylinderLocked = (c: MCylinder) => c.length !== undefined && (c.axis ? c.axis.stroke === undefined || !!c.axis.hold : !!c.hold);
+  const holdLength = (c: MCylinder, on: boolean) => { if (on) c.length = tidy(dist(pointOf(doc, c.a)!, pointOf(doc, c.b)!)); else delete c.length; };
+  function lockCylinder(c: MCylinder, on: boolean) {
+    holdLength(c, on);
+    const x = c.axis ?? c;
+    if (on && x.stroke !== undefined) x.hold = true; else delete x.hold;
+  }
   function cylinderPanel(c: MCylinder): Node[] {
     const get = () => cylinderOf(doc, c.id)!, A = pointOf(doc, c.a)!, B = pointOf(doc, c.b)!, out: Node[] = [h2(`${c.axis ? "Attuatore" : "Cilindro"} ${A.name}–${B.name}`)], name = c.axis ? "l'attuatore" : "il cilindro";
     out.push(nameField(doc.cylinders, c));
     if (A.kind === "ground" && B.kind === "ground") out.push(note(`I due attacchi sono a telaio: ${name} non può muoversi.`));
-    else out.push(field(c.axis ? "Lungh. alla partenza" : c.from === "in" ? "Lungh. chiuso" : "Lungh. aperto", dist(A, B), "mm", (n) => place(withMeasure(doc, { link: c.id, length: n }), `${show(n)} mm`), (n) => n > 0));
-    const derived = !!motionOf(doc, c.id);
+    if (A.kind !== "ground" || B.kind !== "ground" || c.length !== undefined) out.push(lockRow(c.length !== undefined, "la lunghezza", () => holdLength(get(), c.length === undefined), field(c.axis ? "Lungh. alla partenza" : c.from === "in" ? "Lungh. chiuso" : "Lungh. aperto", dist(A, B), "mm", (n) => place(withMeasure(doc, { link: c.id, length: n }), `${show(n)} mm`), (n) => n > 0)));
+    const derived = !!motionOf(doc, c.id), full = cylinderLocked(c);
     out.push(choice("Tipo", c.axis ? "axis" : "air", [["air", "Cilindro pneumatico"], ["axis", "Attuatore lineare"]], (v) => {
       const y = get(), to = y.from === "in" ? y.stroke : -y.stroke, p = y.program;
       if (v === "air") { delete y.axis; retagCylinder(doc, y); return; }
@@ -1574,8 +1597,20 @@ export function start() {
       y.axis = { law: ([[p.delay, 0], [p.out, to], [p.hold, to], [p.back, 0], [p.rest, 0]] as const).filter(([time]) => time > 0).map(([time, x]) => ({ time, to: x, profile: p.profile })) };
       retagCylinder(doc, y);
     }));
-    if (!derived && !c.axis) out.push(field("Corsa", c.stroke, "mm", (n) => { get().stroke = n; }, (n) => n > 0),
-      choice("Disegnato con", c.from, [["in", "Stelo dentro"], ["out", "Stelo fuori"]], (v) => { get().from = v === "out" ? "out" : "in"; }));
+    if (!derived && !c.axis) out.push(lockRow(!!c.hold, "la corsa", () => { const y = get(); if (y.hold) delete y.hold; else y.hold = true; }, field("Corsa", c.stroke, "mm", (n) => { get().stroke = n; }, (n) => n > 0)),
+      choice("Disegnato con", c.from, [["in", "Stelo dentro"], ["out", "Stelo fuori"]], (v) => {
+        const y = get();
+        if (y.length !== undefined) {
+          // il cilindro bloccato è sempre lo stesso: con lo stelo dall'altra parte la sua lunghezza cambia della corsa
+          const L = tidy(y.length + (v === "out" ? y.stroke : -y.stroke));
+          if (!(L > 0)) { toast(`La corsa è più lunga del cilindro: sblocca la lunghezza per cambiare`); return false; }
+          if (!place(withMeasure(doc, { link: y.id, length: L }), `il cilindro lungo ${show(L)} mm`)) return false;
+          y.length = L;
+        }
+        y.from = v === "out" ? "out" : "in";
+      }));
+    out.push(button(full ? "Sblocca tutte le misure" : "Blocca tutte le misure", () => edit(() => lockCylinder(get(), !full)), "link"),
+      note(c.length === undefined ? "Se sposti gli attacchi cambia la lunghezza." : cylinderFoot(doc, c) ? `La lunghezza è bloccata: trascinando ${name} gira, e il suo attacco lo segue.` : "La lunghezza è bloccata: se sposti un attacco si adattano le aste collegate, per quanto possono."));
     out.push(...jointList(c.id), h3(derived || c.axis ? "Movimento" : "Ciclo"), ...(derived ? derivedFields(c.id) : [...sourceField(c.id), ...(c.axis ? stepTable(c.id, c.axis.law, "mm", () => get().axis!.law, c.name) : programFields(c.program, () => get().program))]),
       ...(c.axis ? limitFields(c.axis, () => get().axis!) : []),
       el("div", { className: "actions" }, button("Inverti attacchi", () => edit(() => { const g = get(); [g.a, g.b] = [g.b, g.a]; })), button("Elimina", () => runCommand("delete"), "danger")));
@@ -2033,7 +2068,7 @@ export function start() {
     })));
     for (const s of shown(doc.slides)) out.push(h3(`Attuatore ${s.name}`), button(`Movimento di ${pointOf(doc, s.point)!.name}…`, () => { sel = new Set([s.point]); refresh(); }, "link"));
     for (const m of shown(doc.motions)) out.push(h3(`Movimento voluto di ${targetName(doc, m.on)}`), table([["Ricava", isDriving(m) ? motionDrivers(m).map((x) => driverName(doc, x)).join(" e ") : "niente (sospeso)"]]), button("Posizioni e tempi…", () => { sel = new Set([targetId(m.on)]); refresh(); }, "link"));
-    for (const c of shown(doc.cylinders)) if (c.axis || motionOf(doc, c.id)) out.push(h3(driverName(doc, c.id)), button("Movimento e misure…", () => { sel = new Set([c.id]); refresh(); }, "link")); else out.push(h3(`Cilindro ${c.name}`), field("Corsa", c.stroke, "mm", (n) => { cylinderOf(doc, c.id)!.stroke = n; }, (n) => n > 0, `Corsa ${c.name}`), button("Ciclo e misure…", () => { sel = new Set([c.id]); refresh(); }, "link"));
+    for (const c of shown(doc.cylinders)) if (c.axis || motionOf(doc, c.id)) out.push(h3(driverName(doc, c.id)), button("Movimento e misure…", () => { sel = new Set([c.id]); refresh(); }, "link")); else out.push(h3(`Cilindro ${c.name}`), c.hold ? fixedField("Corsa", c.stroke, "mm", "Bloccata: si sblocca dal pannello del cilindro") : field("Corsa", c.stroke, "mm", (n) => { cylinderOf(doc, c.id)!.stroke = n; }, (n) => n > 0, `Corsa ${c.name}`), button("Ciclo e misure…", () => { sel = new Set([c.id]); refresh(); }, "link"));
     for (const r of shown(doc.springs)) out.push(h3(`Molla ${r.name}`), button("Dati e forza…", () => { sel = new Set([r.id]); refresh(); }, "link"));
     for (const t of shown(doc.torsions)) out.push(h3(`Molla ${t.name}`), button("Dati e coppia…", () => { sel = new Set([t.id]); refresh(); }, "link"));
     for (const b of shown(doc.belts)) out.push(h3(`${b.module ? "Ingranaggi" : "Trasmissione"} ${b.name}`), button(b.module ? "Denti e rapporti…" : "Diametri e rapporti…", () => { sel = new Set([b.id]); refresh(); }, "link"));
@@ -3206,10 +3241,10 @@ export function start() {
     }
     if (y) {
       const d = F && F.drivers.find((x) => x.id === id), own = motionOf(doc, id);
-      add("Lunghezza", `${show(dist(pos(y.a), pos(y.b)), 2)} mm`);
+      add("Lunghezza", `${show(dist(pos(y.a), pos(y.b)), 2)} mm${y.length !== undefined && !sim ? ", bloccata" : ""}`);
       if (own) add("Comando", `ricavato dal movimento di ${targetName(doc, own.on)}`);
       else if (y.axis) add("Ciclo", `${show(lawTime(y.axis.law))} s, tabella di posizioni`);
-      else { add("Corsa", `${show(y.stroke)} mm, disegnato con stelo ${y.from === "in" ? "dentro" : "fuori"}`); add("Ciclo", `${show(programTime(y.program))} s`); }
+      else { add("Corsa", `${show(y.stroke)} mm${y.hold ? ", bloccata" : ""}, disegnato con stelo ${y.from === "in" ? "dentro" : "fuori"}`); add("Ciclo", `${show(programTime(y.program))} s`); }
       if (d) add(d.effort[at]! < 0 ? "Tiro" : "Spinta", `${fmt(Math.abs(d.effort[at]!), 1)} N`);
       return { title: up(driverName(doc, id)), ...tail };
     }
@@ -3337,7 +3372,7 @@ export function start() {
   function nudgeSelection(dx: number, dy: number) {
     const before = JSON.stringify(doc), picked = [...sel].join(), now = performance.now(), { ids, hidden, no } = movers();
     if (no) { toast(no); return; }
-    if (!nudge(doc, [...ids, ...hidden], dx, dy)) { toast("La selezione non si sposta in questa direzione: la tengono quote, vincoli o cerniere con il vincolo Fisso"); return; }
+    if (!nudge(doc, [...ids, ...hidden], dx, dy)) { toast("La selezione non si sposta in questa direzione: la tengono quote, vincoli, misure bloccate o cerniere con il vincolo Fisso"); return; }
     const tied = doc.belts.find((b) => !beltHolds(doc, b));
     if (tied) { toast(tiedText(tied)); doc = JSON.parse(before) as MechDoc; refresh(); return; }
     const was0 = JSON.parse(before) as MechDoc, stuck = holdBases(was0, doc), still = doc.points.every((p, i) => dist(p, was0.points[i]!) < 1e-6);
@@ -3416,15 +3451,20 @@ export function start() {
       const start = drag.was, phases = () => { for (const c of doc.cams) c.phase = camOf(start, c.id)!.phase; };
       phases();
       const turned = turnKeyed(drag.was, doc, new Set(drag.orig.keys()));
-      const free = settle(drag.was, doc, new Set([...drag.orig.keys(), ...turned])) && keyedHold(drag.was, doc, turned), tied = doc.belts.find((b) => !beltHolds(doc, b));
+      const aim = doc.cylinders.some((c) => c.length !== undefined) ? structuredClone(doc) : null, all = new Set([...drag.orig.keys(), ...turned]);
+      const free = settle(drag.was, doc, all) && keyedHold(drag.was, doc, turned), tied = doc.belts.find((b) => !beltHolds(doc, b));
       drag.tied = tied && tiedText(tied);
+      // rifiutato, o tornato dov'era
+      if (aim && (!free || dist(pointOf(doc, drag.grab!)!, pointOf(drag.was, drag.grab!)!) < 0.01)) { const c = cylinderBlame(drag.was, all, aim, drag.grab!); if (c) drag.tied = cylinderStuck(c); }
       // con il raggio base bloccato il cedente resta alla sua distanza dalla camma
       const target = { ...pointOf(doc, drag.grab!)! }, stuck = free && !tied && doc.cams.some((c) => c.base !== undefined) ? holdBases(drag.was, doc) : null, back = pointOf(doc, drag.grab!)!;
       if (stuck) drag.tied = noReach(stuck);
       else if (free && dist(target, back) > 0.01) { const id = drag.grab!, by = doc.cams.find((c) => c.base !== undefined && (c.point === id || linksAt(doc, c.point).some((l) => l.points.includes(id)))) ?? doc.cams.find((c) => c.base !== undefined)!; drag.tied = `${baseLocked(by)}: il cedente resta a quella distanza`; }
       const tight = free && !tied && !stuck ? tuneSprings(doc, drag.was) : null;
       if (tight) drag.tied = springStuck(tight);
-      if (!free || tied || stuck || tight) { phases(); for (const p of doc.points) { const w0 = pointOf(drag.was, p.id)!; p.x = w0.x; p.y = w0.y; } tuneSprings(doc, drag.was); }
+      const rod = free && !tied && !stuck && !tight ? holdCylinders(doc, drag.was) : null;
+      if (rod) drag.tied = cylinderStuck(rod);
+      if (!free || tied || stuck || tight || rod) { phases(); for (const p of doc.points) { const w0 = pointOf(drag.was, p.id)!; p.x = w0.x; p.y = w0.y; } tuneSprings(doc, drag.was); }
       tuneTorsions(doc, drag.was, true);
       recomputeSoon();
     }
@@ -3866,6 +3906,7 @@ export function start() {
         h.type === "spring" && { label: "Blocca tutti i dati", checked: SPRING_KEYS[h.r.type].every((k) => h.r.locks.includes(k)), run: () => edit(() => { const x = springOf(doc, id)!, keys = SPRING_KEYS[x.type]; x.locks = keys.every((k) => x.locks.includes(k)) ? [] : [...keys]; }) },
         h.type === "torsion" && { label: "Blocca tutti i dati", checked: TORSION_KEYS.every((k) => h.t.locks.includes(k)), run: () => edit(() => { const x = torsionOf(doc, id)!; x.locks = TORSION_KEYS.every((k) => x.locks.includes(k)) ? [] : [...TORSION_KEYS]; }) },
         h.type === "torsion" && { label: "Inverti il verso", run: () => edit(() => { const x = torsionOf(doc, id)!; x.dir = x.dir === 1 ? -1 : 1; }) },
+        h.type === "cylinder" && { label: "Blocca tutte le misure", checked: cylinderLocked(cylinderOf(doc, id)!), run: () => edit(() => { const y = cylinderOf(doc, id)!; lockCylinder(y, !cylinderLocked(y)); }) },
         h.type === "cylinder" && { label: "Inverti attacchi", run: () => edit(() => { const g = cylinderOf(doc, id)!; [g.a, g.b] = [g.b, g.a]; }) }],
       under.map((x) => ({ label: `Scegli ${nameOf(x.id)}, che sta sotto`, run: () => { sel = new Set([x.id]); refresh(); } })),
       [h.type === "belt" && { label: h.b.module ? "Aggiungi una ruota" : "Aggiungi un centro", run: () => { const { b } = h; setTool(b.module ? "gear" : "belt"); growing = b.id; refresh(); } }],

@@ -3,6 +3,13 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.49.0 · 2026-12-31
+
+- **Misure bloccate** per cilindri e attuatori lineari: un lucchetto accanto a **lunghezza** e **corsa**, e **Blocca tutte le misure** nel pannello o con il tasto destro.
+- Con la lunghezza bloccata il cilindro resta lungo uguale quando trascini: gira, e il suo supporto lo segue. Se il supporto è Fisso si adattano le aste collegate; se non basta la modifica non si fa e si legge perché.
+- **Disegnato con** su un cilindro bloccato lo porta dall'altra parte della corsa, senza cambiarne le misure.
+- La corsa bloccata non cambia nemmeno con **Fissa**. Per gli attuatori si blocca la **Corsa utile**, anche su guida.
+
 ## 0.48.0 · 2026-12-31
 
 - **Molla di torsione** (tasto O): un clic su una cerniera, e spinge un elemento a girare rispetto al telaio o a un altro elemento. Cambia le forze, non il movimento.
