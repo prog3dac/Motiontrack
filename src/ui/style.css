@@ -536,3 +536,14 @@ svg[data-fixed] .tl-hit[data-kind] { cursor: default; }
 .lock.held rect { fill: currentColor; }
 .lockable input:disabled { opacity: 1; background: var(--accent-soft); color: var(--text); }
 @media (pointer: coarse) { .lockable { grid-template-columns: minmax(0, 1fr) 40px; } .lock { width: 40px; height: 36px; } }
+
+/* --- migliora le misure ------------------------------------------------------------------ */
+.optimize { display: grid; gap: 7px; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--border); }
+.optimize .palette-title, .optimize .panel-note { margin-bottom: 0; }
+#palette .optimize .field { grid-template-columns: 1fr 96px; }
+#palette .optimize .field:has(select) { grid-template-columns: 1fr; }
+.optimize .check { align-items: flex-start; }
+.optimize .res td:not(:first-child) { white-space: nowrap; }
+.optimize .res th:first-child { text-align: left; padding-left: 0; }
+#palette .optimize .check { margin: 0; }
+.optimize .res th { white-space: nowrap; }

@@ -221,6 +221,15 @@ modo: stessa curva, stessi risultati. Il confronto è a punti equidistanti e non
 quale tratto della traiettoria le somiglia di più. I 60 migliori si affinano con il metodo di Nelder–Mead. Si scartano i biella-manovella con il punto di
 traccia quasi sul corsoio, che danno sempre una retta.
 
+## Migliora le misure
+
+Ogni misura scelta vale x = x₀ + z·p·L, con z tra −1 e 1, p la variazione massima e L la lunghezza dell'asta; per i supporti L è la lunghezza media delle aste. Per ogni prova si chiude il meccanismo con le misure nuove, si rifà il ciclo e si calcola il punteggio da rendere minimo:
+valore / valore di oggi (l'opposto per l'angolo di trasmissione, 20 volte lo scarto relativo per un valore voluto) + 25 · Σ (scarto relativo oltre il 70% della tolleranza) + 0,001 · Σ z².
+
+Si scartano le prove in cui il meccanismo non si chiude, si blocca, passa da un allineamento delle aste che prima non aveva, o in cui un rullo si stacca più di oggi.
+La ricerca è una strategia evolutiva con adattamento della covarianza (CMA-ES), in tre giri da 140 + 90·n prove, con n misure: due dalle misure di oggi con passo di 5° e ampiezza diversa, il terzo attorno alla migliore con passo di 2°. La sequenza casuale è fissa: la stessa richiesta dà la stessa risposta.
+Le misure proposte si arrotondano a 0,1 mm. Se così si esce dalla tolleranza, o se un'asta è più corta di 10 mm, si arrotondano a 0,01 mm; se non basta restano esatte. I valori mostrati vengono dal ciclo completo, a 1°.
+
 ## Gradi di libertà
 
 Sono il numero di incognite meno il rango di J, senza azionamenti né movimenti voluti. A differenza della formula di Grübler, il conto è giusto anche con

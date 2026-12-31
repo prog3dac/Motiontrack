@@ -3,6 +3,12 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.52.0 · 2026-12-31
+
+- **Migliora le misure**, nella sezione Ricerca: scegli un risultato, per esempio la coppia del motore o l'accelerazione di un punto, e l'app cerca le lunghezze che lo migliorano. Può anche cercare un valore voluto, come una corsa.
+- Si sceglie quali misure possono cambiare e di quanto, e che cosa deve restare: corse, oscillazioni, ingombro delle traiettorie, angolo di trasmissione.
+- Il foglio cambia solo con **Applica**, e Ctrl+Z torna indietro. **Applica e confronta con oggi** tiene le misure di prima tra le Varianti.
+
 ## 0.51.0 · 2026-12-31
 
 - Due leggi di moto in più, **Trapezia modificata** e **Seno modificato**, per camme, motori, cilindri, attuatori e movimenti voluti. Partono e arrivano senza scatti.

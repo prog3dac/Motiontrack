@@ -31,6 +31,18 @@ const RULES: Rule[] = [
   ["field", /^Opacità$/, "Quanto l'immagine è visibile, dal 5 al 100%. Più è bassa, meglio si legge il disegno."],
   ["field", /^Distanza$/, "Distanza reale tra i due punti scelti: l'immagine si ingrandisce o si riduce di conseguenza.", { panel: /Immagine di sfondo/ }],
 
+  // --- migliora le misure
+  ["choice", /^Risultato da migliorare$/, "Che cosa cerca di abbassare o alzare la ricerca. Con «valore voluto» si avvicina a un numero che scrivi. Coppie, spinte e reazioni ci sono solo con un carico o una massa."],
+  ["field", /^Valore voluto$/, "Numero da raggiungere. Se con questi limiti non si può, la ricerca propone il più vicino."],
+  ["field", /^Variazione massima$/, "Di quanto può cambiare ogni misura scelta, in più o in meno. Per i supporti e i punti di lato conta la lunghezza delle aste. Più è larga, più il meccanismo proposto può essere diverso."],
+  ["field", /^Tolleranza$/, "Di quanto possono scostarsi le grandezze da mantenere. Più è stretta, meno la ricerca può migliorare."],
+  ["check", /^(Asta|Corpo|Supporto|.+ (lungo|di lato a)) .*: [\d.,−-]+ mm$/, "Spuntata, la ricerca può cambiare questa misura. Senza spunta resta com'è."],
+  ["check", /^(Corsa di|Oscillazione: |Ingombro [XY] di) .*/, "Spuntata, le misure proposte la mantengono entro la tolleranza."],
+  ["check", /^Angolo di trasmissione, almeno/, "Spuntata, le misure proposte non scendono sotto questo angolo. Sotto 40° il meccanismo trasmette male la spinta."],
+  ["button", /^Cerca le misure$/, "Prova centinaia di combinazioni, ognuna su tutto il ciclo. Può durare da pochi secondi a circa un minuto, secondo il meccanismo; intanto si può continuare a guardare il foglio."],
+  ["button", /^Applica$/, "Mette sul foglio le misure proposte. Ctrl+Z riporta quelle di prima."],
+  ["button", /^Applica e confronta con oggi$/, "Come Applica, e in più conserva il meccanismo di prima tra le Varianti e lo mostra tratteggiato."],
+
   // --- punti
   ["field value", /^X$/, "Posizione orizzontale sul foglio, positiva verso destra. È anche quella di partenza in Simula. Cambiarla modifica le misure libere degli elementi collegati."],
   ["field value", /^Y$/, "Posizione verticale sul foglio, positiva verso l'alto. È anche quella di partenza in Simula. Cambiarla modifica le misure libere degli elementi collegati."],
