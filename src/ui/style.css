@@ -256,9 +256,11 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
 .m-under { fill: none; stroke: var(--muted); }
 .m-cam.bad .m-disc { stroke: var(--error); }
 .m-cam-pitch { stroke-linejoin: round; }
+.m-cam-pitch.second { stroke: var(--twin); }
 .m-cam-pitch.sel { stroke: var(--sel); }
 .m-base { fill: none; stroke: var(--sel); }
 .m-roller { fill: var(--sheet); stroke: var(--ink); }
+.m-roller.second { stroke: var(--twin); }
 .m-roller.sel { stroke: var(--sel); }
 .cam-chart { width: 100%; height: 84px; display: block; margin: 4px 0 8px; }
 .cam-chart .curve { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
@@ -536,3 +538,17 @@ svg[data-fixed] .tl-hit[data-kind] { cursor: default; }
 .lock.held rect { fill: currentColor; }
 .lockable input:disabled { opacity: 1; background: var(--accent-soft); color: var(--text); }
 @media (pointer: coarse) { .lockable { grid-template-columns: minmax(0, 1fr) 40px; } .lock { width: 40px; height: 36px; } }
+
+/* secondo rullo delle camme coniugate e a nervatura, con il suo percorso */
+:root { --twin: #96591a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --twin: #dba868; } }
+:root[data-theme="dark"] { --twin: #dba868; }
+
+/* rimedio accanto a un problema */
+#issues .remedy { grid-column: 2; justify-self: start; margin-top: 4px; padding: 4px 10px; font-size: 12.5px; }
+@media (pointer: coarse) {
+  #issues .remedy { padding: 9px 12px; }
+  /* tenendo premuta una riga si apre la sua spiegazione, non la scelta del testo */
+  #side, #palette, .el-side, .el-tools, #cmdbar, #layers-window { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  #side input, #palette input, .el-side input, #layers-window input { -webkit-user-select: text; user-select: text; }
+}
