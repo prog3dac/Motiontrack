@@ -55,6 +55,8 @@ import { type ChainStep, chainTo, isLoose, isMoved, leadWheel, netSource, shaftI
 import { refuse, type Rule, whatIs } from "../model/rules";
 import { closeMenu, isRight, listing, type MenuGroups, type MenuItem, openMenu } from "./menu";
 import { initNews, openNews } from "./news";
+import { buildReport, flatten, printReport } from "./report";
+import { record, videoExt, videoKind } from "./video";
 import { MODULE_STEP, type StepOptions, stepOf, stepSeries, withSteps } from "./steps";
 import { beltExtent, bounds, camExtent, drawMechanism, followerShape, drawRefs, drawSkeleton, fmt, hull, partExtent, partFrame, type Pt, thumbnail, wheelAngles } from "./render";
 import { createDisk, diskSupported, forgetFile } from "./disk";
@@ -4157,16 +4159,99 @@ export function start() {
     box.scrollTop = 0;
     if (anchor) box.querySelector(`[id="${CSS.escape(anchor)}"]`)?.scrollIntoView();
   }
-  function exportSvg() {
-    const pts: Pt[] = [...shown(doc.points), ...traces().flatMap((t) => t.points)], s = sample(), pos = posAt(s), b = bounds([...pts, ...beltExtent({ ...doc, belts: shown(doc.belts) }), ...camExtent({ ...doc, cams: shown(doc.cams) }), ...shown(doc.points).map((p) => pos(p.id)), ...(opts.outlines ? partExtent(doc, shown(doc.links), pos) : []), ...(doc.skeleton && !doc.skeletonOff ? skeletonExtent(doc.skeleton) : [])]);
-    if (!b) return;
+  /** colori del tema chiaro: file, relazione e video non dipendono da quello dello schermo */
+  const LIGHT: Record<string, string> = { "--ink": "#1d2430", "--text": "#1d2430", "--muted": "#5a6577", "--sheet": "#ffffff", "--accent": "#2563eb", "--accent-soft": "#dbe6fd", "--body": "#e8edf6", "--spring": "#0f766e",
+    "--sel": "#ea580c", "--given": "#b0179a", "--twin": "#96591a", "--error": "#d92d20", "--s1": "#257de0", "--s2": "#f47230", "--s3": "#00b894", "--s4": "#f2a600", "--s5": "#ee7fac", "--s6": "#008a17", "--s7": "#6a4ce2", "--s8": "#ec4647" };
+  const lightOnly = (t: string) => t.replace(/var\((--[\w-]+)\)/g, (_, v: string) => LIGHT[v] ?? "#000000");
+  /** il file non ha il foglio di stile: si scrivono le regole del disegno con i colori effettivi */
+  const sheetCss = () => lightOnly([...document.styleSheets].flatMap((x) => { try { return [...x.cssRules]; } catch { return []; } }).map((r) => r.cssText).filter((t) => /^\.m-/.test(t)).join("\n"));
+  const extent = (s: Sample | null): Pt[] => { const pos = posAt(s); return [...shown(doc.points), ...traces().flatMap((t) => t.points), ...beltExtent({ ...doc, belts: shown(doc.belts) }), ...camExtent({ ...doc, cams: shown(doc.cams) }), ...shown(doc.points).map((p) => pos(p.id)), ...(opts.outlines ? partExtent(doc, shown(doc.links), pos) : []), ...(doc.skeleton && !doc.skeletonOff ? skeletonExtent(doc.skeleton) : [])]; };
+  const inkOf = (s: Sample | null) => imageTag() + lightOnly((doc.skeletonFront ? "" : importedTag(1 / view.k) + skeletonTag()) + mechanism(s, true));
+  /** esegue `fn` con segni e scritte grandi come se il disegno fosse a `k` pixel per mm */
+  function atScale<T>(k: number, fn: () => T): T { const was = view.k; view.k = k; try { return fn(); } finally { view.k = was; } }
+  function drawingSvg(size: (w: number, h: number) => string): string | null {
+    const b = bounds(extent(sample()));
+    if (!b) return null;
     const m = 50 / view.k, w = b.x1 - b.x0 + 2 * m, h = b.y1 - b.y0 + 2 * m;
-    // il file non ha il foglio di stile: si scrivono i colori effettivi del tema chiaro
-    const colors: Record<string, string> = { "--ink": "#1d2430", "--text": "#1d2430", "--muted": "#5a6577", "--sheet": "#ffffff", "--accent": "#2563eb", "--accent-soft": "#dbe6fd", "--body": "#e8edf6",
-      "--sel": "#ea580c", "--given": "#b0179a", "--twin": "#96591a", "--error": "#d92d20", "--s1": "#257de0", "--s2": "#f47230", "--s3": "#00b894", "--s4": "#f2a600", "--s5": "#ee7fac", "--s6": "#008a17", "--s7": "#6a4ce2", "--s8": "#ec4647" };
-    const flat = (t: string) => t.replace(/var\((--[\w-]+)\)/g, (_, v: string) => colors[v] ?? "#000000");
-    const css = [...document.styleSheets].flatMap((x) => { try { return [...x.cssRules]; } catch { return []; } }).map((r) => r.cssText).filter((t) => /^\.m-/.test(t)).join("\n");
-    send("svg", `<svg xmlns="http://www.w3.org/2000/svg" width="${w.toFixed(2)}mm" height="${h.toFixed(2)}mm" viewBox="${b.x0 - m} ${-b.y1 - m} ${w} ${h}"><style>${flat(css)}</style>${imageTag()}${flat((doc.skeletonFront ? "" : importedTag(1 / view.k) + skeletonTag()) + mechanism(s, true))}</svg>\n`, "image/svg+xml");
+    return `<svg xmlns="http://www.w3.org/2000/svg" ${size(w, h)} viewBox="${b.x0 - m} ${-b.y1 - m} ${w} ${h}"><style>${sheetCss()}</style>${inkOf(sample())}</svg>\n`;
+  }
+  function exportSvg() {
+    const svg = drawingSvg((w, h) => `width="${w.toFixed(2)}mm" height="${h.toFixed(2)}mm"`);
+    if (svg) send("svg", svg, "image/svg+xml");
+  }
+  // --- relazione
+  const wants = { drawing: true, data: true, results: true };
+  /** grandezze che in questo meccanismo hanno qualcosa da mostrare */
+  const plotted = () => (cycle ? QUANTITIES.map((q) => ({ q, series: seriesFor(q.id) })).filter((x) => x.series.length) : []);
+  function showReport() {
+    if (!doc.points.length) { toast("Il foglio è vuoto: disegna prima un meccanismo"); return; }
+    const all = plotted(), first = new Set<string>(["torque", "thrust", "lift", "v"]), picked = new Set(all.filter((x) => first.has(x.q.id)).map((x) => x.q.id));
+    const text = el("textarea", { rows: 3, maxLength: 2000, placeholder: "Facoltative: cliente, macchina, condizioni di lavoro…" }), tick = (label: string, on: boolean, set: (v: boolean) => void) => check(label, on, set);
+    text.setAttribute("aria-label", "Note");
+    $("#report-body").replaceChildren(
+      tick("Disegno, come si vede ora", wants.drawing, (v) => { wants.drawing = v; }), tick("Dati: misure, motori, molle e carichi", wants.data, (v) => { wants.data = v; }),
+      ...(cycle ? [tick("Risultati della simulazione", wants.results, (v) => { wants.results = v; })] : [note("Il meccanismo non si muove ancora: la relazione avrà solo disegno e dati.")]),
+      ...(all.length ? [h3("Grafici"), ...all.map((x) => tick(`${x.q.name} [${x.q.unit}]`, picked.has(x.q.id), (v) => { if (v) picked.add(x.q.id); else picked.delete(x.q.id); }))] : []),
+      h3("Note"), text,
+      el("div", { className: "actions" }, button("Stampa o salva in PDF…", () => {
+        closeDialogs();
+        printReport(makeReport(text.value, all.filter((x) => picked.has(x.q.id))));
+      }, "primary")));
+    $("#report-dialog").hidden = false;
+  }
+  function makeReport(text: string, graphs: { q: { id: Quantity }; series: Series[] }[]): HTMLElement {
+    const b = bounds(extent(sample())), k = b ? Math.min(560 / Math.max(b.x1 - b.x0, 1), 300 / Math.max(b.y1 - b.y0, 1)) : 1;
+    const loads = shown(doc.points).flatMap((p): [string, string][] => { const l = loadOf(doc, p.id); return l ? [[`Punto ${p.name}`, [(l.fx || l.fy) && `X ${show(l.fx)}, Y ${show(l.fy)} N`, l.resist && `resistenza ${show(l.resist)} N`, l.mass && `${show(l.mass)} kg`].filter(Boolean).join("; ")]] : []; });
+    const mass = shown(doc.links).flatMap((l): [string, string][] => { const m = bodyMass(doc, l); return m ? [[linkTitle(l), `${show(m)} kg`]] : []; });
+    // le leggi si scrivono qui: nel pannello del meccanismo ci sono solo i pulsanti per aprirle
+    const law = (steps: { to: number; y?: number; profile: Profile }[], size: (i: number) => string, unit: string): [string, string][] => steps.map((s, i) => {
+      const was = i ? steps[i - 1]! : { to: 0, y: 0 }, still = s.to === was.to && (s.y ?? 0) === (was.y ?? 0);
+      return [`${i + 1}. ${size(i)}`, still ? "Sosta" : `a ${s.y === undefined ? show(s.to) : `X ${show(s.to)}, Y ${show(s.y)}`} ${unit}, ${PROFILES.find(([v]) => v === s.profile)![1].toLowerCase()}`];
+    });
+    const timed = (title: string, steps: MotionStep[], unit: string): Node[] => (steps.length ? [h3(`Legge di ${title}`), table(law(steps, (i) => `${show(steps[i]!.time)} s`, unit))] : []);
+    const extra: Node[] = [
+      ...shown(doc.motors).flatMap((m) => (m.law && !m.follow && !m.belt && !motionOf(doc, m.id) ? timed(driverName(doc, m.id), m.law, "°") : [])),
+      ...shown(doc.cylinders).flatMap((c) => { if (motionOf(doc, c.id)) return []; if (c.axis) return timed(driverName(doc, c.id), c.axis.law, "mm"); const p = c.program;
+        return [h3(`Legge di ${driverName(doc, c.id)}`), table([["Attesa", p.delay], ["Andata", p.out], ["Sosta", p.hold], ["Ritorno", p.back], ["Sosta finale", p.rest]].map(([a, v]): [string, string] => [String(a), `${show(Number(v))} s`])), table([["Legge di moto", PROFILES.find(([v]) => v === p.profile)![1]]])]; }),
+      ...shown(doc.cams).flatMap((c) => (c.curve || motionOf(doc, c.id) ? [] : [h3(`Legge della camma ${c.name}`), table(law(c.law, (i) => `${show(c.law[i]!.deg)}${c.linear ? " mm" : "°"}`, camMotion(doc, c)?.type !== "slide" && !c.mm ? "°" : "mm"))])),
+      ...shown(doc.belts).flatMap((b) => [h3(b.module ? `Ruote di ${b.name}, modulo ${show(b.module)} mm` : `Pulegge di ${b.name}`), table(b.wheels.map((w): [string, string] => [`In ${pointOf(doc, w.point)!.name}`, w.z ? `${w.z} denti${w.ring ? ", corona interna" : ""}` : `Ø ${show(w.d)} mm${w.idle ? ", folle" : ""}`]))]),
+      ...shown(doc.springs).flatMap((r) => [h3(springTitle(r)), table([["Tipo", { push: "Compressione", pull: "Trazione", gas: "A gas", damp: "Smorzatore" }[r.type]], ...SPRING_KEYS[r.type].map((x): [string, string] => { const [sign, name, unit] = springData()[x]; return [`${sign} ${name}`, `${show(r[x] ?? 0)} ${unit}`]; })])]),
+      ...shown(doc.torsions).flatMap((t) => [h3(`Molla ${t.name}`), table(TORSION_KEYS.map((x): [string, string] => { const [sign, name, unit] = torsionData[x]; return [`${sign} ${name}`, `${show(t[x])} ${unit}`]; }))]),
+      ...(loads.length ? [h3("Carichi"), table(loads)] : []), ...(mass.length ? [h3("Masse delle aste"), table(mass)] : [])];
+    return buildReport({ title: doc.name || "Meccanismo", note: text, version: __APP_VERSION__, doc, cycle,
+      drawing: wants.drawing ? atScale(k, () => drawingSvg(() => "")) : null,
+      data: wants.data ? flatten([...docPanel(), ...extra], () => false) : [],
+      results: wants.results && cycle ? flatten(resultPanel(), (n) => !/^(Trascina un punto|Per coppie e forze)/.test(n), false) : [],
+      graphs: graphs.map((x) => ({ q: x.q.id, series: x.series })) });
+  }
+  // --- video
+  let filming: AbortController | null = null;
+  async function exportVideo() {
+    if (filming) { filming.abort(); return; }
+    if (!cycle) { toast("Prima completa il meccanismo: il video viene dalla simulazione"); return; }
+    const kind = videoKind();
+    if (!kind) { toast("Questo browser non registra video: prova con Chrome o Edge aggiornati"); return; }
+    const W = 1280, H = 720, c = cycle, pts: Pt[] = [];
+    for (let i = 0; i < 60; i++) pts.push(...extent(sampleAt(c, (i / 60) * c.period)));
+    const b = bounds(pts);
+    if (!b) return;
+    // cicli interi, da 4 secondi in su: un video più corto si guarda male
+    const speed = Number($<HTMLSelectElement>("#sim-speed").value), one = c.period / speed, length = Math.min(60, one * Math.max(1, Math.ceil(4 / one))), k = Math.min((W - 120) / Math.max(b.x1 - b.x0, 1), (H - 130) / Math.max(b.y1 - b.y0, 1), 12);
+    const w = W / k, h = H / k, x = (b.x0 + b.x1 - w) / 2, y = -(b.y0 + b.y1) / 2 - h / 2, css = sheetCss(), frozen = doc;
+    const bar = $("#video-bar"), text = bar.querySelector("span")!;
+    filming = new AbortController(); bar.hidden = false;
+    try {
+      const clip = await record(kind, { width: W, height: H, length, stop: filming.signal, progress: (f) => { text.textContent = `Registro il video: ${Math.round(f * 100)}% di ${fmt(length, 0)} s. Tieni aperta questa scheda.`; },
+        frame: (t) => {
+          // un foglio modificato durante la registrazione darebbe un video a metà
+          if (doc !== frozen || cycle !== c) { filming!.abort(); return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"/>`; }
+          const s = sampleAt(c, (t * speed) % c.period);
+          return atScale(k, () => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="${x} ${y} ${w} ${h}"><style>${css}</style>${inkOf(s)}</svg>`);
+        } });
+      if (clip) { await download(fileName(videoExt(kind)), clip, clip.type); toast(length === 60 && one > 60 ? "Video salvato: il ciclo è lungo, ci sono i primi 60 secondi. Con una velocità più alta entra tutto" : "Video salvato"); }
+      else toast(doc !== frozen || cycle !== c ? "Video annullato: il meccanismo è cambiato durante la registrazione" : "Video annullato");
+    } catch (e) { toast(`Video non riuscito: ${(e as Error).message}`); }
+    finally { filming = null; bar.hidden = true; }
   }
   /** denti veri delle ruote nella posizione mostrata: il foglio li disegna schematici */
   function gearOutlines(): Pt[][] {
@@ -4200,7 +4285,7 @@ export function start() {
     "export": () => send("motiontrack", fileText(), "application/json"),
     "disk-open": () => void disk.pickAndOpen(), "disk-save": () => void disk.saveAs(),
     "disk-leave": () => { const n = disk.detach(); keepDraft(); refresh(); if (n) toast(`Da ora Salva scrive solo nel browser. «${n}» resta com'è`); },
-    "export-svg": exportSvg,
+    "export-svg": exportSvg, "report": showReport, "export-video": () => void exportVideo(),
     "export-dxf": () => { if (doc.points.length) send("dxf", toDxf({ ...doc, skeleton: doc.skeletonOff ? undefined : doc.skeleton, points: shown(doc.points), links: shown(doc.links), cylinders: shown(doc.cylinders), springs: shown(doc.springs), torsions: shown(doc.torsions), slots: shown(doc.slots), belts: shown(doc.belts) }, posAt(sample()), cycle && opts.traces ? tracesOf(doc, cycle, false).map((t) => (t.closed ? [...t.points, t.points[0]!] : t.points)) : [], travels(), camOutlines(), gearOutlines()), "application/dxf"); else toast("Il foglio è vuoto"); },
     "export-csv": () => { if (cycle) send("csv", csv(doc, cycle, forces()), "text/csv"); else toast("Prima completa il meccanismo: i dati vengono dalla simulazione"); },
     "manual": () => showManual(),

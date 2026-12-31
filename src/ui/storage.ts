@@ -130,7 +130,7 @@ export function saveInfo(on: boolean) { try { set(INFO_OFF, on ? "0" : "1"); } c
 /* sulle pagine pubblicate su claude.ai i file si scaricano con la funzione della pagina */
 interface Downloads { save(f: { filename: string; data: Blob }): Promise<unknown> }
 interface Host { use(name: string): Promise<Downloads | null> }
-export async function download(filename: string, text: string, type: string): Promise<void> {
+export async function download(filename: string, text: string | Blob, type: string): Promise<void> {
   const data = new Blob([text], { type });
   const host = (window as unknown as { claude?: Host }).claude;
   if (host?.use) {
