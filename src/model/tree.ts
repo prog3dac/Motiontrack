@@ -6,7 +6,7 @@
 import { cylindersAt, guideOf, isCamBody, linkOf, linksAt, type MechDoc, pointOf, slotOf, usedPoints } from "./doc";
 import { motorOn, pivotOf, shaftsAt } from "./shafts";
 
-export type TreeKind = "support" | "slider" | "shaft" | "motor" | "wheel" | "link" | "cam" | "cylinder" | "slide" | "point";
+export type TreeKind = "support" | "slider" | "shaft" | "motor" | "wheel" | "link" | "cam" | "cylinder" | "spring" | "slide" | "point";
 export interface TreeNode {
   /** unica tra le righe: per una ruota comprende il centro, per un richiamo da dove si vede */
   key: string;
@@ -95,6 +95,11 @@ export function buildTree(d: MechDoc): TreeNode[] {
   for (const l of d.links) if (real(l.id) && !placed.has(l.id)) { add(roots, "link", l.id, {}, ""); spread(); }
   for (const c of d.cylinders) if (!placed.has(c.id)) { add(roots, "cylinder", c.id, {}, ""); spread(); }
   for (const c of d.cams) if (!placed.has(c.id)) { add(roots, "cam", c.id, {}, ""); spread(); }
+  // una molla non porta niente: sta sotto il suo supporto, o sotto l'elemento a cui è attaccata
+  for (const r of d.springs) {
+    const foot = [r.a, r.b].find((p) => supports.has(p)), at = foot ?? [r.a, r.b].find((p) => bodiesAt(p).some((b) => placed.has(b.id))), on = foot ? supports.get(foot)! : at && placed.get(bodiesAt(at).find((b) => placed.has(b.id))!.id);
+    put(on ? on.kids : roots, "spring", r.id, at ? { at } : {});
+  }
   const used = usedPoints(d);
   for (const p of d.points) if (!placed.has(p.id) && !used.has(p.id)) put(roots, "point", p.id);
   return roots;
@@ -107,7 +112,7 @@ export const branch = (n: TreeNode): TreeNode[] => (n.ref ? [] : [n, ...n.kids.f
  * non segue nessuno di loro, il suo livello si cambia dalla riga di una ruota.
  */
 export function carried(n: TreeNode, parent?: TreeNode): string[] {
-  const of = (x: TreeNode) => branch(x).filter((y) => y.kind === "link" || y.kind === "cam" || y.kind === "cylinder" || y.kind === "point").map((y) => y.id);
+  const of = (x: TreeNode) => branch(x).filter((y) => y.kind === "link" || y.kind === "cam" || y.kind === "cylinder" || y.kind === "spring" || y.kind === "point").map((y) => y.id);
   if (n.kind === "wheel") return [n.id];
   return n.kind === "motor" && parent ? of(parent) : of(n);
 }

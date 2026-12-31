@@ -103,13 +103,13 @@ export function csv(doc: MechDoc, c: Cycle, forces: Forces | null = null): strin
     ...doc.cams.flatMap((k) => [`camma ${k.name} alzata [mm]`, `camma ${k.name} angolo di pressione [°]`]),
     ...laws.flatMap((d) => { const u = d.type === "motor" ? "°" : "mm"; return [`posizione [${u}]`, `velocità [${u}/s]`, `accelerazione [${u}/s²]`].map((h) => `${driverName(doc, d.id)} ${h}`); }),
     ...efforts.map((d) => `${d.name} ${d.type === "motor" ? "coppia [N·m]" : "forza [N]"}`), ...geared.map((d) => `${d.name} potenza [W]`),
-    ...(forces?.joints.map((j) => `${pointOf(doc, j.point)!.name} reazione [N]`) ?? []), ...(forces ? doc.cams.map((k) => `camma ${k.name} spinta sul cedente [N]`) : [])];
+    ...(forces?.joints.map((j) => `${pointOf(doc, j.point)!.name} reazione [N]`) ?? []), ...(forces ? doc.cams.map((k) => `camma ${k.name} spinta sul cedente [N]`) : []), ...(forces ? doc.springs.flatMap((r) => [`molla ${r.name} lunghezza [mm]`, `molla ${r.name} forza [N]`]) : [])];
   const angles = links.map((l) => unwrap(c.samples.map((s) => linkValue(doc, c, s, l.id, "angle"))));
   const rows = c.samples.map((s, i) => [s.t, ...(main ? [crankAngle(doc, s.angle)] : []),
     ...pts.flatMap((p) => (["x", "y", "vx", "vy", "v", "a"] as const).map((k) => pointValue(s, c.index.get(p.id)!, k))),
     ...links.flatMap((l, j) => [angles[j]![i]!, linkValue(doc, c, s, l.id, "omega"), linkValue(doc, c, s, l.id, "alpha")]),
     ...doc.cylinders.map((y) => cylinderLength(c, s, y)), ...cams.flatMap((k) => [k.lift[i] ?? NaN, k.press[i] ?? NaN]), ...laws.flatMap((d) => [d.pos[i]!, d.vel[i]!, d.acc[i]!]),
-    ...efforts.map((d) => d.effort[i]!), ...geared.map((d) => d.power[i]!), ...(forces?.joints.map((j) => j.force[i]!) ?? []), ...(forces?.cams.map((k) => k.force[i]!) ?? [])].map(n).join(";"));
+    ...efforts.map((d) => d.effort[i]!), ...geared.map((d) => d.power[i]!), ...(forces?.joints.map((j) => j.force[i]!) ?? []), ...(forces?.cams.map((k) => k.force[i]!) ?? []), ...(forces?.springs.flatMap((r) => [r.length[i]!, r.force[i]!]) ?? [])].map(n).join(";"));
   return "\ufeff" + [head.map(q).join(";"), ...rows].join("\r\n") + "\r\n";
 }
 

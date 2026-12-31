@@ -503,3 +503,36 @@ svg[data-fixed] .tl-hit[data-kind] { cursor: default; }
 .tl-cursor { fill: var(--text); }
 .tl-tip { fill: var(--text); }
 .tl-tip-text { fill: var(--panel); font-size: 12px; font-variant-numeric: tabular-nums; }
+/* molle */
+.m-coil { fill: none; stroke: var(--spring); stroke-linejoin: round; stroke-linecap: round; }
+.m-coil-back { fill: none; stroke: var(--panel); stroke-linejoin: round; opacity: .8; }
+.m-spring .m-barrel { stroke: var(--spring); }
+.m-spring.sel { filter: drop-shadow(0 0 3px var(--sel)); }
+.m-spring.sel .m-coil, .m-spring.sel .m-barrel { stroke: var(--sel); }
+.m-spring.slack .m-coil { opacity: .5; }
+.m-spring.bad .m-coil, .m-spring.bad .m-barrel { stroke: var(--error); }
+.m-spring-name { font-weight: 600; }
+:root { --spring: #0f766e; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --spring: #2dd4bf; } }
+:root[data-theme="dark"] { --spring: #2dd4bf; }
+.lockable { display: grid; grid-template-columns: minmax(0, 1fr) 28px; gap: 4px; align-items: start; }
+.lockable .field .unit { grid-template-columns: minmax(0, 1fr) 36px; }
+.spring-chart { margin: 10px 0 4px; }
+.spring-chart svg { width: 100%; display: block; }
+.spring-chart path { fill: none; stroke: var(--muted); }
+.spring-chart .limit { stroke-dasharray: 3 3; }
+.spring-chart .whole { stroke-width: 1.5; }
+.spring-chart .used { stroke: var(--accent); stroke-width: 4; stroke-linecap: round; }
+.spring-chart circle { fill: var(--text); }
+.spring-chart text { font-size: 11px; fill: var(--muted); }
+.spring-chart p { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; color: var(--muted); }
+.spring-chart i { width: 9px; height: 9px; border-radius: 50%; background: var(--text); }
+.spring-chart .k-used { width: 16px; height: 4px; border-radius: 2px; background: var(--accent); margin-left: 10px; }
+.ideas { margin-top: 14px; }
+.ideas summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.lock { width: 28px; height: 28px; padding: 4px; display: grid; place-items: center; color: var(--muted); background: none; border-color: transparent; }
+.lock svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.lock.held { color: var(--accent); background: var(--accent-soft); }
+.lock.held rect { fill: currentColor; }
+.lockable input:disabled { opacity: 1; background: var(--accent-soft); color: var(--text); }
+@media (pointer: coarse) { .lockable { grid-template-columns: minmax(0, 1fr) 40px; } .lock { width: 40px; height: 36px; } }

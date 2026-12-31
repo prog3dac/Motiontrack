@@ -3,6 +3,14 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.47.0 · 2026-12-31
+
+- **Molle** (tasto W) a compressione, a trazione e a gas, tra due punti del meccanismo. Cambiano le forze, non il movimento.
+- I dati sono quelli di catalogo: **Lo**, **Lb**, **K** e **f1** a compressione; **Lo**, **P**, **K** e **f1** a trazione; **L1**, **C**, **F** e **I** a gas. Un diagramma mostra la forza e il tratto usato nel ciclo.
+- Ogni dato ha un **lucchetto**. Con le lunghezze bloccate la molla non cambia misura quando la trascini: gira, e il suo supporto la segue.
+- **Proposte**: il valore che tiene il rullo appoggiato alla camma, o quello che riduce coppia o spinta degli azionamenti.
+- In Simula c'è il confronto senza e con le molle, e il grafico **Forza delle molle**. Le molle hanno la loro voce in livelli, **Tipi** e Gerarchia, ed escono in SVG, DXF e CSV.
+
 ## 0.46.0 · 2026-12-31
 
 - **Percorso della traiettoria** nella finestra **Tratti**: accanto alle curve X e Y si vede il percorso nel piano, e i suoi punti si trascinano. Si allineano agli altri in orizzontale e in verticale.
