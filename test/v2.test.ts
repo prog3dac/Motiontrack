@@ -22,13 +22,22 @@ function lever(profileName: Profile = "cycloidal"): MechDoc {
 }
 
 describe("leggi di moto", () => {
-  for (const k of ["const", "harmonic", "cycloidal", "trapezoid", "poly5"] as const) it(k, () => {
+  for (const k of ["const", "harmonic", "cycloidal", "trapezoid", "poly5", "modtrap", "modsine"] as const) it(k, () => {
     expect(profile(k, 0)[0]).toBeCloseTo(0); expect(profile(k, 1)[0]).toBeCloseTo(1); expect(profile(k, 0.5)[0]).toBeCloseTo(0.5);
     for (const x of [0.1, 0.25, 0.45, 0.6, 0.9]) {
       const h = 1e-5;
       expect((profile(k, x + h)[0] - profile(k, x - h)[0]) / (2 * h)).toBeCloseTo(profile(k, x)[1], 5);
       expect((profile(k, x + h)[1] - profile(k, x - h)[1]) / (2 * h)).toBeCloseTo(profile(k, x)[2], 5);
     }
+  });
+  // velocità e accelerazione massime, e picco di v·a, che dà la coppia d'inerzia: valori dei manuali di camme
+  for (const [k, v, a, va] of [["modtrap", 2, 4.888, 8.09], ["modsine", 1.76, 5.528, 5.46], ["cycloidal", 2, 6.283, 8.16]] as const) it(`${k}: massimi come nei manuali, e accelerazione continua`, () => {
+    const all = Array.from({ length: 8001 }, (_, i) => profile(k, i / 8000));
+    expect(Math.max(...all.map((p) => p[1]))).toBeCloseTo(v, 2);
+    expect(Math.max(...all.map((p) => Math.abs(p[2])))).toBeCloseTo(a, 3);
+    expect(Math.max(...all.map((p) => p[1] * p[2]))).toBeCloseTo(va, 1);
+    expect([all[0]![1], all[0]![2], all[8000]![1], all[8000]![2]].map((x) => Math.abs(x) < 1e-9)).toEqual([true, true, true, true]);
+    expect(Math.max(...all.slice(1).map((p, i) => Math.abs(p[2] - all[i]![2])))).toBeLessThan(0.02);
   });
   it("programma: attesa, andata, sosta, ritorno, sosta", () => {
     const p = { delay: 1, out: 2, hold: 1, back: 0.5, rest: 0.5, profile: "const" as const };
@@ -38,7 +47,7 @@ describe("leggi di moto", () => {
 });
 
 describe("cilindro", () => {
-  for (const k of ["const", "cycloidal", "harmonic", "trapezoid"] as const) it(`muove la leva come da geometria (${k})`, () => {
+  for (const k of ["const", "cycloidal", "harmonic", "trapezoid", "modtrap", "modsine"] as const) it(`muove la leva come da geometria (${k})`, () => {
     const d = lever(k), a = analyse(d);
     expect(a).toMatchObject({ dof: 1, drivers: 1, ok: true, issues: [] });
     const c = computeCycle(d)!, y = d.cylinders[0]!, L0 = Math.hypot(40, 80), D = 100;

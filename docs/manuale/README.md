@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.50.0**.
+Aggiornato alla versione **0.51.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -459,6 +459,8 @@ cinque tempi: attesa, andata, sosta, ritorno, sosta finale. La legge di moto dic
 | Polinomiale 3-4-5 | Come la cicloidale, con velocità e accelerazione massime un po' più basse |
 | Armonica | Accelerazione più bassa della cicloidale, ma presente già alla partenza |
 | Trapezia | Un terzo del tempo per accelerare, un terzo a velocità costante, un terzo per frenare |
+| Trapezia modificata | Parte e arriva senza scatti, con l'accelerazione massima più bassa tra le leggi dolci. Riduce le forze d'inerzia |
+| Seno modificato | Parte e arriva senza scatti, con velocità e coppia d'inerzia massime più basse della cicloidale. Adatta a tavole rotanti e masse grandi |
 | Velocità costante | Velocità piana, con raccordi alle estremità. Senza raccordi parte e si ferma di colpo. Vedi [Tratti a velocità costante](#tratti-a-velocità-costante) |
 
 Per mettere in sequenza più cilindri si usano le attese, con cicli della stessa durata. L'esempio «Cilindri in sequenza» fa A+ B+ B− A−, e il

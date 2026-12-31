@@ -17,7 +17,33 @@ export function profile(kind: Profile, x: number): [number, number, number] {
       if (x <= 2 / 3) return [1.5 * x - 0.25, 1.5, 0];
       return [1 - 2.25 * (1 - x) ** 2, 4.5 * (1 - x), -4.5];
     }
+    // la seconda metà è la prima girata: basta calcolare fino a 1/2
+    case "modtrap": return half(modTrapezoid, x);
+    case "modsine": return half(modSine, x);
   }
+}
+
+const half = (f: (x: number) => [number, number, number], x: number): [number, number, number] => {
+  if (x <= 0.5) return f(x);
+  const [s, v, a] = f(1 - x);
+  return [1 - s, v, -a];
+};
+const W = 4 * Math.PI;
+/** ottavo iniziale delle due leggi modificate: l'accelerazione sale da 0 ad `A` come un quarto di sinusoide */
+const rise = (A: number, x: number): [number, number, number] => [(A / W) * (x - Math.sin(W * x) / W), (A / W) * (1 - Math.cos(W * x)), A * Math.sin(W * x)];
+function modTrapezoid(x: number): [number, number, number] {
+  const A = (8 * Math.PI) / (Math.PI + 2);
+  if (x < 1 / 8) return rise(A, x);
+  const [s1, v1] = rise(A, 1 / 8), u = Math.min(x, 3 / 8) - 1 / 8, s2 = s1 + v1 * u + (A * u * u) / 2, v2 = v1 + A * u;
+  if (x <= 3 / 8) return [s2, v2, A];
+  const w = x - 3 / 8;
+  return [s2 + v2 * w + (A / W ** 2) * (1 - Math.cos(W * w)), v2 + (A / W) * Math.sin(W * w), A * Math.cos(W * w)];
+}
+function modSine(x: number): [number, number, number] {
+  const A = (4 * Math.PI ** 2) / (Math.PI + 4);
+  if (x < 1 / 8) return rise(A, x);
+  const [s1, v1] = rise(A, 1 / 8), k = W / 3, w = x - 1 / 8;
+  return [s1 + v1 * w + (A / k ** 2) * (1 - Math.cos(k * w)), v1 + (A / k) * Math.sin(k * w), A * Math.cos(k * w)];
 }
 
 export const programTime = (p: Program) => p.delay + p.out + p.hold + p.back + p.rest;

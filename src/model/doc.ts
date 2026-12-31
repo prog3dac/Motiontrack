@@ -128,8 +128,8 @@ export interface MGuide {
 }
 
 /** legge di moto di una corsa: come cambia la velocità tra partenza e arrivo */
-export type Profile = "const" | "harmonic" | "cycloidal" | "trapezoid" | "poly5";
-export const PROFILE_IDS: readonly Profile[] = ["cycloidal", "poly5", "harmonic", "trapezoid", "const"];
+export type Profile = "const" | "harmonic" | "cycloidal" | "trapezoid" | "poly5" | "modtrap" | "modsine";
+export const PROFILE_IDS: readonly Profile[] = ["cycloidal", "poly5", "harmonic", "trapezoid", "modtrap", "modsine", "const"];
 
 /** corsa di andata e ritorno che si ripete: attesa, andata, sosta, ritorno, sosta. Tempi in secondi */
 export interface Program {
