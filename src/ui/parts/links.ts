@@ -10,7 +10,7 @@ import { applyBelt } from "../../sim/apply";
 import { motorAt } from "../../model/shafts";
 import { computedMass, contourMoments, contourOf, STEEL } from "../../model/outline";
 import { MAX_PART, withIds } from "../../model/dxfread";
-import { corePoints, cylinderFoot, cylinderOf, degrees, dist, emptyDoc, hasOutline, isEmptySketch, linkOf, type MCylinder, type MechDoc, mergeDoc, type MLink, motionOf, type MSlot, pointOf, retagCylinder, slotOf, slotsOf } from "../../model/doc";
+import { isCamBody, corePoints, cylinderFoot, cylinderOf, degrees, dist, emptyDoc, hasOutline, isEmptySketch, linkOf, type MCylinder, type MechDoc, mergeDoc, type MLink, motionOf, type MSlot, pointOf, retagCylinder, slotOf, slotsOf } from "../../model/doc";
 import { beltOf } from "../../model/belts";
 import type { Ctx } from "./ctx";
 
@@ -60,6 +60,13 @@ export function linkPanels(ctx: Ctx) {
     const x = back ? -a.x : a.x, y = back ? -a.y : a.y;
     return Math.abs(x) >= Math.abs(y) ? (x > 0 ? "Destra" : "Sinistra") : y > 0 ? "Alto" : "Basso";
   }
+  /** piano su cui controllare gli urti, per uno o più elementi; 0 toglie dal controllo */
+  function planeFields(ls = ctx.doc.links.filter((l) => ctx.sel.has(l.id) && !isCamBody(ctx.doc, l))): Node[] {
+    if (!ls.length) return [];
+    const now = new Set(ls.map((l) => l.plane ?? 0)), n = now.size === 1 ? [...now][0]! : 0;
+    return [ctx.h3("Urti"), ctx.field("Piano", n, "", (v) => { for (const l of ls) { const x = linkOf(ctx.doc, l.id)!; if (v) x.plane = v; else delete x.plane; } }, (v) => Number.isInteger(v) && v >= 0 && v < 100),
+      ...(now.size > 1 ? [ctx.note(`Ora sono su piani diversi: ${[...now].sort((a, b) => a - b).map((v) => v || "nessuno").join(", ")}.`)] : n ? [] : [ctx.note("Con lo stesso numero di piano gli elementi si controllano tra loro. Con 0 non si controllano.")])];
+  }
   /** larghezza del contorno automatico e, con un contorno chiuso, spessore e materiale per la massa */
   function contourFields(l: MLink): Node[] {
     const own = hasOutline(l), c = contourOf(ctx.doc, l), full = contourMoments(ctx.doc, l), out: Node[] = [ctx.h3("Contorno")];
@@ -95,7 +102,7 @@ export function linkPanels(ctx: Ctx) {
       out.push(...ctx.motionFields({ type: "turn", link: l.id, pivot }));
     } else out.push(ctx.table([["Angolo", `${show(deg, 2)}°`]]));
     out.push(...ctx.jointList(l.id));
-    out.push(...contourFields(l));
+    out.push(...contourFields(l), ...(isCamBody(ctx.doc, l) ? [] : planeFields([l])));
     const kg = computedMass(ctx.doc, l);
     if (grounds < l.points.length) out.push(ctx.h3("Carichi"), kg !== null ? ctx.fixedField("Massa", kg, "kg", "Calcolata da contorno, spessore e densità. Per scriverla togli lo spessore") : ctx.field("Massa", l.mass ?? 0, "kg", (n) => { const x = linkOf(ctx.doc, l.id)!; if (n) x.mass = n; else delete x.mass; }, (n) => n >= 0));
     out.push(el("div", { className: "actions" }, ctx.button("Elimina", () => ctx.runCommand("delete"), "danger")));
@@ -224,5 +231,5 @@ export function linkPanels(ctx: Ctx) {
     }, ctx.toast);
   }
 
-  return { towards, editBelt, linkPanel, cylinderPanel, slotPanel, pairFields, importPart, editSkeleton, editElement, cylinderLocked, lockCylinder };
+  return { towards, editBelt, linkPanel, cylinderPanel, slotPanel, pairFields, planeFields, importPart, editSkeleton, editElement, cylinderLocked, lockCylinder };
 }

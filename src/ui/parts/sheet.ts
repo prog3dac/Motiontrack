@@ -5,6 +5,7 @@ import { imageData } from "../images";
 import { crankAngle } from "../../sim/results";
 import { rails, ranges } from "../../sim/rails";
 import { mainMotor } from "../../sim/drive";
+import { clashAt } from "../../sim/collisions";
 import type { Cycle, Sample } from "../../sim/cycle";
 import { deflection } from "../../model/torsion";
 import { linksOn } from "../../model/shafts";
@@ -54,6 +55,8 @@ export function sheetDrawing(ctx: Ctx) {
   }
   function mechanism(s: Sample | null, forFile = false) {
     const bad = new Set(ctx.info.issues.filter((i) => i.level === "error").flatMap((i) => i.ids));
+    const hits = s && !forFile ? ctx.clashes() : null;
+    if (hits) for (const id of clashAt(hits, Math.round((s!.t / ctx.cycle!.period) * (ctx.cycle!.samples.length - 1)))) bad.add(id);
     const turn = (id: string) => { const t = s && ctx.cycle!.turns.get(id); return t ? s.q[t.i]! / t.r : undefined; };
     const faint = ctx.seen && (ctx.opts.ghost || ctx.iso) && !forFile ? `<g class="m-unseen">${drawMechanism(ctx.doc, ctx.posAt(s), { k: 1 / ctx.view.k, turn, names: false, tags: false, travel: travels(), tints: ctx.opts.tints ? ctx.tints : undefined,
       show: new Set([...ctx.doc.points, ...ctx.doc.links, ...ctx.doc.cylinders, ...ctx.doc.springs, ...ctx.doc.torsions, ...ctx.doc.cams, ...ctx.doc.belts, ...ctx.doc.guides, ...ctx.doc.motors, ...ctx.doc.slides, ...ctx.doc.motions, ...ctx.doc.shafts].map((e) => e.id).filter((id) => !ctx.sees(id))) })}</g>` : "";

@@ -46,6 +46,8 @@ export interface MLink {
   thick?: number;
   /** densità in kg/m³ per la massa calcolata; se manca è acciaio */
   density?: number;
+  /** piano in cui lavora, da 1 a 99: gli elementi sullo stesso piano si controllano tra loro (vedi `collisions.ts`) */
+  plane?: number;
   /** id dell'albero, per chi gira su un supporto: stesso albero, calettati insieme (vedi `shafts.ts`) */
   shaft?: string;
   /** solo nei file fino alla 0.7: elemento bloccato. All'apertura diventa quote (vedi `upgradeSketches`) */
@@ -395,6 +397,8 @@ export interface MechDoc {
   skeletonOff?: boolean;
   /** scheletro davanti agli elementi, sotto le traiettorie */
   skeletonFront?: boolean;
+  /** lo scheletro è un ostacolo per gli elementi che hanno un piano */
+  walls?: boolean;
   /** livelli del foglio, validi anche per le varianti. Senza elenco c'è un livello solo */
   layers?: MLayer[];
 }
@@ -830,7 +834,7 @@ export function prune(d: MechDoc): void {
   for (const s of d.slots) if (s.c && (!linkOf(d, s.link)!.points.includes(s.c) || s.c === s.a || s.c === s.b)) delete s.c;
   for (const l of d.links) if (l.sketch) { pruneSketch(l.sketch, new Set([...l.points, ...slotsOf(d, l.id).filter((s) => !s.c).map((s) => s.id)])); if (isEmptySketch(l.sketch)) delete l.sketch; }
   if (d.skeleton) { pruneSketch(d.skeleton, new Set()); if (isEmptySketch(d.skeleton)) delete d.skeleton; }
-  if (!d.skeleton) { delete d.skeletonOff; delete d.skeletonFront; }
+  if (!d.skeleton) { delete d.skeletonOff; delete d.skeletonFront; delete d.walls; }
   d.guides = d.guides.filter((g) => {
     if (!has.has(g.point)) return false;
     if (g.on.type === "ground") return true;
@@ -1065,7 +1069,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
   if (b && typeof b.image === "string" && /^(data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+|img\d+)$/.test(b.image) && [b.x, b.y, b.width, b.ratio].every(num) && b.width > 0 && b.ratio > 0) {
     d.background = { image: b.image, x: b.x, y: b.y, width: b.width, ratio: b.ratio, opacity: num(b.opacity) ? Math.min(1, Math.max(0.05, b.opacity)) : 0.5 };
   }
-  if (top && r.skeleton) { d.skeleton = readSketch(r.skeleton); if (r.skeletonOff === true) d.skeletonOff = true; if (r.skeletonFront === true) d.skeletonFront = true; }
+  if (top && r.skeleton) { d.skeleton = readSketch(r.skeleton); if (r.skeletonOff === true) d.skeletonOff = true; if (r.skeletonFront === true) d.skeletonFront = true; if (r.walls === true) d.walls = true; }
   if (top) {
     const y = arr<MLayer>(r.layers).filter((x) => fresh(x.id)).map((x): MLayer => ({ id: x.id, name: String(x.name ?? x.id).slice(0, 60), ...(typeof x.color === "string" && /^#[0-9a-f]{6}$/i.test(x.color) ? { color: x.color.toLowerCase() } : {}), ...(x.hidden === true ? { hidden: true } : {}) }));
     if (y.length && y.every((x) => x.hidden)) delete y[0]!.hidden;
@@ -1102,9 +1106,10 @@ function readRefs(raw: unknown): MRef[] {
     return ref ? [ref] : [];
   });
 }
-/** massa e misure del contorno di un elemento, solo se valide */
-function bulk(l: MLink): Pick<MLink, "mass" | "width" | "thick" | "density"> {
-  const out: Pick<MLink, "mass" | "width" | "thick" | "density"> = {};
+/** massa, misure del contorno e piano di un elemento, solo se validi */
+function bulk(l: MLink): Pick<MLink, "mass" | "width" | "thick" | "density" | "plane"> {
+  const out: Pick<MLink, "mass" | "width" | "thick" | "density" | "plane"> = {};
+  if (Number.isInteger(l.plane) && l.plane! > 0 && l.plane! < 100) out.plane = l.plane!;
   for (const k of ["mass", "width", "thick", "density"] as const) { const v = l[k]; if (typeof v === "number" && Number.isFinite(v) && v > 0) out[k] = v; }
   return out;
 }

@@ -24,7 +24,7 @@ export interface Analysis {
   ok: boolean;
 }
 
-const linkCall = (d: MechDoc, l: MLink) => { const c = corePoints(d, l); return `${c.length > 2 ? "corpo" : "asta"} ${c.map((p) => pointOf(d, p)!.name).join("–")}`; };
+export const linkCall = (d: MechDoc, l: MLink) => { const c = corePoints(d, l); return `${c.length > 2 ? "corpo" : "asta"} ${c.map((p) => pointOf(d, p)!.name).join("–")}`; };
 /** motore sull'asta più corta tra quelle che girano su un supporto: è quella che più facilmente fa il giro intero */
 function crank(d: MechDoc): Remedy | null {
   const best = d.shafts.flatMap((s) => linksOn(d, s.id).map((l) => ({ s, l, size: Math.min(...corePoints(d, l).filter((p) => p !== s.at).map((p) => dist(pointOf(d, p)!, pointOf(d, s.at)!))) }))).filter((x) => x.size > 1e-6 && Number.isFinite(x.size)).sort((a, b) => a.size - b.size)[0];

@@ -3,6 +3,12 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.57.0 · 2026-12-31
+
+- **Controllo degli urti**: nel pannello di un elemento, o di più elementi scelti insieme, scrivi il **Piano** in cui lavora. Quelli sullo stesso piano si controllano tra loro lungo tutto il ciclo.
+- In Simula leggi dove si urtano, con un pulsante che ci porta, oppure la distanza minima. Sul foglio i pezzi che si toccano diventano rossi, e l'urto compare anche tra i problemi.
+- **Lo scheletro è un ostacolo**, nel pannello Meccanismo: controlla gli stessi elementi anche contro il telaio disegnato o importato da DXF.
+
 ## 0.56.0 · 2026-12-31
 
 - **Ricerca da 3 posizioni**, nella sezione Ricerca: disegni uno sportello o un ribaltatore in tre posizioni e l'app propone fino a sei quadrilateri che ce lo portano, già con il motore. Puoi limitare la zona dei supporti e la distanza degli attacchi.

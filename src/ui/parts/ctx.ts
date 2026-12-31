@@ -12,6 +12,7 @@ import type { GuideRail } from "../../sim/rails";
 import type { Draft, LawMode, LawStep, SpeedBy } from "../../sim/law";
 import type { DriveSeries, Fixed } from "../../sim/inverse";
 import type { Forces } from "../../sim/forces";
+import type { Collisions } from "../../sim/collisions";
 import type { Cycle, Sample } from "../../sim/cycle";
 import type { CamMotion } from "../../sim/cam";
 import type { SlotPath } from "../../model/slots";
@@ -81,6 +82,8 @@ export interface Own {
   colorOf: (id: string) => string;
   reference: () => { doc: MechDoc; c: Cycle; name: string; } | null;
   forces: () => Forces | null;
+  clashes: () => Collisions | null;
+  goTo: (i: number) => void;
   gridStep: () => number;
   toast: (t: string) => void;
   edit: (fn: () => boolean | void, free?: boolean, swap?: boolean) => void;
