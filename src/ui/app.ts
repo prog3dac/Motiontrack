@@ -16,7 +16,7 @@ import { disconnect, type Joint, jointsOf, sharedPoints, splitAll } from "../mod
 import { addLayer, carriers, LAYER_COLORS, layerIds, layersOf, layerTints, ownersOf, putInLayer, removeLayer, settleLayers, splitLayer, taggedOf, visibleIds } from "../model/layers";
 import { lineAngleAt, skeletonExtent, type Snap, snapTo } from "../model/skeleton";
 import { nearestInSlot, slotPath } from "../model/slots";
-import { type Analysis, analyse, describe, family, transmission } from "../sim/analysis";
+import { type Analysis, analyse, describe, family, type Remedy, transmission } from "../sim/analysis";
 import { camDir, camMotion, camPitch, camPlace, camReport, camSeries, camShape, camTypes, followerOf, isPlate, isPositive, pressLimit, ribRange } from "../sim/cam";
 import { type Cycle, computeCycle, whyStuck, linkAngle, linkValue, pointValue, withGround, withBase, type Sample, sampleAt, withMeasure, withPose, withRotation } from "../sim/cycle";
 import { isSteady, lawTime, mainMotor, programTime, runLaw, targetLaw } from "../sim/drive";
@@ -45,7 +45,7 @@ import { initPwa } from "./pwa";
 import { addTorsion, arms, deflection, fitTorsion, TORSION_KEYS, torsionOf, torsionPairs, torsionsAt, torsionState, torsionTorque, tuneTorsions } from "../model/torsion";
 import { cylinderFoot, holdCylinders, type MTorsion, type TorsionKey, addSpring, placeSpring, springLength, tuneSprings, type MSpring, fitSpring, SPRING_KEYS, type SpringKey, springForce, springOf, springsAt, springState } from "../model/doc";
 import { Graph, QUANTITIES, type Quantity, type Series, valuesOf } from "./graph";
-import { type Card, hideInfo, hoverSheet, initInfo, setInfo } from "./hover";
+import { type Card, hideInfo, hoverSheet, initInfo, pinCard, setInfo } from "./hover";
 import { imageData, loadImage, pack, unpack } from "./images";
 import { MANUAL_PARTS, renderManual } from "./manual";
 import { branch, buildTree, carried, hiddenBy, type TreeKind, type TreeNode } from "../model/tree";
@@ -711,8 +711,22 @@ export function start() {
     $("#issues").replaceChildren(...(info.issues.length ? info.issues.map((i) => {
       const li = el("li", { className: i.level + (i.ids.length ? " clickable" : "") }, el("span", { className: "badge", textContent: i.level === "error" ? "Errore" : "Avviso" }), el("span", { textContent: i.text }));
       if (i.ids.length) li.onclick = () => { reveal(i.ids); sel = new Set(i.ids); setMode(false); };
+      if (i.fix && !drag) {
+        const { fix } = i, b = button("base" in fix ? fix.label : taking(fix.label, () => fix.apply(doc), i.ids), (e) => { e.stopPropagation(); remedy(fix); }, "remedy");
+        b.title = "Ctrl+Z torna indietro";
+        li.append(b);
+      }
       return li;
     }) : [el("li", { className: "ok", textContent: `Nessun problema: ${info.dof} ${info.dof === 1 ? "grado" : "gradi"} di libertà e ${info.drivers} ${info.drivers === 1 ? "azionamento" : "azionamenti"}.` })]));
+  }
+
+  /** applica il rimedio di un problema, come una modifica qualsiasi */
+  function remedy(fix: Remedy) {
+    if (sim) setMode(false);
+    if ("base" in fix) { reveal([fix.base]); sel = new Set([fix.base]); refresh(); proposeRadius(fix.base); return; }
+    const was = JSON.stringify(doc);
+    edit(() => fix.apply(doc));
+    if (JSON.stringify(doc) !== was) toast(`${fix.label}: fatto. Ctrl+Z torna indietro`);
   }
 
   // --- pannello di destra ----------------------------------------------------------------
@@ -1640,6 +1654,16 @@ export function start() {
     rib: "Detta anche a verme: una nervatura chiusa sul disco, stretta tra due rulli dello stesso cedente. Quello esterno spinge all'andata, quello interno al ritorno: non serve una molla.",
     twin: "Due camme sullo stesso albero e due rulli sullo stesso cedente: una lo spinge all'andata, l'altra al ritorno. Il secondo profilo si ricava dal primo.",
   };
+  /** cerca il raggio base più piccolo senza avvisi e lo applica, se non è bloccato */
+  function proposeRadius(id: string) {
+    const c = camOf(doc, id), m = c && camMotion(doc, c);
+    if (!c || !m) return;
+    const b = proposeBase(doc, id);
+    if (b === null) toast("Nessun raggio base rispetta l'angolo di pressione: allunga i tratti o riduci la corsa");
+    else if (Math.abs(b - m.base) < 1e-6) toast("È già il più piccolo che rispetta angolo di pressione e sottotaglio");
+    else if (c.base !== undefined) toast(`Il più piccolo senza avvisi è ${show(b)} mm, ma il raggio base è bloccato a ${show(c.base)} mm: per usarlo togli il blocco`);
+    else edit(() => { if (!camEdit(id, () => {}, b)) return false; toast(`Raggio base ${show(b)} mm: il più piccolo senza avvisi. Il cedente si è spostato`); });
+  }
   /** cambia la camma tenendo il raggio base (o portandolo a `base`): si sposta il cedente, le aste restano uguali */
   function camEdit(id: string, fn: (c: MCam) => boolean | void, base?: number): boolean {
     const c = camOf(doc, id)!, was = camMotion(doc, c);
@@ -1791,13 +1815,7 @@ export function start() {
         ...(c.type === "twin" ? [field("Raggio base 2", c.base2 ?? m.base, "mm", (n) => camEdit(c.id, (k) => { k.base2 = n; }), (n) => n > 0)] : []),
         ...(c.type === "rib" ? [field("Spessore", c.rib!, "mm", (n) => { camOf(doc, c.id)!.rib = n; }, (n) => n > 0, "Spessore della nervatura")] : []),
         field("Raggio rullo", c.roller, "mm", (n) => camEdit(c.id, (k) => { k.roller = n; }), (n) => n >= 0),
-        ...(c.linear ? [] : [button("Proponi il raggio base", () => {
-          const b = proposeBase(doc, c.id);
-          if (b === null) toast("Nessun raggio base rispetta l'angolo di pressione: allunga i tratti o riduci la corsa");
-          else if (Math.abs(b - m.base) < 1e-6) toast("È già il più piccolo che rispetta angolo di pressione e sottotaglio");
-          else if (c.base !== undefined) toast(`Il più piccolo senza avvisi è ${show(b)} mm, ma il raggio base è bloccato a ${show(c.base)} mm: per usarlo togli il blocco`);
-          else edit(() => { if (!camEdit(c.id, () => {}, b)) return false; toast(`Raggio base ${show(b)} mm: il più piccolo senza avvisi. Il cedente si è spostato`); });
-        }, "link")]),
+        ...(c.linear ? [] : [button("Proponi il raggio base", () => proposeRadius(c.id), "link")]),
         ...(wanted ? [] : [field("Parte da", c.phase, at, (n) => {
           if (c.linear) return camEdit(c.id, (k) => { k.phase = n; });
           let d = (n - c.phase) % 360; if (d > 180) d -= 360; else if (d < -180) d += 360;
@@ -2561,6 +2579,7 @@ export function start() {
         tools.push(icon(`eye-${n.key}`, eyeIcon(!dim), `${dim ? "Mostra" : "Nascondi"} ${full}`, eye, dim ? "" : "tree-late"));
         view.push({ label: `${dim ? "Mostra" : "Nascondi"}${n.kids.length ? " il ramo" : n.kind === "wheel" ? " questa ruota" : ""}`, run: eye });
       } else if (!sees(n.id)) view.push({ label: "Mostra", run: () => { reveal([n.id]); refresh(); } });
+      if (!n.ref && n.kids.length && n.kind !== "motor" && n.kind !== "wheel") view.unshift({ label: "Seleziona tutto il ramo", run: () => pickBranch(n, full) });
       const line = el("div", { className: `tree-row${on ? " on" : ""}${dim ? " dim" : ""}${n.ref ? " ref" : ""}` }, fold, main, el("span", { className: "tree-tools" }, ...tools));
       line.style.setProperty("--n", String(deep));
       line.oncontextmenu = (e) => { e.preventDefault(); menuAt = { x: e.clientX, y: e.clientY }; rowMenu(e, n, parent, full, view, dim); };
@@ -2570,6 +2589,13 @@ export function start() {
     box.replaceChildren(...(rows.length ? rows : [note(q ? "Nessun elemento con questo nome." : "Il foglio è vuoto. Quello che disegni compare qui, a partire dai supporti.")]));
     if (focus) [...box.querySelectorAll<HTMLElement>("[data-key]")].find((x) => x.dataset.key === focus)?.focus({ preventScroll: true });
     if (jump) box.querySelector(".tree-row.on")?.scrollIntoView({ block: "nearest" });
+  }
+  /** sceglie gli elementi del ramo che si vedono. Supporti e trasmissioni restano fuori: servono anche ad altri rami */
+  function pickBranch(n: TreeNode, full: string) {
+    const items = carried(n), seen = items.filter(sees), left = items.length - seen.length;
+    if (!seen.length) { toast(items.length ? "Gli elementi di questo ramo ora sono nascosti" : `${full} non porta elementi`); return; }
+    setTool("select"); sel = new Set(seen); refresh();
+    toast(`${seen.length === 1 ? "Scelto 1 elemento" : `Scelti ${seen.length} elementi`}${left ? `. ${left === 1 ? "Uno nascosto resta fuori" : `${left} nascosti restano fuori`}` : ""}`);
   }
   /** tasto destro su una riga: gli stessi comandi del foglio, più quelli della riga. Di una riga nascosta si cambia solo la vista */
   function rowMenu(e: MouseEvent, n: TreeNode, parent: TreeNode | undefined, full: string, view: MenuItem[], dim: boolean) {
@@ -3295,7 +3321,10 @@ export function start() {
     if (offer) { offer = null; lit = null; render(); }
     for (const d of document.querySelectorAll<HTMLDetailsElement>("details.menu[open]")) d.open = false;
     canvas.setPointerCapture(e.pointerId);
+    clearTimeout(press); pressed = -Infinity;
     if (e.pointerType === "touch") {
+      // iPad non manda «contextmenu»: il dito fermo si riconosce da qui, uguale su tutti i tablet
+      pressAt = e; press = window.setTimeout(() => { if (touches.size === 1) { pressed = performance.now(); menuAt(e, true); } }, 500);
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (touches.size === 2) {
         if (drag?.kind === "move" && drag.moved) { doc = JSON.parse(drag.before) as MechDoc; afterChange(); }
@@ -3395,6 +3424,7 @@ export function start() {
 
   canvas.addEventListener("pointermove", (e) => {
     if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pressAt && Math.hypot(e.clientX - pressAt.clientX, e.clientY - pressAt.clientY) > 8) clearTimeout(press);
     if (pinch && touches.size === 2) {
       const n = pinchState(), r = canvas.getBoundingClientRect();
       view.x += n.c.x - pinch.c.x; view.y += n.c.y - pinch.c.y;
@@ -3943,13 +3973,23 @@ export function start() {
   }
   const simMenu = (): MenuGroups => [[{ label: playing ? "Pausa" : "Avvia", key: "Spazio", run: () => runCommand("play") }, { label: "Riparti dall'inizio", run: () => runCommand("restart") }], [viewItem], [{ label: "Torna a Disegna", run: () => setMode(false) }]];
 
+  /** dito fermo sul foglio: conto alla rovescia, dove è cominciato e quando ha aperto il menu */
+  let press = 0, pressed = -Infinity, pressAt: PointerEvent | null = null;
+  for (const t of ["pointerup", "pointercancel"] as const) canvas.addEventListener(t, () => { clearTimeout(press); pressAt = null; });
+  // alzando il dito il clic finirebbe sul menu appena aperto
+  canvas.addEventListener("touchend", (e) => { if (pressed > -Infinity) e.preventDefault(); }, { passive: false });
   canvas.addEventListener("contextmenu", (e) => {
     e.preventDefault();
-    const touch = (e as PointerEvent).pointerType === "touch";
+    if (performance.now() - pressed > 1000) menuAt(e, (e as PointerEvent).pointerType === "touch");
+  });
+  function menuAt(e: MouseEvent, touch: boolean) {
+    clearTimeout(press);
     // a metà di un trascinamento il menu non si apre; tenendo premuto col dito sì, se non si è mosso niente
     if (touch ? touches.size > 1 || (!sim && tool !== "select") || (drag?.kind === "move" && drag.moved) : held || drag) return;
     drag = null; marquee = null;
-    if (sim) { refresh(); openMenu(e.clientX, e.clientY, "Simulazione", simMenu()); return; }
+    // con il dito il riquadro del mouse non c'è: si apre dal menu
+    const told = (id: string | null): MenuGroups => (touch && id ? [[{ label: "Informazioni", run: () => pinCard(e.clientX, e.clientY, () => about(id)) }]] : []);
+    if (sim) { const id = hitId(hit(toWorld(e))); refresh(); openMenu(e.clientX, e.clientY, "Simulazione", [...told(id), ...simMenu()]); return; }
     // come Esc: prima si interrompe quello che si stava facendo
     if (pick) { pick = null; refresh(); return; }
     if (pending) { pending = null; caught = null; render(); return; }
@@ -3959,8 +3999,8 @@ export function start() {
     if (!many) sel = new Set(id ? [id] : []);
     refresh();
     const name = !h ? "Foglio" : many ? `${sel.size} elementi selezionati` : h.type === "point" ? pointTitle(h.p) : h.type === "slot" ? `Asola ${h.s.name}` : nameOf(id).replace(/^./, (c) => c.toUpperCase());
-    openMenu(e.clientX, e.clientY, name, !h ? sheetMenu(w, e) : many ? selectionMenu() : h.type === "point" ? pointMenu(h.p, w, e) : itemMenu(h, id, w, e));
-  });
+    openMenu(e.clientX, e.clientY, name, !h ? sheetMenu(w, e) : many ? selectionMenu() : [...told(id), ...(h.type === "point" ? pointMenu(h.p, w, e) : itemMenu(h, id, w, e))]);
+  }
 
   const LAYOUT = [{ name: "Cronologia", ids: ["undo", "redo"] }, { name: "Modifica", ids: ["duplicate", "delete"] }, { name: "Selezione", ids: ["select-all", "join", "element"] }, { name: "Riferimento", ids: ["skeleton", "laws", "layers"] }, { name: "Trasforma", ids: ["rotate", "mirror-h", "mirror-v"] }];
 
@@ -4063,7 +4103,7 @@ export function start() {
     const m = 50 / view.k, w = b.x1 - b.x0 + 2 * m, h = b.y1 - b.y0 + 2 * m;
     // il file non ha il foglio di stile: si scrivono i colori effettivi del tema chiaro
     const colors: Record<string, string> = { "--ink": "#1d2430", "--text": "#1d2430", "--muted": "#5a6577", "--sheet": "#ffffff", "--accent": "#2563eb", "--accent-soft": "#dbe6fd", "--body": "#e8edf6",
-      "--sel": "#ea580c", "--given": "#b0179a", "--error": "#d92d20", "--s1": "#257de0", "--s2": "#f47230", "--s3": "#00b894", "--s4": "#f2a600", "--s5": "#ee7fac", "--s6": "#008a17", "--s7": "#6a4ce2", "--s8": "#ec4647" };
+      "--sel": "#ea580c", "--given": "#b0179a", "--twin": "#96591a", "--error": "#d92d20", "--s1": "#257de0", "--s2": "#f47230", "--s3": "#00b894", "--s4": "#f2a600", "--s5": "#ee7fac", "--s6": "#008a17", "--s7": "#6a4ce2", "--s8": "#ec4647" };
     const flat = (t: string) => t.replace(/var\((--[\w-]+)\)/g, (_, v: string) => colors[v] ?? "#000000");
     const css = [...document.styleSheets].flatMap((x) => { try { return [...x.cssRules]; } catch { return []; } }).map((r) => r.cssText).filter((t) => /^\.m-/.test(t)).join("\n");
     send("svg", `<svg xmlns="http://www.w3.org/2000/svg" width="${w.toFixed(2)}mm" height="${h.toFixed(2)}mm" viewBox="${b.x0 - m} ${-b.y1 - m} ${w} ${h}"><style>${flat(css)}</style>${imageTag()}${flat((doc.skeletonFront ? "" : importedTag(1 / view.k) + skeletonTag()) + mechanism(s, true))}</svg>\n`, "image/svg+xml");

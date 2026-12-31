@@ -145,7 +145,8 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const m = camMotion(doc, c);
     if (!m || !(m.base > 0)) continue;
     const place = camPlace(doc, c, m, pos);
-    for (const p of camPitch(c, m, 1)) out.push(`<path class="m-pitch m-cam-pitch${sel.has(c.id) ? " sel" : ""}" stroke-width="${f(1.3 * k)}" stroke-dasharray="${f(10 * k)} ${f(3 * k)} ${f(2 * k)} ${f(3 * k)}" d="${pathOf(p.points.map(place), p.closed)}"/>`);
+    // il secondo rullo ha colore e tratto suoi: si riconoscono anche senza distinguere i colori
+    camPitch(c, m, 1).forEach((p, i) => out.push(`<path class="m-pitch m-cam-pitch${i ? " second" : ""}${sel.has(c.id) ? " sel" : ""}" stroke-width="${f(1.3 * k)}" stroke-dasharray="${[10, 3, 2, 3, ...(i ? [2, 3] : [])].map((v) => f(v * k)).join(" ")}" d="${pathOf(p.points.map(place), p.closed)}"/>`));
   }
   for (const b of shown(doc.belts)) out.push(drawBelt(doc, b, pos, k, sel.has(b.id), !!o.bad?.has(b.id), o.turn, tintOf(b.id)));
   for (const g of shown(doc.guides)) if (g.on.type === "ground" && rollers.has(g.point)) {
@@ -243,7 +244,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     if (!m) continue;
     const shape = followerShape(doc, c, m, pos), bar = (p: Pt[], w: number) => { const d = pathOf(p, false); return `<path class="m-edge" stroke-width="${f(w * k)}"${paint(tintOf(c.id)[0])} d="${d}"/><path class="m-body" stroke-width="${f((w - 2.4) * k)}" d="${d}"/>`; };
     if (shape.arms.length) out.push(`<g class="m-link m-follower${on}">${shape.arms.map((p) => bar(p, 6)).join("")}</g>`);
-    for (const r of shape.rollers) if (r.r > 0) out.push(`<circle class="m-roller${on}" stroke-width="${f(1.6 * k)}" cx="${f(r.x)}" cy="${f(-r.y)}" r="${f(r.r)}"/>`);
+    shape.rollers.forEach((r, i) => { if (r.r > 0) out.push(`<circle class="m-roller${i ? " second" : ""}${on}" stroke-width="${f(1.6 * k)}" cx="${f(r.x)}" cy="${f(-r.y)}" r="${f(r.r)}"/>`); });
     if (shape.rollers[1]) out.push(`<circle class="m-pin" stroke-width="${f(1.4 * k)}" cx="${f(shape.rollers[1].x)}" cy="${f(-shape.rollers[1].y)}" r="${f(3 * k)}"/>`);
   }
   for (const g of shown(doc.guides)) {

@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.51.0**.
+Aggiornato alla versione **0.52.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -90,7 +90,7 @@ Il clic destro sceglie l'elemento sotto il puntatore e apre i suoi comandi. Se f
 - Il corsoio segue la regola dello strumento: scorre nell'asola o lungo l'asta che ha sotto, altrimenti su una guida fissa. La voce dice quale delle tre.
 - «Elimina punto» lo elimina subito, mentre Canc procede un passo alla volta.
 - Mentre disegni, il clic destro fa come Esc: interrompe l'asta, la polilinea o la quota in corso. Il successivo apre il menu.
-- Nel menu si va anche con le frecce e Invio; Esc o un clic fuori lo chiudono. Sul Mac vale anche Ctrl e clic. Sui tablet Android si apre tenendo premuto il dito, con lo strumento Seleziona.
+- Nel menu si va anche con le frecce e Invio; Esc o un clic fuori lo chiudono. Sul Mac vale anche Ctrl e clic. Sui tablet si apre tenendo premuto il dito, con lo strumento Seleziona.
 
 ### Informazioni al passaggio del mouse
 
@@ -102,7 +102,12 @@ Fermando il mouse per circa mezzo secondo compare un riquadro con le informazion
 - **Nell'Editor**: strumenti, vincoli, quote e geometrie.
 
 Il riquadro sparisce appena si preme, si scrive o si scorre. Con il tasto Tab compare anche sul campo raggiunto da tastiera.
-Si disattiva da **Mostra**, «Informazioni al passaggio del mouse», e la scelta resta in questo browser. Con il dito, su tablet, non compare.
+Si disattiva da **Mostra**, «Informazioni al passaggio del mouse», e la scelta resta in questo browser. 
+
+**Con il dito**, su tablet, il riquadro si apre così e resta finché non tocchi altrove:
+
+- Nei pannelli e nella Gerarchia tieni premuto il nome della riga per mezzo secondo. Funziona anche sui pulsanti che hanno solo un'icona. Dentro i campi no: lì il dito fermo sceglie il testo.
+- Sul foglio tieni premuto un elemento e scegli **Informazioni** dal menu, in Disegno e in Simula. Nell'Editor non c'è.
 
 ## Simboli sul foglio
 
@@ -122,7 +127,7 @@ La **forma** dice che elemento è, il **colore** che ruolo ha. Con più livelli 
 | Blocco nero con la «M» | Motore elettrico di un attuatore lineare: un cilindro pneumatico non ce l'ha |
 | Arco nero sottile | Albero trascinato da una trasmissione: non ha un motore suo |
 | Puleggia con le razze | Gira con l'albero. Senza razze è un rullo folle |
-| Linea a tratto e punto su una camma | Percorso dell'asse del rullo rispetto alla camma |
+| Linea a tratto e punto su una camma | Percorso dell'asse del rullo rispetto alla camma. Quello del secondo rullo è marrone, a tratto e due punti |
 | Ruota dentata | Denti schematici, circonferenza primitiva a tratto e punto. Se i denti sono troppo fitti per lo zoom resta la circonferenza di testa |
 
 | Colore | Significato |
@@ -133,6 +138,7 @@ La **forma** dice che elemento è, il **colore** che ruolo ha. Con più livelli 
 | Magenta | Quello che imponi tu: carichi, movimento voluto, traiettoria cercata |
 | Rosso | Errore |
 | Viola | Scheletro di riferimento |
+| Marrone | Secondo rullo di una camma coniugata o a nervatura, con il suo percorso |
 
 Le **sigle** sono in una pillola per motori (M) e alberi (AL), in un riquadro per trasmissioni e ingranaggi (T), camme (K), cilindri pneumatici (C) e attuatori elettrici (A).
 I punti hanno solo lettere: dopo Z vengono AA, AB e così via. Nei progetti salvati i nomi restano quelli che erano.
@@ -248,6 +254,7 @@ Ogni riga ha i suoi pulsanti. Isola e occhio compaiono passando sopra la riga o 
 **Tasto destro** su una riga: sceglie l'elemento e apre gli stessi comandi del [menu sul foglio](#menu-del-tasto-destro), seguiti da quelli della tabella qui sopra. Se la riga fa parte di una selezione di più elementi, la selezione resta e i comandi valgono per tutti.
 
 - **Albero**: mette o toglie il motore; si elimina solo se è vuoto. **Motore** e **attuatore** si tolgono. **Ruota**: i comandi sono quelli di tutta la trasmissione; con più di due centri si toglie anche solo il suo, negli ingranaggi solo se è in fondo al treno.
+- **Seleziona tutto il ramo** sceglie gli elementi del ramo che si vedono, per spostarli, duplicarli o eliminarli insieme. Supporti e trasmissioni restano fuori, perché servono anche ad altri rami.
 - **Elimina** toglie solo l'elemento della riga, non il ramo che porta.
 - Aggiungere un punto, o disegnare da metà di un'asta, si fa solo dal foglio, perché serve la posizione.
 - Su una riga nascosta il menu ha solo i comandi di vista.
@@ -348,7 +355,7 @@ Un cedente quotato nell'Editor si sposta intero e tiene le sue quote. Cambiando 
 
 Sulla camma una linea a **tratto e punto** mostra la curva che il centro del rullo percorre rispetto alla camma, detta anche curva primitiva. È solidale alla camma: in Simula gira o trasla con lei, e il centro del rullo ci resta sempre sopra.
 
-- Le camme a nervatura e le coniugate ne hanno due, una per rullo. Con raggio rullo 0 coincide con il profilo e non si disegna.
+- Le camme a nervatura e le coniugate ne hanno due, una per rullo: il secondo rullo e la sua linea sono marroni, con due punti tra un tratto e l'altro. Con raggio rullo 0 coincide con il profilo e non si disegna.
 - È anche il percorso del centro di una fresa con lo stesso diametro del rullo. Con una fresa diversa si parte dal profilo.
 - Non è la traiettoria sul foglio: lì il centro del rullo va solo avanti e indietro, lungo la guida o l'arco della leva.
 - Si nasconde da **Mostra**, con *Percorso dell'asse del rullo nelle camme*. Da nascosta non entra in SVG e DXF.
@@ -850,6 +857,20 @@ Per una manovella si può scrivere anche l'angolo. Per un punto si scrivono le c
 
 Il pulsante in alto a destra dice se il meccanismo si muove e con quanti gradi di libertà (GDL). Serve un azionamento (motore, cilindro o attuatore) per ogni grado di libertà.
 Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori manca un vincolo o un motore.
+
+Un clic sul pulsante apre l'elenco dei problemi. Un clic su un problema sceglie gli elementi di cui parla. Dove c'è una soluzione chiara, sotto il testo un pulsante la applica e **Ctrl+Z** torna indietro:
+
+| Problema | Rimedio |
+|---|---|
+| Manca il motore, con un solo grado di libertà | Mette un motore a 30 g/min sull'asta più corta tra quelle che girano su un supporto |
+| Motore a velocità zero | 30 g/min |
+| Una tabella di posizioni non torna alla partenza | Aggiunge un tratto che torna a zero, lungo quanto l'ultimo. Un motore va al giro intero più vicino |
+| I tratti di una camma non fanno 360° | La differenza va alla sosta più lunga, o all'ultimo tratto se non ci sono soste |
+| Sottotaglio, angolo di pressione alto, nervatura sottile | Cerca il raggio base più piccolo senza avvisi. Se è bloccato dice solo il valore |
+| Corsa più lunga del cilindro disegnato con lo stelo fuori | Riduce la corsa a metà della lunghezza, se non è bloccata |
+| Motore su un albero vuoto, attuatore su un corsoio vuoto, punto isolato, asta di lunghezza nulla | Li toglie. Se va via anche altro, il pulsante lo dice |
+
+Gli altri problemi si possono risolvere in più modi, quindi la scelta resta a te e il testo dice da dove partire.
 
 ## Simulare
 

@@ -1,9 +1,9 @@
 /** Gradi di libertà e controllo del meccanismo. */
 import { netSource } from "../model/chain";
-import { activeMotions, corePoints, type MechDoc, dist, driverIds, driverName, guideOf, isDriving, linkOf, type MMotor, type MotionStep, motionOf, pointOf, slotOf, targetId, targetName, usedPoints, working, isIdle, motorMates } from "../model/doc";
+import { activeMotions, corePoints, type MechDoc, dist, driverIds, driverName, guideOf, isDriving, linkOf, type MLink, type MMotor, type MotionStep, motionOf, newId, prune, removeItems, pointOf, slotOf, targetId, targetName, usedPoints, working, isIdle, motorMates } from "../model/doc";
 import { beltLoops, beltRun, beltsAt, wheelShaft } from "../model/belts";
-import { shaftGroups, shaftOf } from "../model/shafts";
-import { motorGroups } from "../model/motors";
+import { linksOn, shaftGroups, shaftOf } from "../model/shafts";
+import { motorGroups, nextMotorName } from "../model/motors";
 import { slotPath } from "../model/slots";
 import { camMotion, camReport, camTypes, followerOf, isPlate, pressLimit, ribRange } from "./cam";
 import { camLaw } from "./camlaw";
@@ -11,7 +11,9 @@ import { type LawMode, type LawStep, troubles } from "./law";
 import { beltTurns, type Cycle, type Sample } from "./cycle";
 import { buildSystem, jacobian, rank } from "./system";
 
-export interface Issue { level: "error" | "warning"; text: string; ids: string[] }
+/** rimedio che si può applicare con un clic: `label` dice per intero che cosa cambia. `base` è una camma di cui cercare il raggio base, e lo fa l'interfaccia */
+export type Remedy = { label: string } & ({ apply: (d: MechDoc) => void } | { base: string });
+export interface Issue { level: "error" | "warning"; text: string; ids: string[]; /** solo se c'è un rimedio ragionevole, non una scelta tra tanti */ fix?: Remedy }
 export interface Analysis {
   /** gradi di libertà senza i motori; gli alberi collegati da trasmissioni contano come uno */
   dof: number;
@@ -22,19 +24,30 @@ export interface Analysis {
   ok: boolean;
 }
 
+const linkCall = (d: MechDoc, l: MLink) => { const c = corePoints(d, l); return `${c.length > 2 ? "corpo" : "asta"} ${c.map((p) => pointOf(d, p)!.name).join("–")}`; };
+/** motore sull'asta più corta tra quelle che girano su un supporto: è quella che più facilmente fa il giro intero */
+function crank(d: MechDoc): Remedy | null {
+  const best = d.shafts.flatMap((s) => linksOn(d, s.id).map((l) => ({ s, l, size: Math.min(...corePoints(d, l).filter((p) => p !== s.at).map((p) => dist(pointOf(d, p)!, pointOf(d, s.at)!))) }))).filter((x) => x.size > 1e-6 && Number.isFinite(x.size)).sort((a, b) => a.size - b.size)[0];
+  if (!best) return null;
+  const { s, l } = best;
+  return { label: `Metti un motore in ${pointOf(d, s.at)!.name}, ${linkCall(d, l)}`, apply: (x) => { x.motors.push({ id: newId(x, "m"), name: nextMotorName(x), shaft: s.id, pivot: s.at, link: l.id, rpm: 30 }); } };
+}
+
 export function analyse(whole: MechDoc): Analysis {
   const doc = working(whole);
   const issues: Issue[] = [];
-  const err = (text: string, ids: string[] = []) => issues.push({ level: "error", text, ids });
-  const warn = (text: string, ids: string[] = []) => issues.push({ level: "warning", text, ids });
+  const err = (text: string, ids: string[] = [], fix?: Remedy | null) => issues.push({ level: "error", text, ids, ...(fix ? { fix } : {}) });
+  const warn = (text: string, ids: string[] = [], fix?: Remedy | null) => issues.push({ level: "warning", text, ids, ...(fix ? { fix } : {}) });
 
   for (const l of doc.links) {
     const pts = l.points.map((id) => pointOf(doc, id)!);
-    if (pts.length === 2 && dist(pts[0]!, pts[1]!) < 1e-6) err(`L'asta ${l.name} ha lunghezza nulla.`, [l.id]);
+    if (pts.length === 2 && dist(pts[0]!, pts[1]!) < 1e-6) err(`L'asta ${l.name} ha lunghezza nulla.`, [l.id], { label: `Elimina l'${linkCall(doc, l)}`, apply: (d) => removeItems(d, new Set([l.id])) });
     else if (pts.every((p) => pts.every((o) => dist(p, o) < 1e-6))) err(`I punti del corpo ${l.name} coincidono.`, [l.id]);
   }
   const used = usedPoints(doc);
-  for (const p of doc.points) if (!used.has(p.id) && !beltsAt(doc, p.id).length && !doc.springs.some((r) => p.kind === "ground" && (r.a === p.id || r.b === p.id))) warn(`${p.kind === "ground" ? "Il supporto" : guideOf(doc, p.id) ? "Il corsoio" : "Il punto"} ${p.name} non è collegato a nessuna asta e a nessun cilindro.`, [p.id]);
+  for (const p of doc.points) if (!used.has(p.id) && !beltsAt(doc, p.id).length && !doc.springs.some((r) => p.kind === "ground" && (r.a === p.id || r.b === p.id))) warn(`${p.kind === "ground" ? "Il supporto" : guideOf(doc, p.id) ? "Il corsoio" : "Il punto"} ${p.name} non è collegato a nessuna asta e a nessun cilindro.`, [p.id],
+    // con un attuatore, una camma o un carico toglierlo porterebbe via anche altro
+    [...whole.slides, ...whole.cams, ...whole.loads].some((x) => x.point === p.id) || whole.motions.some((w) => targetId(w.on) === p.id) || whole.cams.some((c) => c.pivot === p.id) || whole.shafts.some((s) => s.at === p.id) ? null : { label: `Elimina ${p.name}`, apply: (d) => removeItems(d, new Set([p.id])) });
   for (const g of doc.guides) {
     const p = pointOf(doc, g.point)!;
     if (p.kind === "ground") err(`Il punto ${p.name} è a telaio e non può scorrere su una guida.`, [p.id]);
@@ -49,12 +62,17 @@ export function analyse(whole: MechDoc): Analysis {
     const s = slotOf(doc, g.on.slot)!, p = pointOf(doc, g.point)!, w = slotPath(pointOf(doc, s.a)!, pointOf(doc, s.b)!, s.c ? pointOf(doc, s.c) : undefined), t = w.along(p), eps = 1e-5 * Math.max(1, w.length);
     if (dist(w.at(t), p) > eps || t < -eps || t > w.length + eps) err(`Il perno ${p.name} è fuori dall'asola ${s.name}.`, [p.id]);
   }
+  /** un tratto in più che chiude la legge, lungo quanto l'ultimo */
+  const back = (own: (d: MechDoc) => MotionStep[] | undefined, to: { to: number; y?: number }, text: string): Remedy => ({ label: `Aggiungi un tratto che torna a ${text}`, apply: (d) => {
+    const law = own(d), last = law?.[law.length - 1];
+    if (law && last) law.push({ time: last.time, profile: last.profile === "const" ? "cycloidal" : last.profile, ...to });
+  } });
   /** una legge a posizioni deve tornare dove è partita, o fare giri interi */
-  const closes = (law: MotionStep[], what: string, ids: string[], turns: boolean) => {
-    const end = law[law.length - 1]!.to;
+  const closes = (law: MotionStep[], what: string, ids: string[], turns: boolean, own: (d: MechDoc) => MotionStep[] | undefined) => {
+    const end = law[law.length - 1]!.to, home = turns ? 360 * Math.round(end / 360) || 0 : 0;
     // con più azionamenti uno può restare fermo
     if (law.every((s) => !s.to)) { if (driverIds(doc).length < 2) err(`${what} non ha nessuna posizione diversa da zero.`, ids); }
-    else if (Math.abs(turns ? end - 360 * Math.round(end / 360) : end) > 1e-6) err(`${what} non torna alla partenza: l'ultima posizione deve essere 0${turns ? " o un numero intero di giri (360°)" : ""}.`, ids);
+    else if (Math.abs(turns ? end - 360 * Math.round(end / 360) : end) > 1e-6) err(`${what} non torna alla partenza: l'ultima posizione deve essere 0${turns ? " o un numero intero di giri (360°)" : ""}.`, ids, back(own, { to: home }, `${home}${turns ? "°" : " mm"}`));
   };
   for (const w of doc.motions) {
     const ids = [targetId(w.on)], name = targetName(doc, w.on);
@@ -63,21 +81,21 @@ export function analyse(whole: MechDoc): Analysis {
     else if (w.on.type === "path") {
       const end = w.law[w.law.length - 1]!;
       if (w.law.every((s) => !s.to && !s.y)) err(`La traiettoria voluta di ${name} non ha nessuna posizione diversa dalla partenza.`, ids);
-      else if (Math.hypot(end.to, end.y ?? 0) > 1e-6) err(`La traiettoria voluta di ${name} non torna alla partenza: l'ultima posizione deve essere 0, 0.`, ids);
-    } else closes(w.law, `Il movimento voluto di ${name}`, ids, w.on.type === "turn");
+      else if (Math.hypot(end.to, end.y ?? 0) > 1e-6) err(`La traiettoria voluta di ${name} non torna alla partenza: l'ultima posizione deve essere 0, 0.`, ids, back((d) => d.motions.find((x) => x.id === w.id)?.law, { to: 0, y: 0 }, "0, 0"));
+    } else closes(w.law, `Il movimento voluto di ${name}`, ids, w.on.type === "turn", (d) => d.motions.find((x) => x.id === w.id)?.law);
   }
-  for (const s of doc.slides) if (!motionOf(doc, s.id)) closes(s.axis.law, `L'attuatore ${s.name}`, [s.point], false);
-  for (const m of whole.motors) if (!m.belt && isIdle(whole, m) && !motorMates(whole, m.id).length) warn(`Il motore ${m.name ?? ""} è sull'albero ${shaftOf(whole, m.shaft)?.name ?? ""}, che non porta niente: caletta un'asta o una camma.`, [m.pivot]);
-  for (const s of whole.slides) if (isIdle(whole, s)) warn(`L'attuatore ${s.name} muove un corsoio vuoto: collegagli un'asta o un cilindro.`, [s.point]);
+  for (const s of doc.slides) if (!motionOf(doc, s.id)) closes(s.axis.law, `L'attuatore ${s.name}`, [s.point], false, (d) => d.slides.find((x) => x.id === s.id)?.axis.law);
+  for (const m of whole.motors) if (!m.belt && isIdle(whole, m) && !motorMates(whole, m.id).length) warn(`Il motore ${m.name ?? ""} è sull'albero ${shaftOf(whole, m.shaft)?.name ?? ""}, che non porta niente: caletta un'asta o una camma.`, [m.pivot], { label: `Togli il motore ${m.name ?? ""}`.trim(), apply: (d) => { d.motors = d.motors.filter((x) => x.id !== m.id); prune(d); } });
+  for (const s of whole.slides) if (isIdle(whole, s)) warn(`L'attuatore ${s.name} muove un corsoio vuoto: collegagli un'asta o un cilindro.`, [s.point], { label: `Togli l'attuatore ${s.name}`, apply: (d) => { d.slides = d.slides.filter((x) => x.id !== s.id); prune(d); } });
   // il comando di un albero trascinato è quello del suo motore, e si controlla una volta sola
   for (const [m] of motorGroups(whole) as [MMotor][]) {
     const name = pointOf(doc, m.pivot)!.name;
     if (motionOf(doc, m.id)) continue;
-    if (m.law) closes(m.law, `Il motore in ${name}`, [m.pivot], true);
+    if (m.law) closes(m.law, `Il motore in ${name}`, [m.pivot], true, (d) => d.motors.find((x) => x.id === m.id)?.law);
     else if (m.swing) {
       if (!m.swing.angle) err(`Il motore in ${name} ha corsa zero.`, [m.pivot]);
       if (!(m.swing.program.out > 0 && m.swing.program.back > 0)) err(`Il motore in ${name} ha un tempo di andata o di ritorno nullo.`, [m.pivot]);
-    } else if (!m.rpm) err(`Il motore in ${name} ha velocità zero.`, [m.pivot]);
+    } else if (!m.rpm) err(`Il motore in ${name} ha velocità zero.`, [m.pivot], { label: "Metti 30 g/min", apply: (d) => { const x = d.motors.find((y) => y.id === m.id); if (x) x.rpm = 30; } });
   }
   const loops = new Set(beltLoops(doc));
   for (const b of doc.belts) {
@@ -98,12 +116,14 @@ export function analyse(whole: MechDoc): Analysis {
     if (L < 1e-6) err(`${driverName(doc, c.id)} ha lunghezza nulla.`, [c.id]);
     if (motionOf(doc, c.id)) continue;
     if (c.axis) {
-      closes(c.axis.law, `L'attuatore ${c.name}`, [c.id], false);
+      closes(c.axis.law, `L'attuatore ${c.name}`, [c.id], false, (d) => d.cylinders.find((x) => x.id === c.id)?.axis?.law);
       if (L >= 1e-6 && c.axis.law.some((s) => L + s.to <= 0)) err(`L'attuatore ${c.name} dovrebbe accorciarsi più della sua lunghezza.`, [c.id]);
       continue;
     }
     if (!(c.stroke > 0)) err(`Il cilindro ${c.name} ha corsa zero.`, [c.id]);
-    else if (c.from === "out" && c.stroke >= L) err(`La corsa del cilindro ${c.name} è più lunga del cilindro disegnato con lo stelo fuori.`, [c.id]);
+    else if (c.from === "out" && c.stroke >= L) err(`La corsa del cilindro ${c.name} è più lunga del cilindro disegnato con lo stelo fuori.`, [c.id],
+      // da chiuso il cilindro contiene tutto lo stelo: la corsa è al massimo metà della lunghezza tutto fuori
+      c.hold || L < 2 ? null : { label: `Riduci la corsa a ${Math.floor(L / 2)} mm`, apply: (d) => { const x = d.cylinders.find((y) => y.id === c.id); if (x) x.stroke = Math.floor(L / 2); } });
     if (!(c.program.out > 0 && c.program.back > 0)) err(`Il cilindro ${c.name} ha un tempo di andata o di ritorno nullo.`, [c.id]);
   }
 
@@ -117,11 +137,17 @@ export function analyse(whole: MechDoc): Analysis {
   for (const m of doc.motors) if (m.law && !m.belt && !motionOf(doc, m.id)) blends(m.law, "time", `del motore ${m.name ?? ""}`, "°", [m.pivot]);
   for (const w of activeMotions(doc)) if (w.on.type !== "path") blends(w.law, "time", `del movimento voluto di ${targetName(doc, w.on)}`, w.on.type === "turn" ? "°" : " mm", [targetId(w.on)]);
 
+  /** i gradi che mancano o avanzano vanno alla sosta più lunga, o all'ultimo tratto se non ce ne sono */
+  const round = (id: string, law: { deg: number; to: number }[], miss: number): Remedy | null => {
+    const rest = law.map((s, i) => ({ i, deg: s.deg, still: Math.abs(s.to - law[(i || law.length) - 1]!.to) < 1e-9 })).filter((x) => x.still).sort((a, b) => b.deg - a.deg)[0]?.i ?? law.length - 1;
+    const deg = Math.round((law[rest]!.deg + miss) * 1e6) / 1e6;
+    return deg > 0 ? { label: `Porta il tratto ${rest + 1} a ${String(Math.round(deg * 100) / 100).replace(".", ",")}°`, apply: (d) => { const s = d.cams.find((x) => x.id === id)?.law[rest]; if (s) s.deg = deg; } } : null;
+  };
   for (const c of doc.cams) {
     if (!motionOf(doc, c.id)) blends(c.law, c.linear ? "line" : "loop", `della camma ${c.name}`, followerOf(doc, c)?.type === "rocker" && !c.mm ? "°" : " mm", [c.id]);
     const roll = pointOf(doc, c.point)!.name, m = camMotion(doc, c), sum = c.law.reduce((a, s) => a + s.deg, 0), f = followerOf(doc, c);
     if (!f) { err(`Il rullo ${roll} della camma ${c.name} deve stare su una guida fissa o su un'asta con una cerniera a telaio.`, [c.point]); continue; }
-    const rule = camLaw(doc, c);
+    const rule = camLaw(doc, c), base: Remedy | null = c.linear ? null : { label: "Proponi il raggio base", base: c.id };
     if (typeof rule === "string") { err(rule, [c.id]); continue; }
     if (!camTypes(c).includes(c.type)) { err(`La camma ${c.name} non può essere di questo tipo perché trasla: scegline un altro.`, [c.id]); continue; }
     if (!m) {
@@ -130,16 +156,16 @@ export function analyse(whole: MechDoc): Analysis {
         : `La camma ${c.name} non può spingere il rullo ${roll}: nella posizione disegnata si muove di lato rispetto alla camma.`, [c.id, c.point]);
       continue;
     }
-    if (!c.linear && Math.abs(sum - 360) > 1e-6) err(`I tratti della camma ${c.name} fanno ${Math.round(sum * 100) / 100}° invece di 360°.`, [c.id]);
+    if (!c.linear && Math.abs(sum - 360) > 1e-6) err(`I tratti della camma ${c.name} fanno ${Math.round(sum * 100) / 100}° invece di 360°.`, [c.id], round(c.id, c.law, 360 - sum));
     if (!(m.base > 0)) { err(`${c.linear ? "L'altezza" : "Il raggio"} base della camma ${c.name} è null${c.linear ? "a o negativa" : "o o negativo"}: allontana il rullo dalla camma.`, [c.id]); continue; }
     const r = camReport(c, m), n = (v: number) => v.toFixed(1).replace(".", ","), at = `${n(r.radiusAt)}${c.linear ? " mm" : "°"}`;
     if (c.type === "rib") {
-      if (!c.linear && !(m.base - c.rib! - 2 * c.roller > 0)) { err(`Il rullo interno della camma a nervatura ${c.name} non sta tra la nervatura e il centro: aumenta il raggio base.`, [c.id]); continue; }
+      if (!c.linear && !(m.base - c.rib! - 2 * c.roller > 0)) { err(`Il rullo interno della camma a nervatura ${c.name} non sta tra la nervatura e il centro: aumenta il raggio base.`, [c.id], base); continue; }
       const thin = ribRange(c, m)[0];
-      if (r.radius >= 0 && thin < 0.5 * c.rib!) warn(`La nervatura della camma ${c.name} si assottiglia fino a ${n(thin)} mm. Aumenta il raggio base o lo spessore, o allunga il tratto.`, [c.id]);
+      if (r.radius >= 0 && thin < 0.5 * c.rib!) warn(`La nervatura della camma ${c.name} si assottiglia fino a ${n(thin)} mm. Aumenta il raggio base o lo spessore, o allunga il tratto.`, [c.id], base);
     }
-    if (r.radius < 0) warn(`La camma ${c.name} ha un sottotaglio a ${at}: il rullo non può seguire la legge. Aumenta il raggio base, riduci il rullo o allunga il tratto.`, [c.id]);
-    if (r.press > pressLimit(m)) warn(`L'angolo di pressione della camma ${c.name} arriva a ${n(r.press)}° (consigliato fino a ${pressLimit(m)}°): il cedente può impuntarsi. Aumenta il raggio base o allunga il tratto.`, [c.id]);
+    if (r.radius < 0) warn(`La camma ${c.name} ha un sottotaglio a ${at}: il rullo non può seguire la legge. Aumenta il raggio base, riduci il rullo o allunga il tratto.`, [c.id], base);
+    if (r.press > pressLimit(m)) warn(`L'angolo di pressione della camma ${c.name} arriva a ${n(r.press)}° (consigliato fino a ${pressLimit(m)}°): il cedente può impuntarsi. Aumenta il raggio base o allunga il tratto.`, [c.id], base);
   }
 
   const drivers = driverIds(doc).length;
@@ -156,7 +182,7 @@ export function analyse(whole: MechDoc): Analysis {
     if (!doc.points.some((p) => p.kind === "ground") && !doc.guides.some((g) => g.on.type === "ground")) {
       err("Manca il telaio: fissa almeno una cerniera.");
     } else if (dof === 0) err("Il meccanismo è bloccato: ha 0 gradi di libertà. Togli un'asta, una cerniera a telaio o una guida" + (shaftGroups(doc).some((g) => g.length > 1) ? ", oppure rendi folle un elemento calettato" : "") + (tied ? `, oppure togli una trasmissione: collega alberi che il meccanismo fa già muovere in un altro modo` : "") + ".");
-    else if (!drivers) err("Manca il motore: mettilo su una cerniera a telaio, oppure usa un cilindro o un attuatore lineare.");
+    else if (!drivers) err("Manca il motore: mettilo su una cerniera a telaio, oppure usa un cilindro o un attuatore lineare.", [], dof === 1 ? crank(whole) : null);
     else if (rAll - r < s.motorRows) err(activeMotions(doc).length ? "Il movimento voluto non si può imporre: è già determinato dal resto del meccanismo, oppure la posizione disegnata è un punto morto." : `C'è un azionamento di troppo, oppure la posizione disegnata è un punto morto.${tied ? " Un albero in una trasmissione prende il moto da un motore o dal meccanismo, non da tutti e due." : ""}`,
       [...doc.motions.map((w) => targetId(w.on)), ...doc.motors.map((m) => m.pivot), ...doc.cylinders.map((c) => c.id), ...doc.slides.map((s) => s.point)]);
     else if (rAll < s.n) err(`I gradi di libertà sono ${dof} ma gli azionamenti sono ${drivers}: ${dof - drivers === 1 ? "manca un vincolo o un motore" : `mancano ${dof - drivers} vincoli o motori`}.`);

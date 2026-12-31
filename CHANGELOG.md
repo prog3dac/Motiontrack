@@ -3,6 +3,13 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.52.0 · 2026-12-31
+
+- **Rimedi**: nell'elenco dei problemi, accanto a quelli che hanno una soluzione chiara c'è un pulsante che la applica, per esempio mettere il motore che manca o completare i 360° di una camma. Il pulsante dice che cosa cambia, e Ctrl+Z torna indietro.
+- **Gerarchia**: dal tasto destro su una riga, «Seleziona tutto il ramo».
+- **Camme coniugate e a nervatura**: il secondo rullo e il suo percorso hanno un colore e un tratto diversi dal primo.
+- **Tablet**: tenendo premuto il dito su una riga dei pannelli compare la sua spiegazione. Sul foglio si apre il menu, anche su iPad, con la voce **Informazioni**.
+
 ## 0.51.0 · 2026-12-31
 
 - Due leggi di moto in più, **Trapezia modificata** e **Seno modificato**, per camme, motori, cilindri, attuatori e movimenti voluti. Partono e arrivano senza scatti.

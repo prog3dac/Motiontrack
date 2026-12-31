@@ -1,5 +1,6 @@
 /**
  * Informazioni al passaggio del mouse: un riquadro accanto a quello che è indicato, sui pannelli e sul foglio.
+ * Con il dito si apre tenendo premuto, e resta finché non si tocca altrove.
  * Non si può toccare e non copre il valore a cui si riferisce. Sparisce appena si preme, si scrive o si scorre.
  */
 import { type AskKind, infoFor, type InfoAsk, optionInfo } from "./infos";
@@ -132,6 +133,15 @@ export function hoverSheet(at: { clientX: number; clientY: number; pointerType: 
   });
 }
 
+/** riquadro chiesto dal menu, dove manca il mouse: resta finché non si tocca altrove */
+export function pinCard(x: number, y: number, make: () => Card | null) {
+  hideInfo();
+  const card = make();
+  if (!card) return;
+  show(card, (w, h) => [x + 16 + w > innerWidth - 4 ? x - w - 12 : x + 16, y + 18 + h > innerHeight - 4 ? y - h - 12 : y + 18]);
+  live = window.setInterval(() => { const c = make(); if (c && box) fill(box, c); else hideInfo(); }, LIVE);
+}
+
 export function setInfo(on: boolean) { enabled = on; if (!on) hideInfo(); }
 
 /** `about` descrive un elemento del meccanismo dal suo id */
@@ -163,12 +173,36 @@ export function initInfo(about: (id: string) => Card | null) {
     if (e.pointerType === "touch" || (e.target as Element).closest("#canvas, .el-canvas")) { if (target instanceof Element) hideInfo(); return; }
     if (!e.buttons) enter(e.target as Element);
   });
-  document.documentElement.addEventListener("pointerleave", () => hideInfo());
+  // alzando il dito il browser dice che il puntatore è uscito: lì il riquadro resta
+  document.documentElement.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") hideInfo(); });
   let tab = false;
   document.addEventListener("keydown", (e) => { tab = e.key === "Tab"; if (!["Shift", "Control", "Alt", "Meta"].includes(e.key)) hideInfo(true); }, true);
   // da tastiera il riquadro segue il fuoco
   document.addEventListener("focusin", (e) => { if (tab) enter(e.target as Element); });
-  document.addEventListener("pointerdown", () => { tab = false; hideInfo(true); }, true);
+  document.addEventListener("pointerdown", (e) => { tab = false; hideInfo(true); held = null; if (e.pointerType === "touch" && enabled && e.isPrimary) hold(e); }, true);
+  /** dito fermo su una riga dei pannelli, o su un pulsante che ha solo un'icona */
+  let held: { x: number; y: number; open: boolean } | null = null;
+  const hold = (e: PointerEvent) => {
+    const from = e.target as Element, icon = from.closest<HTMLElement>("button[title]:not([title=''])"), row = from.closest<HTMLElement>(TARGETS);
+    // nei campi il dito fermo sceglie il testo, e le frecce si ripetono
+    if (from.closest("input, select, textarea, .step, #canvas, .el-canvas")) return;
+    const hit = icon && (!row || row.contains(icon)) ? icon : row, make = () => (!hit ? null : cardOf(hit, about) ?? (hit === icon ? { title: hit.title } : null));
+    if (!hit || !make()) return;
+    const at = { x: e.clientX, y: e.clientY, open: false };
+    held = at;
+    timer = window.setTimeout(() => {
+      const card = hit.isConnected && held === at ? make() : null;
+      if (!card) return;
+      at.open = true;
+      show(card, beside(hit));
+      live = window.setInterval(() => { if (!hit.isConnected || !hit.getClientRects().length) hideInfo(); }, LIVE);
+    }, 500);
+  };
+  document.addEventListener("pointermove", (e) => { if (held && !held.open && Math.hypot(e.clientX - held.x, e.clientY - held.y) > 8) { clearTimeout(timer); held = null; } }, true);
+  for (const t of ["pointerup", "pointercancel"] as const) document.addEventListener(t, () => { if (held && !held.open) { clearTimeout(timer); held = null; } }, true);
+  // il tocco che ha aperto il riquadro non deve anche premere il pulsante o aprire il menu del browser
+  document.addEventListener("click", (e) => { if (held?.open) { held = null; e.preventDefault(); e.stopPropagation(); } }, true);
+  document.addEventListener("contextmenu", (e) => { if (held) { e.preventDefault(); e.stopPropagation(); } }, true);
   document.addEventListener("wheel", () => hideInfo(), { capture: true, passive: true });
   document.addEventListener("scroll", () => hideInfo(), true);
   window.addEventListener("blur", () => hideInfo());
