@@ -3,6 +3,14 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.45.0 · 2026-12-31
+
+- **Tratti** (tasto D): una finestra sotto il foglio con le leggi di camme, traiettorie, movimenti voluti e attuatori sullo stesso asse, in fase. Nodi e tratti si trascinano, e si agganciano a quelli delle altre curve.
+- Tre viste: **Corsie**, **Sovrapposte** e **Ciclogramma**. Si possono aggiungere i grafici di velocità e accelerazione, e muovere il meccanismo mentre si modifica.
+- **Velocità costante** con il suo valore: si scrive in mm/s e si sceglie se adattare la durata, i raccordi o l'arrivo.
+- **Raccordi**: il moto arriva alla velocità costante senza urto, usando i tratti accanto oppure una parte del tratto stesso. I file già salvati si comportano come prima.
+- Avvisi nuovi quando un raccordo supera l'alzata scritta, piega una traiettoria o la velocità salta tra due tratti.
+
 ## 0.44.0 · 2026-12-29
 
 - **Taglia** (tasto X), nell'Editor e nello scheletro: un clic toglie il tratto di linea, arco o cerchio tra due incroci. In rosso si vede prima quale sparisce.

@@ -21,6 +21,9 @@ import { camDir, camMotion, camPitch, camPlace, camReport, camSeries, camShape, 
 import { type Cycle, computeCycle, whyStuck, linkAngle, linkValue, pointValue, withGround, withBase, type Sample, sampleAt, withMeasure, withPose, withRotation } from "../sim/cycle";
 import { isSteady, lawTime, mainMotor, programTime, runLaw, targetLaw } from "../sim/drive";
 import { camLaw } from "../sim/camlaw";
+import { camPeriod } from "../sim/lanes";
+import { canFit, constSpeed, detach, type Draft, fitBlends, innerSides, isBlend, isConst, isLocked, type LawMode, type LawStep, liftGroup, setProfile, setSpeed, type SpeedBy, speedRange, troubles } from "../sim/law";
+import { Timeline } from "./timeline";
 import { checkCycle, checkDrives, type DriveSeries, driveSeries, type Fixed, fixDrive, proposeBase } from "../sim/inverse";
 import { computeForces, driverTotals, type Forces, hasLoads } from "../sim/forces";
 import { crankAngle, csv, cylinderLength, extremes, movingLinks, movingPoints, peak, slotUse, swingOf, travelOf } from "../sim/results";
@@ -108,6 +111,12 @@ export function start() {
   let sel = new Set<string>();
   let tool: Tool = "select";
   let sim = false, playing = false, time = 0;
+  /** istante mostrato sul foglio dalla finestra dei tratti; null è la posizione disegnata */
+  let peek: number | null = null;
+  /** si sta trascinando un tratto: il meccanismo com'era all'inizio, e l'ultimo riuscito */
+  let lawDrag: { before: string; good: string } | null = null;
+  /** che cosa cambia quando si scrive la velocità di un tratto */
+  let speedBy: SpeedBy = "span";
   let rail: Rail = "draw";
   let undo: string[] = [], redo: string[] = [];
   let info: Analysis = analyse(doc), cycle: Cycle | null = null;
@@ -240,7 +249,7 @@ export function start() {
   /** trascinando basta un calcolo per fotogramma, a passi di 3°: al rilascio si rifà per intero */
   function recomputeSoon() {
     cancelAnimationFrame(redo1);
-    redo1 = requestAnimationFrame(() => { recompute(drag ? 3 : 1); refresh(); });
+    redo1 = requestAnimationFrame(() => { recompute(drag || lawDrag ? 3 : 1); refresh(); });
   }
   function recompute(degStep = 1) {
     cancelAnimationFrame(redo1);
@@ -419,7 +428,7 @@ export function start() {
   };
 
   // --- posizioni correnti -------------------------------------------------------------------
-  const sample = (): Sample | null => (sim && cycle ? sampleAt(cycle, time) : null);
+  const sample = (): Sample | null => (!cycle ? null : sim ? sampleAt(cycle, time) : peek !== null ? sampleAt(cycle, peek % cycle.period) : null);
   function posAt(s: Sample | null) {
     return (id: string): Pt => {
       if (s) { const i = cycle!.index.get(id)! * 2; return { x: s.q[i]!, y: s.q[i + 1]! }; }
@@ -561,7 +570,7 @@ export function start() {
     drawGrid();
     placeOffer();
     $("#zoom-level").textContent = `${Math.round(view.k * 50)}%`;
-    if (s) {
+    if (s && sim) {
       const frac = s.t / cycle!.period;
       $("#sim-time").textContent = `${fmt(s.t, 2)} s${mainMotor(doc) ? ` · ${fmt(crankAngle(doc, s.angle), 0)}°` : ""}`;
       const scrub = $<HTMLInputElement>("#scrub");
@@ -636,6 +645,7 @@ export function start() {
     for (const b of document.querySelectorAll<HTMLElement>("[data-tool]")) b.classList.toggle("on", b.dataset.tool === tool);
     for (const c of commands) { const b = $<HTMLButtonElement>(`#cmdbar [data-act="${c.id}"]`); if (b) b.disabled = !canRun(c, undefined); }
     if (sim) drawGraph();
+    if (!$("#laws").hidden) timeline.draw();
     renderPanel();
     render();
   }
@@ -881,7 +891,7 @@ export function start() {
       delete g.law;
       if (v === "swing") g.swing = { angle: 60 * (Math.sign(g.rpm) || 1), program: defaultProgram() }; else { delete g.swing; g.rpm ||= 30; }
     });
-    if (m.law) return [...sourceField(m.id), kind, ...stepTable(m.law, "°", () => get().law!, `motore in ${pointOf(doc, m.pivot)!.name}`)];
+    if (m.law) return [...sourceField(m.id), kind, ...stepTable(m.id, m.law, "°", () => get().law!, `motore in ${pointOf(doc, m.pivot)!.name}`)];
     if (m.swing) return [...sourceField(m.id), kind, field("Corsa", m.swing.angle, "°", (n) => { get().swing!.angle = n; }, (n) => n !== 0 && Math.abs(n) <= 3600), ...programFields(m.swing.program, () => get().swing!.program)];
     return [...sourceField(m.id), kind,
       field("Velocità", Math.abs(m.rpm), "g/min", (n) => { get().rpm = n * (Math.sign(m.rpm) || 1); }, (n) => n > 0 && n <= 100000),
@@ -1096,7 +1106,7 @@ export function start() {
   }
   // --- movimenti voluti e attuatori ---------------------------------------------------------
   /** tratti di un movimento a posizioni: secondi, posizione a fine tratto, legge di moto. `choose` prende la posizione dal foglio */
-  function stepTable(law: MotionStep[], unit: "mm" | "°", get: () => MotionStep[], what: string, choose?: (i: number) => void, cam = false, path?: MMotion): Node[] {
+  function stepTable(id: string, law: MotionStep[], unit: "mm" | "°", get: () => MotionStep[], what: string, choose?: (i: number) => void, cam = false, path?: MMotion): Node[] {
     const T = lawTime(law), rules = path ? targetLaw(path) : [(t: number) => runLaw(law, t)], curves = rules.map((f) => Array.from({ length: 241 }, (_, i) => f((i / 240) * T * 0.999999).s)), pts = curves.flat(), hi = Math.max(1e-9, ...pts), lo = Math.min(0, ...pts), y = (v: number) => (76 - ((v - lo) / (hi - lo)) * 72).toFixed(2);
     let sum = 0;
     const edges = law.slice(0, -1).map((s) => { sum += s.time; const x = ((sum / T) * 360).toFixed(2); return `<line class="edge" x1="${x}" x2="${x}" y1="0" y2="80"/>`; }).join(""), chart = el("div");
@@ -1110,10 +1120,10 @@ export function start() {
       return withSteps(i, { step, exact: value, test, limit: atLimit });
     };
     law.forEach((s, i) => {
-      const still = s.to === (i ? law[i - 1]!.to : 0) && (s.y ?? 0) === (i ? law[i - 1]!.y ?? 0 : 0), kind = el("select", {}, ...(still ? [el("option", { value: s.profile, textContent: "Sosta" })] : PROFILES.map(([v, t]) => el("option", { value: v, textContent: t }))));
-      kind.value = s.profile; kind.disabled = still;
+      const still = s.to === (i ? law[i - 1]!.to : 0) && (s.y ?? 0) === (i ? law[i - 1]!.y ?? 0 : 0), blend = !path?.smooth && isBlend(law, i, "time"), kind = el("select", {}, ...(still || blend ? [el("option", { value: s.profile, textContent: still ? "Sosta" : "Raccordo" })] : PROFILES.map(([v, t]) => el("option", { value: v, textContent: t }))));
+      kind.value = s.profile; kind.disabled = still || blend;
       kind.setAttribute("aria-label", `Legge del tratto ${i + 1}: ${what}`);
-      kind.onchange = () => edit(() => { get()[i]!.profile = kind.value as Profile; });
+      kind.onchange = () => edit(() => { setProfile(get()[i]!, kind.value as Profile, !!path); });
       const rm = button("×", () => edit(() => { const l = get(), [x] = l.splice(i, 1) as [MotionStep]; if (cam) l[Math.max(0, i - 1)]!.time += x.time; })), aim = choose && button("⌖", () => choose(i), pick?.step === i ? "on" : "");
       rm.title = "Togli il tratto"; rm.setAttribute("aria-label", `Togli il tratto ${i + 1}: ${what}`); rm.disabled = law.length < 2;
       if (aim) { aim.title = "Prendi la posizione dal foglio"; aim.setAttribute("aria-label", `Prendi dal foglio la posizione del tratto ${i + 1}`); }
@@ -1132,7 +1142,43 @@ export function start() {
       l.splice(i, 0, { ...s, to: tidy((from(i) + s.to) / 2), ...(path ? { y: tidy((up(i) + (s.y ?? 0)) / 2) } : {}) });
     }));
     add.disabled = law.length >= 36;
-    return [chart.firstElementChild!, grid, el("div", { className: "actions" }, add), note(`${cam ? "Un giro della camma, 360°: allungando un tratto si accorcia il successivo. La durata la dà il motore" : `Ciclo di ${show(T)} s`}. Le posizioni si misurano da quella disegnata, che è la partenza: l'ultima deve essere ${path ? "0, 0" : "0"}${unit === "°" ? " o un numero intero di giri" : ""}. ${path?.smooth ? "Il punto passa per le posizioni senza fermarsi, quindi non ci sono soste." : "Un tratto che lascia uguale la posizione è una sosta."}`)];
+    return [chart.firstElementChild!, lawsButton(id), grid, el("div", { className: "actions" }, add), ...(path?.smooth ? [] : constFields(law, "time", { unit, rate: cam ? wantedRate(id, T) : 1, per: "s", keep: cam, path: !!path, change: (fn) => changeLaw(id, fn, cam) })), note(`${cam ? "Un giro della camma, 360°: allungando un tratto si accorcia il successivo. La durata la dà il motore" : `Ciclo di ${show(T)} s`}. Le posizioni si misurano da quella disegnata, che è la partenza: l'ultima deve essere ${path ? "0, 0" : "0"}${unit === "°" ? " o un numero intero di giri" : ""}. ${path?.smooth ? "Il punto passa per le posizioni senza fermarsi, quindi non ci sono soste." : "Un tratto che lascia uguale la posizione è una sosta."}`)];
+  }
+  /** quanti secondi di legge passano in un secondo vero: un movimento ricavato da una camma dura un giro */
+  function wantedRate(id: string, T: number): number {
+    const c = camOf(doc, doc.motions.find((m) => m.id === id)?.driver ?? ""), t = c && camPeriod(doc, c);
+    return t ? T / t : 1;
+  }
+  /** velocità e raccordi dei tratti a velocità costante, e avvisi della legge */
+  function constFields(law: LawStep[], mode: LawMode, o: { unit: "mm" | "°"; rate: number; per: string; keep: boolean; path: boolean; change: (fn: (d: Draft) => unknown) => boolean }): Node[] {
+    const out: Node[] = [], unit = `${o.unit}/${o.per}`, v = (x: number) => `${show(x * o.rate, 2)} ${unit}`, near = (a: number, b: number) => Math.abs(a - b) <= Math.abs(b) * 0.002;
+    law.forEach((s, i) => {
+      if (!isConst(law, i, mode)) return;
+      const inside = innerSides(law, i, mode), ways: [SpeedBy, string][] = [["span", "La durata del tratto"], ...(inside.length ? [["ease", "I raccordi interni"] as [SpeedBy, string]] : []), ["to", o.path ? "La posizione di arrivo" : "L'arrivo del tratto"]], by = ways.some(([w]) => w === speedBy) ? speedBy : "span";
+      out.push(el("h3", { textContent: `Tratto ${i + 1}, velocità costante` }), field("Velocità costante", constSpeed(law, i, mode) * o.rate, unit, (n) => {
+        const V = n / o.rate, [lo, hi] = speedRange(law, i, mode);
+        if (by === "ease" && (V < lo * 0.998 || V > hi * 1.002)) { toast(`Con questa durata e questa corsa si può andare da ${v(lo)} a ${v(hi)}. Per un altro valore cambia la durata o l'arrivo`); return false; }
+        if (by === "to" && liftGroup(law, i, mode).some((j) => j < 0 || isLocked(law, j, mode))) { toast("L'arrivo di questo tratto è la partenza del ciclo e non si sposta: cambia la durata"); return false; }
+        let got = V;
+        if (!o.change((d) => { got = setSpeed(d, i, V, by); })) return false;
+        if (!near(got, V)) toast(by === "to" ? `L'alzata non può scendere sotto zero: si arriva a ${v(got)}` : `Il tratto accanto non ha abbastanza spazio: si arriva a ${v(got)}`);
+      }, (n) => n > 0, `Velocità costante del tratto ${i + 1}`));
+      out.push(choice("Per ottenerla cambia", by, ways, (w) => { speedBy = w as SpeedBy; refresh(); }, (fn) => { fn(); }));
+      out.push(choice("Raccordi", s.join ? "join" : "own", [["join", "Nei tratti accanto"], ["own", "Dentro il tratto"]], (w) => o.change((d) => {
+        // la velocità scritta resta quella: cambia la durata
+        const V = constSpeed(d.law, i, d.mode), x = d.law[i]!;
+        if (w === "join") x.join = true; else { delete x.join; x.ease ??= 0.15; }
+        setSpeed(d, i, V, "span");
+      })));
+      if (inside.length) out.push(field("Raccordo interno", (s.ease ?? 0) * 100, "%", (n) => o.change((d) => { d.law[i]!.ease = n / 100; }), (n) => n >= 0 && n <= 50, `Raccordo interno del tratto ${i + 1}`));
+      if (s.join && inside.length) out.push(note(`${inside.length > 1 ? "Prima e dopo" : inside[0]! < 0 ? "Prima" : "Dopo"} non c'è un tratto che possa fare da raccordo: una sosta deve restare ferma. Lì il raccordo sta dentro il tratto.`));
+      if (inside.length && !s.ease) out.push(el("p", { className: "limit-note", textContent: "Senza raccordo la velocità cambia di colpo: c'è un urto." }));
+      const more = [...(canFit(law, i, mode) ? [button("Adatta i tratti accanto", () => edit(() => o.change((d) => fitBlends(d, i))))] : []), ...(inside.length ? [button("Separa i raccordi in tratti", () => edit(() => o.change((d) => detach(d, i))))] : [])];
+      if (more.length) out.push(el("div", { className: "actions" }, ...more));
+    });
+    for (const t of troubles(law, mode, o.path)) out.push(el("p", { className: "limit-note", textContent: t.kind === "jump" ? `Tra i tratti ${t.step + 1} e ${t.next + 1} la velocità salta di ${v(t.by)}: metti un tratto in mezzo.`
+      : t.kind === "bend" ? `Il tratto ${t.step + 1} fa da raccordo: il percorso si piega e si scosta dalla retta di ${fmt(t.by, 1)} mm.` : `Il tratto ${t.step + 1} fa da raccordo e va oltre le posizioni scritte di ${fmt(t.by, 2)} ${o.unit}. Accorcialo o dagli più corsa.` }));
+    return out;
   }
   /** da che cosa dipende un azionamento: dalla sua legge o da un movimento voluto. La scelta compare quando c'è un movimento */
   function sourceField(id: string): Node[] {
@@ -1200,12 +1246,12 @@ export function start() {
       return [h3("Traiettoria voluta"), choice("Primo azionamento", d, list, (v) => { releaseDriver(doc, v); get().driver = v; }),
         choice("Secondo azionamento", m.second ?? "", list, (v) => { releaseDriver(doc, v); if (v) get().second = v; else delete get().second; }),
         choice("Percorso", m.smooth ? "smooth" : "", [["", "Tratti dritti"], ["smooth", "Curva continua"]], (v) => { if (v) get().smooth = true; else delete get().smooth; }),
-        ...stepTable(m.law, "mm", () => get().law, name, aim, !!d && !!camOf(doc, d), m),
+        ...stepTable(m.id, m.law, "mm", () => get().law, name, aim, !!d && !!camOf(doc, d), m),
         ...(isDriving(m) ? motionDrivers(m).flatMap((x) => [h3(driverName(doc, x)), ...(camOf(doc, x) || !cycle ? derivedFields(x).slice(1) : [table(driveRows(driveSeries(doc, cycle, x)))])]) : []),
         ...(isDriving(m) && cycle ? fixFields(m) : []), remove("Togli traiettoria voluta")];
     }
     return [h3("Movimento voluto"), choice("Azionamento da ricavare", d, [["", "Nessuno (sospeso)"], ...sourceIds(doc).map((x): [string, string] => [x, driverName(doc, x)])], (v) => { releaseDriver(doc, v); get().driver = v; }),
-      ...stepTable(m.law, on.type === "slide" ? "mm" : "°", () => get().law, name, aim, !!d && !!camOf(doc, d)),
+      ...stepTable(m.id, m.law, on.type === "slide" ? "mm" : "°", () => get().law, name, aim, !!d && !!camOf(doc, d)),
       ...(d ? [h3(driverName(doc, d)), ...derivedFields(d).slice(1)] : []),
       remove("Togli movimento voluto")];
   }
@@ -1226,7 +1272,7 @@ export function start() {
   }
   function slideFields(id: string): Node[] {
     const get = () => doc.slides.find((x) => x.id === id)!, s = get(), derived = !!motionOf(doc, id);
-    return [...(derived ? derivedFields(id) : [...sourceField(id), ...stepTable(s.axis.law, "mm", () => get().axis.law, s.name)]), ...limitFields(s.axis, () => get().axis),
+    return [...(derived ? derivedFields(id) : [...sourceField(id), ...stepTable(s.id, s.axis.law, "mm", () => get().axis.law, s.name)]), ...limitFields(s.axis, () => get().axis),
       el("div", { className: "actions" }, button("Togli attuatore", () => { meant = true; edit(() => { doc.slides = doc.slides.filter((x) => x.id !== id); prune(doc); }); }))];
   }
   /** posizione voluta scelta con un clic sul foglio */
@@ -1262,7 +1308,7 @@ export function start() {
     }));
     if (!derived && !c.axis) out.push(field("Corsa", c.stroke, "mm", (n) => { get().stroke = n; }, (n) => n > 0),
       choice("Disegnato con", c.from, [["in", "Stelo dentro"], ["out", "Stelo fuori"]], (v) => { get().from = v === "out" ? "out" : "in"; }));
-    out.push(...jointList(c.id), h3(derived || c.axis ? "Movimento" : "Ciclo"), ...(derived ? derivedFields(c.id) : [...sourceField(c.id), ...(c.axis ? stepTable(c.axis.law, "mm", () => get().axis!.law, c.name) : programFields(c.program, () => get().program))]),
+    out.push(...jointList(c.id), h3(derived || c.axis ? "Movimento" : "Ciclo"), ...(derived ? derivedFields(c.id) : [...sourceField(c.id), ...(c.axis ? stepTable(c.id, c.axis.law, "mm", () => get().axis!.law, c.name) : programFields(c.program, () => get().program))]),
       ...(c.axis ? limitFields(c.axis, () => get().axis!) : []),
       el("div", { className: "actions" }, button("Inverti attacchi", () => edit(() => { const g = get(); [g.a, g.b] = [g.b, g.a]; })), button("Elimina", () => runCommand("delete"), "danger")));
     return out;
@@ -1373,11 +1419,11 @@ export function start() {
       return withSteps(i, { exact: value, test: (v) => v >= 0, limit: atLimit });
     };
     c.law.forEach((s, i) => {
-      const before = i ? c.law[i - 1]!.to : linear ? 0 : c.law[c.law.length - 1]!.to, still = s.to === before;
-      const kind = el("select", {}, ...(still ? [el("option", { value: s.profile, textContent: "Sosta" })] : PROFILES.map(([v, t]) => el("option", { value: v, textContent: t }))));
-      kind.value = s.profile; kind.disabled = still;
+      const before = i ? c.law[i - 1]!.to : linear ? 0 : c.law[c.law.length - 1]!.to, still = s.to === before, blend = isBlend(c.law, i, linear ? "line" : "loop");
+      const kind = el("select", {}, ...(still || blend ? [el("option", { value: s.profile, textContent: still ? "Sosta" : "Raccordo" })] : PROFILES.map(([v, t]) => el("option", { value: v, textContent: t }))));
+      kind.value = s.profile; kind.disabled = still || blend;
       kind.setAttribute("aria-label", `Legge del tratto ${i + 1}`);
-      kind.onchange = () => change((law) => { law[i]!.profile = kind.value as Profile; });
+      kind.onchange = () => change((law) => { setProfile(law[i]!, kind.value as Profile); });
       const rm = button("×", () => change((law) => { const [x] = law.splice(i, 1) as [MCamStep]; if (!linear) law[(i + n - 2) % (n - 1)]!.deg += x.deg; }));
       rm.title = linear ? "Togli il tratto" : "Togli il tratto: i suoi gradi passano al precedente"; rm.setAttribute("aria-label", `Togli il tratto ${i + 1}`); rm.disabled = n < 2;
       const deg = cell(s.deg, `${linear ? "Corsa" : "Gradi"} del tratto ${i + 1}`, (v, law) => {
@@ -1395,7 +1441,8 @@ export function start() {
       law.splice(i, 0, { ...s, to: (from + s.to) / 2 });
     }));
     add.disabled = n >= 36;
-    return [grid, el("div", { className: "actions" }, add), note(linear ? "L'alzata parte da zero e, finiti i tratti, resta all'ultimo valore. Un tratto che lascia uguale l'alzata è una sosta."
+    const T = camPeriod(doc, c), u = unit === "mm" ? "mm" : "°";
+    return [lawsButton(c.id), grid, el("div", { className: "actions" }, add), ...constFields(c.law, linear ? "line" : "loop", { unit: u, rate: T ? 360 / T : 1, per: T ? "s" : linear ? "mm" : "°", keep: !linear, path: false, change: (fn) => changeLaw(c.id, fn, !linear) }), note(linear ? "L'alzata parte da zero e, finiti i tratti, resta all'ultimo valore. Un tratto che lascia uguale l'alzata è una sosta."
       : `I tratti fanno sempre 360°: allungandone uno si accorcia il successivo. Un tratto che lascia uguale l'alzata è una sosta.`)];
   }
   /** misure ricavate dal profilo, con in evidenza quelle fuori dai limiti consigliati */
@@ -3161,6 +3208,7 @@ export function start() {
   function setMode(on: boolean) {
     closeMenu(); hideInfo();
     if (on && !cycle) { $("#issues-panel").hidden = false; toast("Il meccanismo non è ancora simulabile"); refresh(); return; }
+    if (on) { timeline.rest(); $("#laws").hidden = true; } else $("#laws").hidden = !lawsOpen;
     if (on !== sim) { sim = on; playing = on; time = 0; pending = null; if (on) { setTool("select"); sel.clear(); } }
     refresh();
     fit();
@@ -3212,6 +3260,50 @@ export function start() {
   const EMPTY: Partial<Record<Quantity, string>> = {
     stroke: "Il meccanismo non ha cilindri né attuatori.", rate: "Il meccanismo non ha cilindri né attuatori.", lift: "Il meccanismo non ha camme.", press: "Il meccanismo non ha camme.", mu: "L'angolo di trasmissione si calcola per quadrilateri e biella-manovella con un solo motore.",
   };
+  // --- finestra dei tratti --------------------------------------------------------------------
+  let lawsOpen = false;
+  /** modifica la legge di una camma, di un movimento o di un azionamento */
+  function changeLaw(id: string, fn: (d: Draft) => unknown, keep = true): boolean {
+    const c = camOf(doc, id);
+    if (c) return camEdit(id, (k) => (fn({ law: k.law, mode: k.linear ? "line" : "loop", keep, shift: (d) => { k.phase = tidyTurn(k.phase + d); } }) === false ? false : undefined));
+    const law = doc.motions.find((m) => m.id === id)?.law ?? doc.motors.find((m) => m.id === id)?.law ?? doc.slides.find((s) => s.id === id)?.axis.law ?? cylinderOf(doc, id)?.axis?.law;
+    return !!law && fn({ law, mode: "time", keep, shift: () => {} }) !== false;
+  }
+  const timeline = new Timeline($("#laws"), {
+    doc: () => doc, seen: sees, picked: () => sel, can: () => !!cycle, toast,
+    color: (l) => (l.kind === "motion" ? "var(--given)" : colorOf(l.id)),
+    pick: (l) => { if (pick) pick = null; if (!sel.has(l.target) || sel.size > 1) sel = new Set([l.target]); refresh(); },
+    degrees: () => { const m = mainMotor(doc); return m && m.rpm ? 6 * Math.abs(m.rpm) : null; },
+    begin: () => { const now = JSON.stringify(doc); lawDrag = { before: now, good: now }; },
+    live: (l, fn) => {
+      if (!lawDrag) return;
+      doc = JSON.parse(lawDrag.before) as MechDoc;
+      if (changeLaw(l.id, fn)) lawDrag.good = JSON.stringify(doc); else doc = JSON.parse(lawDrag.good) as MechDoc;
+      recomputeSoon();
+    },
+    end: (keep) => {
+      const { before } = lawDrag!;
+      lawDrag = null;
+      if (!keep || !respectSketches(JSON.parse(before) as MechDoc)) doc = JSON.parse(before) as MechDoc;
+      changed(before);
+      // anche se non è cambiato niente: durante il trascinamento i passi erano larghi
+      if (JSON.stringify(doc) === before) { recompute(); refresh(); }
+    },
+    apply: (l, fn) => edit(() => changeLaw(l.id, fn)),
+    peek: (t) => { peek = t; render(); },
+    close: () => showLaws(false), resized: () => fit(),
+  });
+  function showLaws(on: boolean) {
+    if (!on) timeline.rest();
+    lawsOpen = on;
+    $("#laws").hidden = !on;
+    refresh(); fit();
+  }
+  /** pulsante dei pannelli: apre la finestra sulla legge di quell'elemento */
+  const lawsButton = (id: string) => button("Modifica nel grafico…", () => { timeline.show(id); showLaws(true); }, "link");
+  // sul foglio si lavora sempre sulla posizione disegnata
+  stage.addEventListener("pointerdown", () => { if (peek !== null) timeline.rest(); }, true);
+
   function drawGraph() {
     if (!cycle) return;
     const q = graphQ.value as Quantity, of = QUANTITIES.find((x) => x.id === q)!.of;
@@ -3227,7 +3319,7 @@ export function start() {
     if (sim && playing && cycle) {
       time = (time + dt * Number($<HTMLSelectElement>("#sim-speed").value)) % cycle.period;
       render();
-    }
+    } else if (!sim) timeline.tick(dt * 0.5);
   }
   /** un errore del programma in Simula si dice, invece di lasciare il foglio fermo senza spiegazioni. Il messaggio resta fino al prossimo `refresh` */
   function simFault(e: ErrorEvent) {
@@ -3355,6 +3447,7 @@ export function start() {
     act("join", "Unisci", "Unisci aste e punti selezionati in un solo corpo rigido", JOIN, join, { keys: [{ key: "u" }], enabled: () => !sim && sel.size > 1 }),
     act("element", "Editor", "Apri l'elemento selezionato nell'Editor: quote e vincoli", `<path d="M3 15 L17 15M3 12v5M17 12v5"/><path d="M5 9 L15 4" stroke-width="4"/>`, () => { const l = pickedLink(), b = pickedBelt(); if (l) editElement(l); else if (b) editBelt(b.id); }, { keys: [{ key: "q" }], enabled: () => !sim && !!(pickedLink() ?? pickedBelt()) }),
     act("skeleton", "Scheletro", "Disegna o modifica lo scheletro di riferimento", `<path d="M3 17 L10 3 L17 17 Z" stroke-dasharray="3 2"/><circle cx="10" cy="12" r="3.4"/>`, () => editSkeleton(), { keys: [{ key: "k" }] }),
+    act("laws", "Tratti", "Apri o chiudi la finestra dei tratti: le leggi di camme e movimenti in fase, da trascinare", `<path d="M2 3 V17 H18"/><path d="M3 14 C7 14 6 6 10 6 H12 C15 6 14 14 18 14"/><circle cx="10" cy="6" r="1.7"/>`, () => showLaws(!lawsOpen), { keys: [{ key: "d" }] }),
     act("layers", "Livelli", "Apri o chiudi la finestra dei livelli: nomi, colori, cosa si vede", `<path d="M10 3 L18 7.5 L10 12 L2 7.5 Z"/><path d="M2 11 L10 15.5 L18 11M2 14 L10 18.5 L18 14"/>`, () => showLayerWindow($("#layers-window").hidden), { keys: [{ key: "l" }], enabled: () => true }),
     act("rotate", "Ruota", "Ruota di 90° (la selezione o tutto)", ICON.rotate90, () => transform((p) => ({ x: p.y, y: -p.x }), (a) => a - 90), { keys: [{ key: "r" }], enabled: any }),
     act("mirror-h", "Specchia ↔", "Specchia sinistra ↔ destra (la selezione o tutto)", ICON.mirrorH, () => transform((p) => ({ x: -p.x, y: p.y }), (a) => -a, true), { keys: [{ key: "h" }], enabled: any }),
@@ -3483,7 +3576,7 @@ export function start() {
     openMenu(e.clientX, e.clientY, name, !h ? sheetMenu(w, e) : many ? selectionMenu() : h.type === "point" ? pointMenu(h.p, w, e) : itemMenu(h, id, w, e));
   });
 
-  const LAYOUT = [{ name: "Cronologia", ids: ["undo", "redo"] }, { name: "Modifica", ids: ["duplicate", "delete"] }, { name: "Selezione", ids: ["select-all", "join", "element"] }, { name: "Riferimento", ids: ["skeleton", "layers"] }, { name: "Trasforma", ids: ["rotate", "mirror-h", "mirror-v"] }];
+  const LAYOUT = [{ name: "Cronologia", ids: ["undo", "redo"] }, { name: "Modifica", ids: ["duplicate", "delete"] }, { name: "Selezione", ids: ["select-all", "join", "element"] }, { name: "Riferimento", ids: ["skeleton", "laws", "layers"] }, { name: "Trasforma", ids: ["rotate", "mirror-h", "mirror-v"] }];
 
   let toastTimer = 0, said = "";
   /** avviso che si aggiunge al messaggio del comando, senza coprirlo */

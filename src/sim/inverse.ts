@@ -2,7 +2,7 @@
  * Dal movimento voluto ai comandi. Il ciclo si calcola con il movimento al posto dell'azionamento (system.ts): qui si legge
  * che cosa deve fare l'azionamento, si controlla che da solo basti a muovere il meccanismo e si ricava una sua legge semplice.
  */
-import { activeMotions, driverIds, driverName, type MechDoc, type MMotion, type MotionStep, motionDrivers, motionOf, pointOf, type Program, targetId, targetName } from "../model/doc";
+import { activeMotions, driverIds, driverName, type MechDoc, type MMotion, type MotionStep, motionDrivers, motionOf, pointOf, type Program, rampsOf, targetId, targetName } from "../model/doc";
 import { netSource } from "../model/chain";
 import type { Issue } from "./analysis";
 import { type CamMotion, camMotion, camReport, pressLimit } from "./cam";
@@ -176,7 +176,7 @@ export function fixDrive(doc: MechDoc, c: Cycle, motion: string): Fixed | string
       const exact = series.type === "motor" ? one + 360 * Math.round((near - one) / 360) : one;
       return Math.round(exact * 1e4) / 1e4 || 0;
     });
-    const law = w.law.map((x, i): MotionStep => ({ time: x.time, to: ends[i]!, profile: x.profile }));
+    const law = w.law.map((x, i): MotionStep => ({ time: x.time, to: ends[i]!, profile: x.profile, ...rampsOf(x) }));
     const m = out.motors.find((x) => x.id === id), y = out.cylinders.find((x) => x.id === id), z = out.slides.find((x) => x.id === id);
     if (m) m.law = law; else if (z) z.axis.law = law; else if (y?.axis) y.axis.law = law;
     else {
@@ -206,7 +206,7 @@ function fixCams(doc: MechDoc, w: MMotion): Fixed | string {
     const ends = steps.map((s) => { at += s; return m.law.at(at - 1e-6)[0]; }), low = Math.min(...ends), last = ends[ends.length - 1]!;
     k.phase = 0;
     const unit = c.mm ? m.unit : 1;
-    k.law = steps.map((deg, i) => ({ deg, to: Math.max(0, Math.round((Math.abs(ends[i]! - last) < 1e-5 ? last - low : ends[i]! - low) * unit * 1e4) / 1e4), profile: w.law[i]!.profile }));
+    k.law = steps.map((deg, i) => ({ deg, to: Math.max(0, Math.round((Math.abs(ends[i]! - last) < 1e-5 ? last - low : ends[i]! - low) * unit * 1e4) / 1e4), profile: w.law[i]!.profile, ...rampsOf(w.law[i]!) }));
   }
   out.motions = out.motions.filter((x) => x.id !== w.id);
   const g = computeCycle(out);

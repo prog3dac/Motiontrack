@@ -1,5 +1,6 @@
 /** Leggi di moto degli azionamenti: spostamento, velocità e accelerazione in funzione del tempo. */
 import { type MCylinder, type MechDoc, type MMotion, type MMotor, type MotionStep, motionOf, type Profile, type Program, working } from "../model/doc";
+import { type Axis, fineSpan, isStill, lawValue } from "./law";
 
 export interface Motion { s: number; v: number; a: number }
 
@@ -35,31 +36,21 @@ export function runProgram(p: Program, t: number): Motion {
 }
 
 export const lawTime = (law: MotionStep[]) => law.reduce((a, s) => a + s.time, 0);
-/** movimento a posizioni al tempo t. Si ripete; se non finisce dov'era partito, come un giro intero, ogni ciclo riparte da lì */
-export function runLaw(law: MotionStep[], t: number): Motion {
-  const T = lawTime(law), turns = Math.floor(t / T + 1e-12), base = turns * law[law.length - 1]!.to;
-  let u = Math.max(0, t - turns * T), from = 0;
-  for (const s of law) {
-    if (u < s.time) {
-      const h = s.to - from;
-      if (!h) break;
-      const [p, v, a] = profile(s.profile, u / s.time);
-      return { s: base + from + h * p, v: (h * v) / s.time, a: (h * a) / s.time ** 2 };
-    }
-    u -= s.time; from = s.to;
-  }
-  return { s: base + from, v: 0, a: 0 };
+/** movimento a posizioni al tempo t, in una coordinata. Si ripete; se non finisce dov'era partito, come un giro intero, ogni ciclo riparte da lì */
+export function runLaw(law: MotionStep[], t: number, c: Axis = "to"): Motion {
+  const T = lawTime(law), turns = Math.floor(t / T + 1e-12), end = law[law.length - 1]!, [s, v, a] = lawValue(law, Math.max(0, Math.min(T * (1 - 1e-15), t - turns * T)), c, "time");
+  return { s: turns * (c === "to" ? end.to : end.y ?? 0) + s, v, a };
 }
 
-/** durata del tratto più breve in cui ci si muove */
-export const moveTime = (law: MotionStep[]) => Math.min(...law.filter((s, i) => s.to !== (law[i - 1]?.to ?? 0) || (s.y ?? 0) !== (law[i - 1]?.y ?? 0)).map((s) => s.time));
+/** durata del tratto o del raccordo più breve in cui ci si muove */
+export const moveTime = (law: MotionStep[]) => Math.min(...law.flatMap((_, i) => (isStill(law, i, "time") ? [] : [fineSpan(law, i, "time")])));
 
 /** spostamento voluto al tempo t: una coordinata lungo la guida o attorno alla cerniera, due (X e Y) per una traiettoria */
 export function targetLaw(w: MMotion, law = w.law): ((t: number) => Motion)[] {
   if (w.on.type !== "path") return [(t) => runLaw(law, t)];
   const ys = law.map((s) => ({ ...s, to: s.y ?? 0 }));
-  // con la stessa legge nei due versi ogni tratto è dritto
-  return w.smooth ? [spline(law), spline(ys)] : [(t) => runLaw(law, t), (t) => runLaw(ys, t)];
+  // con la stessa legge nei due versi ogni tratto è dritto, tranne quelli che fanno da raccordo
+  return w.smooth ? [spline(law), spline(ys)] : [(t) => runLaw(law, t), (t) => runLaw(law, t, "y")];
 }
 /** curva chiusa per le posizioni, con velocità e accelerazione continue: polinomi di terzo grado nel tempo */
 function spline(law: MotionStep[]): (t: number) => Motion {
