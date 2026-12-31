@@ -109,7 +109,7 @@ nella direzione in cui si trova. Altrimenti la distanza entra tra i vincoli del 
 Massimi e minimi si cercano ogni mezzo grado, o ogni 1/720 della corsa. Lo spigolo che una legge a velocità costante lascia a fine salita conta come sottotaglio.
 
 Il vincolo agisce lungo la normale, quindi la sua forza è la spinta di contatto.
-Non ci sono attriti, né massa del rullo, e il contatto non si interrompe mai: una spinta negativa segnala il distacco, ma il moto resta quello della legge.
+Tra camma e rullo non c'è attrito, né massa del rullo, e il contatto non si interrompe mai: una spinta negativa segnala il distacco, ma il moto resta quello della legge.
 Nelle camme coniugate e a nervatura, dove la spinta sarebbe negativa, le forze si ricalcolano con il contatto opposto, che ha un altro punto e un'altra normale.
 Sugli spigoli delle leggi a velocità costante l'accelerazione è infinita e non viene contata.
 
@@ -183,13 +183,28 @@ Senza contorno valgono le regole che seguono.
 
 Un'asta di due punti ha massa uniforme, con la sua inerzia di rotazione. Gli estremi delle asole non contano e il materiale tolto non si sottrae. Se i punti sono allineati vale lo stesso, tra i due estremi: aggiungere un punto lungo
 l'asta non cambia le forze. Un corpo con punti non allineati è una piastra uniforme con il contorno dei punti esterni: contano il suo baricentro e la sua inerzia. Se il pezzo vero
-è distribuito in un altro modo, si lascia vuota la sua massa e si mettono masse concentrate sui punti. La gravità è 9,80665 m/s². Le cerniere e le guide sono senza attrito. La resistenza di un punto si oppone alla sua velocità e si annulla
+è distribuito in un altro modo, si lascia vuota la sua massa e si mettono masse concentrate sui punti. La gravità è 9,80665 m/s². Le cerniere e le guide sono senza attrito, se non lo si accende ([Attrito](#attrito)). La resistenza di un punto si oppone alla sua velocità e si annulla
 con continuità quando il punto si ferma. Con vincoli ridondanti le coppie e le spinte sono giuste, ma la ripartizione delle reazioni tra gli appoggi non è
 unica: si riporta quella di norma minima.
 
 Nei punti di cambio, con le aste allineate, un modello di aste perfettamente rigide dà reazioni che crescono senza limite. Quelle vere dipendono da giochi ed elasticità, che qui non ci sono.
 Entro 3° da un punto di cambio le forze si interpolano dai valori ai due lati, e un avviso nei risultati lo dice. Il punto si riconosce anche se cade tra due passi. Coppie e potenze non ne risentono; le reazioni massime
 sono quelle del resto del ciclo.
+
+### Attrito
+
+Vale la legge di Coulomb. In un perno di diametro d, con reazione N e velocità angolare relativa ω, la coppia sui due elementi è ∓ μ·N·d/2, contro ω. In una guida o in un'asola la forza è μ·N contro la velocità di scorrimento; quella opposta va all'elemento che porta la guida, nel punto di contatto.
+Su un supporto si gira rispetto al telaio, e gli elementi calettati sullo stesso albero premono insieme. Su un corsoio si gira rispetto al cursore. In un perno tra più aste ognuna striscia sulla prima.
+Il verso cambia con continuità quando la velocità scende sotto un millesimo della sua massima nel ciclo: da fermo l'attrito è zero.
+
+N dipende dall'attrito e l'attrito da N. Per ogni posizione si cerca x = g(x), con x reazioni in tutti i contatti e g quelle che risultano mettendo l'attrito di x: prima per sostituzione, al massimo 30 volte, poi con il metodo di Newton, con tolleranza relativa di 10⁻⁹.
+Se una soluzione non si trova, il meccanismo si **impunta**: in quella posizione i valori sono senza attrito e un avviso lo dice.
+
+La potenza persa è la somma di μ·N·(d/2)·|ω| e di μ·N·v. In un ciclo chiuso è uguale all'aumento della potenza media degli azionamenti: i test lo verificano su più di 20 esempi.
+
+### Smorzatori
+
+La forza è S = −c·dL/dt, con c = Cc quando L diminuisce e Ca quando aumenta, positiva se spinge. dL/dt si ricava dalle velocità dei due attacchi. La potenza persa è c·(dL/dt)².
 
 ### Molle
 

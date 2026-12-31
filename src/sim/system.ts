@@ -13,7 +13,7 @@ import { type CamContact, camMotion } from "./cam";
 import { looseMotions } from "./camlaw";
 import { cylinderDrive, type Motion, motorDrive, runLaw, targetLaw } from "./drive";
 
-type Vec = Float64Array;
+export type Vec = Float64Array;
 
 /** riga dello jacobiano: coppie (coordinata, derivata) */
 export interface Row {
@@ -21,6 +21,8 @@ export interface Row {
   owner: string | null;
   /** equazione di un albero in una trasmissione: agisce sul suo angolo, e non è una guida */
   shaft?: true;
+  /** riga di una guida o di un'asola: il punto che scorre */
+  guide?: string;
   /** riga del contatto di una camma */
   cam?: string;
   /** contatto opposto, per le camme che ne hanno due: prende il posto di `jac` quando la spinta cambia lato */
@@ -229,7 +231,7 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
         const R = Math.hypot(pt(sl.a).x - pt(sl.c!).x, pt(sl.a).y - pt(sl.c!).y);
         if (!(R > 1e-9)) continue;
         rows.push({
-          owner: sl.link,
+          guide: g.point, owner: sl.link,
           phi: (q) => ((q[p]! - q[c]!) ** 2 + (q[p + 1]! - q[c + 1]!) ** 2 - R * R) / (2 * R),
           jac: (q, _t, add) => { const ex = (q[p]! - q[c]!) / R, ey = (q[p + 1]! - q[c + 1]!) / R; add(p, ex); add(p + 1, ey); add(c, -ex); add(c + 1, -ey); },
           gamma: (_q, v) => -((v[p]! - v[c]!) ** 2 + (v[p + 1]! - v[c + 1]!) ** 2) / R,
@@ -241,7 +243,7 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
       const th = (g.on.angle * Math.PI) / 180, nx = -Math.sin(th), ny = Math.cos(th);
       const x0 = q0[p]!, y0 = q0[p + 1]!;
       rows.push({
-        owner: null,
+        guide: g.point, owner: null,
         phi: (q) => nx * (q[p]! - x0) + ny * (q[p + 1]! - y0),
         jac: (_q, _t, add) => { add(p, nx); add(p + 1, ny); },
       });
@@ -255,7 +257,7 @@ export function buildSystem(doc: MechDoc, change?: Override): System {
       // distanza dalla retta a–b uguale a quella disegnata (0 se il punto è sulla retta)
       const h = sl ? 0 : (dx0 * (q0[p + 1]! - q0[a + 1]!) - dy0 * (q0[p]! - q0[a]!)) / L;
       rows.push({
-        owner: on.link,
+        guide: g.point, owner: on.link,
         phi: (q) => ((q[b]! - q[a]!) * (q[p + 1]! - q[a + 1]!) - (q[b + 1]! - q[a + 1]!) * (q[p]! - q[a]!)) / L - h,
         jac: (q, _t, add) => {
           const dx = q[b]! - q[a]!, dy = q[b + 1]! - q[a + 1]!, rx = q[p]! - q[a]!, ry = q[p + 1]! - q[a + 1]!;

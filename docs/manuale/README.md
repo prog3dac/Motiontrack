@@ -1,9 +1,9 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.53.0**.
+Aggiornato alla versione **0.54.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
-Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
+Può anche cercare il meccanismo che segue una traiettoria. Non calcola deformazioni, e non controlla se le aste si urtano.
 
 ## Convenzioni
 
@@ -31,6 +31,7 @@ La sezione **Disegna** contiene gli elementi:
 | Cilindro | C | Si trascina dall'attacco della camicia a quello dello stelo |
 | Attuatore lineare | X | Un clic su un corsoio a guida fissa lo motorizza (un altro clic toglie l'attuatore). Trascinando tra due punti si disegna un elettrocilindro |
 | Molla | W | Si trascina da un attacco all'altro. Su un punto o su un'asta si aggancia, nel vuoto nasce un supporto a telaio. Vedi [Molle](#molle) |
+| Smorzatore | N | Si trascina da un attacco all'altro, come una molla. Vedi [Smorzatori](#smorzatori) |
 | Molla di torsione | O | Un clic su una cerniera attorno a cui gira un elemento. Vedi [Molle di torsione](#molle-di-torsione) |
 | Camma | E | Si trascina dal centro di rotazione al cedente; il tipo si sceglie nella palette |
 | Supporto a telaio | T | Incerniera un punto al telaio. Se è già un supporto lo seleziona e basta: si toglie dal suo pannello. Nel vuoto mette un supporto nuovo, che resta anche senza elementi. Vedi [Supporti, guide e corsoi](#supporti-guide-e-corsoi) |
@@ -775,13 +776,31 @@ In Simula compaiono coppia e potenza dei motori, coppia su ogni albero in una tr
 Il peso agisce verso il basso del foglio; si può togliere dal pannello Meccanismo.
 Se il meccanismo passa da posizioni con le aste allineate, come un parallelogramma, i massimi delle reazioni non considerano i 3° attorno a quelle posizioni: una nota nei risultati lo ricorda.
 
+### Attrito
+
+Nel pannello Meccanismo, sotto **Forze**, spunta **Attrito nei perni e nelle guide**. La sezione c'è quando il meccanismo ha un carico, una massa, una molla o uno smorzatore: senza forze non c'è niente che prema sui perni.
+
+| Dato | Significato |
+|---|---|
+| **Attrito nei perni μ** | Coefficiente d'attrito. La coppia che frena è μ × reazione × diametro / 2 |
+| **Diametro dei perni** | In mm, uguale per tutti |
+| **Attrito nelle guide μ** | Per corsoi e perni nelle asole. La forza che frena è μ × reazione |
+
+Valori indicativi, da sostituire con quelli del fornitore: 0,1 bronzo ingrassato, 0,15 boccole a secco, 0,002 cuscinetti volventi, 0,005 guide a ricircolo.
+
+- Per un punto diverso dagli altri scegli il punto e spunta **Valori diversi in questo punto**. Togliendo l'attrito del meccanismo se ne vanno anche questi, e un messaggio lo dice.
+- L'attrito cambia coppie, spinte e reazioni, **non il movimento**. In **Simula**, la sezione **Attrito e smorzatori** mostra lo sforzo massimo senza e con, l'energia persa in un ciclo e la potenza media.
+- Se l'attrito è tanto da **impuntare** il meccanismo, una nota dice in che posizione. Lì i valori sono calcolati senza attrito, perché nessuna spinta basterebbe a muoverlo.
+
+Non sono compresi: attrito dello stelo di cilindri e molle a gas, rotolamento dei rulli delle camme, rendimento di cinghie e ingranaggi, spunto da fermo. Un motore scelto su questi valori ha comunque bisogno di un margine.
+
 ## Molle
 
 Una molla unisce due punti e aggiunge una forza che dipende dalla loro distanza. **Cambia le forze, non il movimento**: se una camma perde il rullo l'app lo segnala, ma non lo fa saltare.
 
 1. Scegli **Molla** (tasto W) e trascina da un attacco all'altro. Almeno uno deve stare su un elemento che si muove.
 2. Nel pannello scegli il **Tipo** e scrivi i dati. Il diagramma mostra la forza secondo la lunghezza, il tratto usato nel ciclo e i limiti.
-3. In **Simula** leggi corsa e forza della molla e il confronto **Senza / Con** molle. Il grafico **Forza delle molle** ha una curva per molla; in quelli di coppia, spinta e potenza la curva tratteggiata è senza molle.
+3. In **Simula** leggi corsa e forza della molla e il confronto **Senza / Con** molle. Il grafico **Forza di molle e smorzatori** ha una curva per molla; in quelli di coppia, spinta e potenza la curva tratteggiata è senza molle.
 
 | Tipo | Dati | Forza nella posizione disegnata |
 |---|---|---|
@@ -810,6 +829,22 @@ Disegna il meccanismo nella posizione in cui la molla a gas è più lunga, perch
 
 Eliminando una molla se ne va anche il suo supporto, se non regge altro. Per copiarla scegli anche l'elemento a cui è attaccata.
 Le molle sono senza massa e senza attrito, che in quelle a gas vere si sente.
+
+### Smorzatori
+
+Uno smorzatore unisce due punti e frena il loro avvicinarsi o allontanarsi, in proporzione alla velocità. Scegli **Smorzatore** (tasto N) e trascina da un attacco all'altro.
+
+| Dato | Significato |
+|---|---|
+| **L1** lunghezza libera | Con lo stelo tutto fuori, in mm. È la distanza tra gli attacchi sul foglio |
+| **C** corsa | In mm |
+| **Cc** smorzamento in chiusura | N per ogni m/s mentre si accorcia: 100 N·s/m danno 10 N a 100 mm/s |
+| **Ca** smorzamento in apertura | N per ogni m/s mentre si allunga. Con 0 si apre libero |
+
+Uno smorzatore nuovo ha Cc e Ca a 100 N·s/m, un valore di esempio. Lucchetti, supporto che segue e avvisi su L1 e C sono quelli della molla a gas: disegna il meccanismo nella posizione in cui lo smorzatore è più lungo.
+Il pannello e **Simula** danno corsa, velocità e forza massima nei due versi. Come le molle, cambia le forze e non il movimento: non rallenta il meccanismo, dice quanto deve spingere di più il motore.
+
+La forza è proporzionale alla velocità. Un ammortizzatore industriale a fine corsa, che ha una forza quasi costante, non si descrive bene così.
 
 ### Molle di torsione
 
@@ -889,7 +924,7 @@ Gli altri problemi si possono risolvere in più modi, quindi la scelta resta a t
 - Le traiettorie sono sempre in primo piano, sopra elementi, nomi e quote. Si nascondono da **Mostra**.
 - Le frecce sui punti con traiettoria sono le velocità.
 - Il pannello Risultati riporta corsa e punti morti dei corsoi, massimi di velocità e accelerazione, oscillazione delle aste.
-- Il grafico mostra una grandezza alla volta: moto dei punti con traiettoria e delle aste, corsa e velocità di cilindri e attuatori, alzata, angolo di pressione e spinta delle camme, forza delle molle, coppia di quelle di torsione, angolo di trasmissione, coppie, spinte, potenze, reazioni.
+- Il grafico mostra una grandezza alla volta: moto dei punti con traiettoria e delle aste, corsa e velocità di cilindri e attuatori, alzata, angolo di pressione e spinta delle camme, forza di molle e smorzatori, coppia di quelle di torsione, angolo di trasmissione, coppie, spinte, potenze, reazioni.
 - L'angolo di trasmissione si calcola per quadrilateri e biella-manovella con un solo motore. Sotto 40° compare un avviso.
 - Se la manovella non può fare un giro completo, il motore inverte ai due fine corsa e un avviso ne riporta gli angoli.
 - Se un cilindro o un motore alternato non può finire la corsa, il meccanismo si ferma dove si blocca e torna indietro. L'avviso dice dopo quanti secondi.
@@ -906,8 +941,8 @@ Gli altri problemi si possono risolvere in più modi, quindi la scelta resta a t
 - Se lo stesso progetto è stato salvato anche da un'altra scheda, **Salva** non lo sovrascrive: crea una copia e lo dice.
 - Se la memoria del browser è piena, un avviso in basso resta finché le modifiche non sono al sicuro: da lì si esporta il file.
 - **Esporta disegno SVG** è in scala: un millimetro del meccanismo è un millimetro sul foglio.
-- **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, camme, percorso dell'asse dei rulli (`CAMME_ASSE_RULLO`), trasmissioni, cerniere, guide, traiettorie, quote, nomi e scheletro. I [denti veri](#denti-nel-dxf) degli ingranaggi sono sul layer `INGRANAGGI`. Contiene gli assi delle aste e, per gli elementi che ne hanno uno, il contorno sul layer `CONTORNI`; le molle sono sul layer `MOLLE`; le asole hanno il contorno vero.
-- **Esporta dati CSV** contiene tutto il ciclo, forze comprese se ci sono carichi o molle, con punto e virgola e virgola decimale, da aprire con Excel.
+- **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, camme, percorso dell'asse dei rulli (`CAMME_ASSE_RULLO`), trasmissioni, cerniere, guide, traiettorie, quote, nomi e scheletro. I [denti veri](#denti-nel-dxf) degli ingranaggi sono sul layer `INGRANAGGI`. Contiene gli assi delle aste e, per gli elementi che ne hanno uno, il contorno sul layer `CONTORNI`; molle e smorzatori sono sul layer `MOLLE`; le asole hanno il contorno vero.
+- **Esporta dati CSV** contiene tutto il ciclo, forze comprese se ci sono carichi, molle o smorzatori, con punto e virgola e virgola decimale, da aprire con Excel.
 
 ### Salvare in un file del computer
 

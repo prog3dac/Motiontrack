@@ -74,7 +74,10 @@ export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], tra
     const a = pos(r.a), b = pos(r.b), L = Math.hypot(b.x - a.x, b.y - a.y) || 1, ear = Math.min(3 * u, L * 0.18), h = 1.8 * u;
     /** punto a distanza `t` lungo la molla e `v` di lato */
     const at = (t: number, v: number): XY => ({ x: a.x + (t * (b.x - a.x) - v * (b.y - a.y)) / L, y: a.y + (t * (b.y - a.y) + v * (b.x - a.x)) / L });
-    if (r.type === "gas") {
+    if (r.type === "damp") {
+      const end = gasBody(r, L, ear), head = (ear + end) / 2;
+      poly("MOLLE", [at(end, -h), at(ear, -h), at(ear, h), at(end, h)]); line("MOLLE", a, at(ear, 0)); line("MOLLE", at(head, 0), b); line("MOLLE", at(head, -h * 0.8), at(head, h * 0.8));
+    } else if (r.type === "gas") {
       const end = gasBody(r, L, ear);
       poly("MOLLE", [at(ear, -h), at(end, -h), at(end, h), at(ear, h), at(ear, -h)]); line("MOLLE", a, at(ear, 0)); line("MOLLE", at(end, 0), b);
     } else poly("MOLLE", [a, at(ear, 0), ...Array.from({ length: 16 }, (_, i) => at(ear + ((i + 0.5) / 16) * (L - 2 * ear), i % 2 ? h : -h)), at(L - ear, 0), b]);

@@ -1,5 +1,5 @@
 /** Disegno del meccanismo in SVG. Coordinate in mm con Y verso il basso (−y del modello); i simboli hanno misura costante sullo schermo. */
-import { type MRef, type MLink, camMarks, corePoints, isDriving, linkOf, isCamBody, type MBelt, type MCam, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf, gasBody, springForce, springState } from "../model/doc";
+import { type MRef, type MLink, camMarks, corePoints, isDriving, linkOf, isCamBody, type MBelt, type MCam, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf, gasBody, hasRod, springForce, springState } from "../model/doc";
 import { arms, coil, deflection, torsionState, torsionTorque } from "../model/torsion";
 import { beltRatio, beltRun } from "../model/belts";
 import { leadOf } from "../model/motors";
@@ -213,7 +213,11 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const a = pos(r.a), b = pos(r.b), L = Math.hypot(b.x - a.x, b.y - a.y) || 1, turn = (Math.atan2(-(b.y - a.y), b.x - a.x) * 180) / Math.PI;
     const h = 9 * k, ear = Math.min(15 * k, L * 0.18), S = springForce(r, L), state = springState(r, L), slack = state === "slack", past = state === "short" || state === "long", w = f(1.8 * k), tint = tintOf(r.id)[0];
     let d = "";
-    if (r.type === "gas") {
+    if (r.type === "damp") {
+      // cilindro aperto con lo stantuffo sullo stelo, come nei simboli dei freni
+      const body = gasBody(r, L, ear), head = Math.max(ear * 0.9, Math.min(body - 2 * k, body - (r.l1 - L < r.c ? r.c - (r.l1 - L) : 0) * 0.9));
+      d = `<path class="m-coil-back" stroke-width="${f(6 * k)}" d="M0 0H${f(L)}"/><path class="m-coil" stroke-width="${f(2.2 * k)}" d="M0 0H${f(ear * 0.6)}M${f(body)} ${f(-7 * k)}H${f(ear * 0.6)}V${f(7 * k)}H${f(body)}M${f(head)} 0H${f(L)}"/><path class="m-coil" stroke-width="${f(3 * k)}" d="M${f(head)} ${f(-5 * k)}V${f(5 * k)}"/>`;
+    } else if (r.type === "gas") {
       // stelo dentro il corpo: il corpo resta lungo uguale
       const body = gasBody(r, L, ear);
       d = `<path class="m-coil" stroke-width="${f(3 * k)}" d="M${f(body)} 0H${f(L)}"/><rect class="m-barrel" stroke-width="${w}" x="${f(ear * 0.6)}" y="${f(-7 * k)}" width="${f(Math.max(1, body - ear * 0.6))}" height="${f(14 * k)}" rx="${f(3 * k)}"/><path class="m-coil" stroke-width="${w}" d="M0 0H${f(ear * 0.6)}"/>`;
@@ -227,7 +231,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     out.push(`<g class="m-spring${sel.has(r.id) ? " sel" : ""}${past ? " bad" : slack ? " slack" : ""}"${tint ? ` style="--spring:${tint}"` : ""} transform="translate(${f(a.x)} ${f(-a.y)}) rotate(${f(turn)})">${d}</g>`);
     let nx = -(b.y - a.y) / L, ny = (b.x - a.x) / L;
     if (nx < 0) { nx = -nx; ny = -ny; }
-    if (o.names !== false) out.push(`<text class="m-name m-spring-name" x="${f((a.x + b.x) / 2 + nx * 17 * k)}" y="${f(-((a.y + b.y) / 2 + ny * 17 * k) + 4 * k)}" font-size="${f(12.5 * k)}" stroke-width="${f(3.5 * k)}">${esc(r.name)} · ${state === "long" ? "oltre L1" : state === "short" ? (r.type === "gas" ? "a fine corsa" : "a pacco") : slack ? "scarica" : `${fmt(Math.abs(S), Math.abs(S) < 100 ? 1 : 0)} N`}</text>`);
+    if (o.names !== false) out.push(`<text class="m-name m-spring-name" x="${f((a.x + b.x) / 2 + nx * 17 * k)}" y="${f(-((a.y + b.y) / 2 + ny * 17 * k) + 4 * k)}" font-size="${f(12.5 * k)}" stroke-width="${f(3.5 * k)}">${esc(r.name)}${r.type === "damp" && state === "ok" ? "" : ` · ${state === "long" ? "oltre L1" : state === "short" ? (hasRod(r) ? "a fine corsa" : "a pacco") : slack ? "scarica" : `${fmt(Math.abs(S), Math.abs(S) < 100 ? 1 : 0)} N`}`}</text>`);
   }
   for (const t of shown(doc.torsions)) {
     const q = pos(t.at), bend = o.bend?.(t.id) ?? deflection(doc, t, pos), g = arms(doc, t, pos, bend), state = torsionState(t, bend), tint = tintOf(t.id)[0];
