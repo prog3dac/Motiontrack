@@ -449,18 +449,23 @@ const paint = (c: string | undefined) => (c ? ` style="stroke:${c}"` : "");
 const stripes = (c: string[], w: number, d: string, k: number, fill = false) => c.map((x, i) => `<path fill="${fill && !i ? x : "none"}" stroke="${x}" stroke-width="${f(w)}" stroke-linejoin="round" stroke-linecap="${i ? "butt" : "round"}"${i ? ` stroke-dasharray="${f(14 * k)} ${f((c.length - 1) * 14 * k)}" stroke-dashoffset="${f(-i * 14 * k)}"` : ""} d="${d}"/>`).join("");
 /** pieno appena tinto e contorno nei colori dei livelli */
 const tinted = (c: string[], w: number, d: string, k: number) => (c.length ? `<path class="m-tint" opacity="0.25" fill="${c[0]}" fill-rule="evenodd" d="${d}"/>${stripes(c, w, d, k)}` : "");
-/** pulegge e cinghia in scala. Una razza segue l'albero; un rinvio non ne ha */
-export function drawBelt(doc: MechDoc, b: MBelt, pos: (id: string) => Pt, k: number, on: boolean, hurt: boolean, spin?: RenderOptions["turn"], tint: string[] = []): string {
-  const run = beltRun(doc, b), m = b.module;
+/** rotazione di ogni ruota rispetto al disegno (null se niente la fa girare) e, per gli ingranaggi, angolo di un suo dente sul foglio */
+export function wheelAngles(doc: MechDoc, b: MBelt, pos: (id: string) => Pt, spin?: RenderOptions["turn"]): { turns: (number | null)[]; phases: number[] } {
   const turnAt = (w: MBelt["wheels"][number]): number | null => {
     const far = w.link && linkOf(doc, w.link)?.points.find((p) => p !== w.point);
     if (!far) return w.shaft ? spin?.(w.shaft) ?? null : null;
     const p0 = pointOf(doc, far)!, c0 = pointOf(doc, w.point)!, q = pos(w.point), now = pos(far);
     return Math.atan2(now.y - q.y, now.x - q.x) - Math.atan2(p0.y - c0.y, p0.x - c0.x);
   };
-  const phases = m ? gearPhases(doc, b, b.wheels.map(turnAt)) : [];
+  const turns = b.wheels.map(turnAt);
+  return { turns, phases: b.module ? gearPhases(doc, b, turns) : [] };
+}
+/** pulegge e cinghia in scala. Una razza segue l'albero; un rinvio non ne ha */
+export function drawBelt(doc: MechDoc, b: MBelt, pos: (id: string) => Pt, k: number, on: boolean, hurt: boolean, spin?: RenderOptions["turn"], tint: string[] = []): string {
+  const run = beltRun(doc, b), m = b.module;
+  const { turns, phases } = wheelAngles(doc, b, pos, spin);
   const wheels = b.wheels.map((w, i) => {
-    const q = pos(w.point), r = w.d / 2, turn = turnAt(w), rim = `M${f(r)} 0A${f(r)} ${f(r)} 0 1 0 ${f(-r)} 0A${f(r)} ${f(r)} 0 1 0 ${f(r)} 0Z`, spokes = turn !== null ? [0, 1, 2].map((i) => { const t = turn + Math.PI / 2 + (i * 2 * Math.PI) / 3; return `M0 0L${f(r * Math.cos(t))} ${f(-r * Math.sin(t))}`; }).join("") : "";
+    const q = pos(w.point), r = w.d / 2, turn = turns[i]!, rim = `M${f(r)} 0A${f(r)} ${f(r)} 0 1 0 ${f(-r)} 0A${f(r)} ${f(r)} 0 1 0 ${f(r)} 0Z`, spokes = turn !== null ? [0, 1, 2].map((i) => { const t = turn + Math.PI / 2 + (i * 2 * Math.PI) / 3; return `M0 0L${f(r * Math.cos(t))} ${f(-r * Math.sin(t))}`; }).join("") : "";
     if (m) return drawGear(q, r, m, w.z!, !!w.ring, phases[i]!, turn, k, tint);
     return `<g transform="translate(${f(q.x)} ${f(-q.y)})"><circle class="m-pulley" stroke-width="${f(1.4 * k)}"${paint(tint[0])} r="${f(r)}"/>${tinted(tint, 1.8 * k, rim, k)}${spokes ? `<path class="m-spoke" stroke-width="${f(1.2 * k)}" d="${spokes}"/>` : ""}</g>`;
   });

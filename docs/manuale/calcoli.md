@@ -255,6 +255,15 @@ i = ω₂ / ω₁ = − z₁ / z₂, con diametri primitivi d = m·z e interasse
 
 Con una corona interna i = + z₁ / z₂ e a = m·|z₁ − z₂| / 2. La circonferenza di testa disegnata ha diametro d + 2m, o d − 2m per una corona.
 
+**Denti nel DXF.** Con r = m·z / 2, α = 20° e raggio di base r_b = r·cos α, il fianco è l'evolvente: al raggio R il dente ha mezzo angolo
+
+ψ(R) = π / (2z) + inv α − inv(arccos(r_b / R)), con inv x = tan x − x
+
+Sul primitivo il dente è spesso π·m / 2, senza gioco. La testa arriva a r + m, o dove i due fianchi si incontrano. Il piede, a r − 1,25 m, è l'inviluppo di una dentiera con lo spigolo arrotondato di 0,38 m (ISO 53, profilo A) che rotola sul primitivo.
+Se r·sin²α ≥ m il raccordo arriva tangente al fianco; altrimenti lo attraversa, e il punto si cerca per bisezione: è il sottotaglio.
+In una corona il vano ha la forma del dente esterno, il fondo sta a r + 1,25 m con un raccordo di 0,25 m, o meno se il vano è stretto. La testa sta a r − m, ma non sotto r_b né sotto il raggio che toccherebbe il raccordo del pignone.
+Il contorno è una spezzata: con modulo 2 il profilo si scosta da quello esatto di pochi millesimi di millimetro.
+
 Gli interassi sono vincoli del disegno, risolti insieme alle quote tra i centri spostando il meno possibile. Poi le cerniere vanno al loro posto a piccoli passi, con i corpi rigidi: se in un passo il meccanismo non si chiude, la modifica si rifiuta.
 Modulo e denti non si ricavano mai dalla posizione dei supporti: sono dati, e l'interasse ne segue. Tra due supporti fissi a una distanza diversa da a non c'è soluzione e la modifica si rifiuta.
 
