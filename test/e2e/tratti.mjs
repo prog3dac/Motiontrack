@@ -126,6 +126,44 @@ await pull(node(laneOf, 0, "y"), 0, -12);
 const t1 = (await draft()).motions[0].law;
 assert.notEqual(t1[0].y, t0[0].y);
 assert.equal(t1[0].to, t0[0].to);
+
+// --- percorso nel piano: il punto si trascina in X e Y, i tempi restano ---
+const spot = (i) => `#laws .tl-plan [data-node="${i}"] .area`, path = async () => (await draft()).motions[0].law;
+await pull(spot(0), 14, -10, "Alt");
+let t2 = await path();
+assert.ok(t2[0].to > t1[0].to && t2[0].y > t1[0].y);
+assert.deepEqual(t2.map((s) => s.time), t1.map((s) => s.time));
+await shot("tratti-percorso");
+await page.keyboard.press("Control+z");
+assert.deepEqual(await path(), t1, "un solo annulla");
+// allineato in verticale con la partenza
+await pull(spot(0), 3, -10);
+near((await path())[0].to, 0);
+await page.keyboard.press("Control+z");
+// una sosta si sposta intera
+const dwell = t1.findIndex((s, i) => i && s.to === t1[i - 1].to && s.y === t1[i - 1].y);
+await pull(spot(dwell), 9, 6, "Alt");
+t2 = await path();
+assert.notEqual(t2[dwell].to, t1[dwell].to);
+assert.deepEqual([t2[dwell].to, t2[dwell].y], [t2[dwell - 1].to, t2[dwell - 1].y]);
+await page.keyboard.press("Control+z");
+// la partenza non si sposta; Esc annulla
+await pull(spot(t1.length - 1), 20, 20);
+assert.deepEqual(await path(), t1);
+{ const [x, y] = await mid(spot(0)); await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 20, y - 20, { steps: 3 }); await page.keyboard.press("Escape"); await page.mouse.up(); }
+assert.deepEqual(await path(), t1);
+// doppio clic: punto nuovo; Canc lo toglie e il punto del meccanismo resta
+{ const b = await page.locator('#laws .tl-plan [data-seg="1"]').boundingBox(); await page.mouse.dblclick(b.x + b.width / 2, b.y + b.height / 2); }
+assert.equal((await path()).length, t1.length + 1);
+await page.keyboard.press("Delete");
+assert.equal((await path()).length, t1.length);
+assert.equal((await draft()).motions.length, 1);
+await page.keyboard.press("Control+z"); await page.keyboard.press("Control+z");
+// frecce
+await page.mouse.click(...await mid(spot(0)));
+await page.keyboard.press("ArrowRight");
+assert.ok((await path())[0].to > t1[0].to);
+await page.keyboard.press("Control+z");
 await shot("tratti-traiettoria");
 
 // --- ogni esempio si apre, e la finestra sparisce in Simula ---

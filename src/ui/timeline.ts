@@ -33,6 +33,10 @@ export interface TimelineHost {
 type Row = { y: number; h: number; lo: number; hi: number };
 type Grab = { kind: "ruler" } | { kind: "node" | "step" | "bar" | "edge"; lane: Lane; group: LaneGroup; i: number; axis: Axis; /** fine del tratto sull'asse */ t: number; x: number; y: number; row: Row | undefined; rows: Row[]; on: boolean; tip: string; at: [number, number]; guide: number | null };
 
+/** scala del percorso: x e y in mm di foglio, con lo stesso ingrandimento */
+type Fit = { k: number; ox: number; oy: number };
+type Pull = { lane: Lane; i: number; /** si trascina il nodo, o si è premuto un tratto */ node: boolean; /** punto della legge premuto */ u: number; x: number; y: number; fit: Fit; on: boolean; tip: string; at: [number, number]; lines: [number | null, number | null] };
+
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const dec = (v: number, n = 2) => { const t = fmt(v, n); return t.includes(",") ? t.replace(/,?0+$/, "") : t; };
 
@@ -46,6 +50,9 @@ export class Timeline {
   private time = 0;
   playing = false;
   private grab: Grab | null = null;
+  private pull: Pull | null = null;
+  private fit: Fit = { k: 1, ox: 0, oy: 0 };
+  private plan: SVGSVGElement;
   private tap: { t: number; x: number; y: number } | null = null;
   private rows: Row[] = [];
   private x0 = 104; private x1 = 0;
@@ -55,13 +62,18 @@ export class Timeline {
   private bar: HTMLElement;
 
   constructor(private root: HTMLElement, private host: TimelineHost) {
-    root.innerHTML = `<div class="tl-bar"></div><div class="tl-body"><svg tabindex="0" role="application" aria-label="Grafici dei tratti. Le frecce spostano il nodo scelto, Canc lo toglie"></svg></div>`;
-    this.svg = root.querySelector("svg")!; this.bar = root.querySelector(".tl-bar")!;
+    root.innerHTML = `<div class="tl-bar"></div><div class="tl-main"><div class="tl-body"><svg tabindex="0" role="application" aria-label="Grafici dei tratti. Le frecce spostano il nodo scelto, Canc lo toglie"></svg></div><svg class="tl-plan" tabindex="0" role="application" aria-label="Percorso della traiettoria. Le frecce spostano il nodo scelto, Canc lo toglie" hidden></svg></div>`;
+    this.svg = root.querySelector("svg")!; this.plan = root.querySelector(".tl-plan")!; this.bar = root.querySelector(".tl-bar")!;
     this.svg.addEventListener("pointerdown", (e) => this.down(e));
     this.svg.addEventListener("pointermove", (e) => this.move(e));
     this.svg.addEventListener("pointerup", () => this.up(true));
     this.svg.addEventListener("pointercancel", () => this.up(false));
     this.svg.addEventListener("keydown", (e) => this.key(e));
+    this.plan.addEventListener("pointerdown", (e) => this.planDown(e));
+    this.plan.addEventListener("pointermove", (e) => this.planMove(e));
+    this.plan.addEventListener("pointerup", () => this.planUp(true));
+    this.plan.addEventListener("pointercancel", () => this.planUp(false));
+    this.plan.addEventListener("keydown", (e) => this.key(e, true));
     let w = 0;
     new ResizeObserver(() => { if (this.svg.clientWidth !== w) { w = this.svg.clientWidth; if (!root.hidden) this.draw(); } }).observe(root);
   }
@@ -85,7 +97,7 @@ export class Timeline {
     const { host } = this, lanes = lanesOf(host.doc(), host.seen), picked = host.picked();
     // la corsia scelta segue la selezione sul foglio
     const now = lanes.find((l) => l.id === this.lane);
-    if (!this.grab && (!now || (picked.size && !picked.has(now.target)))) {
+    if (!this.grab && !this.pull && (!now || (picked.size && !picked.has(now.target)))) {
       const next = lanes.find((l) => picked.has(l.target)) ?? now ?? lanes[0];
       if (next && next !== now) { this.lane = next.id; this.step = 0; this.node = false; }
     }
@@ -135,6 +147,7 @@ export class Timeline {
   }
   private X = (t: number) => this.x0 + (t / this.group!.span) * (this.x1 - this.x0);
   private drawChart() {
+    this.drawPlan();
     const { svg, group: g, X } = this;
     if (!g) { svg.style.height = "60px"; svg.innerHTML = `<text class="g-text" x="16" y="34">Qui compaiono le leggi di camme, attuatori, motori a posizioni e movimenti voluti: aggiungine uno al foglio.</text>`; return; }
     const W = svg.clientWidth || 800, top = 30, act = this.active(), body = (this.root.querySelector(".tl-body") as HTMLElement).clientHeight - 6;
@@ -226,6 +239,100 @@ export class Timeline {
     svg.innerHTML = s;
   }
 
+  // --- percorso di una traiettoria ---------------------------------------------------------------
+  private at2 = (q: { to: number }): [number, number] => [q.to, ("y" in q && Number(q.y)) || 0];
+  /** vista X-Y della traiettoria scelta, accanto alle curve */
+  private drawPlan() {
+    const { plan, group: g } = this, l = this.active(), show = !!g && !!l?.path;
+    plan.toggleAttribute("hidden", !show);
+    if (!show) return;
+    const { law } = l, W = plan.clientWidth || 260, H = plan.clientHeight || 260, T = lawSpan(law), k0 = this.pull;
+    const pt = (u: number): [number, number] => [l.value(u, "to")[0], l.value(u, "y")[0]];
+    const seg = (i: number) => { const b = endOf(law, i), a = i ? endOf(law, i - 1) : 0, e = T * 1e-7, n = l.smooth || isBlend(law, i, l.mode) ? 24 : 1; return Array.from({ length: n + 1 }, (_, j) => pt(a + e + ((b - a - 2 * e) * j) / n)); };
+    const segs = law.map((_, i) => seg(i)), all = segs.flat();
+    // la scala resta ferma mentre si trascina
+    if (!k0) {
+      const xs = all.map((p) => p[0]), ys = all.map((p) => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), k = Math.min((W - 84) / Math.max(1, x1 - x0), (H - 72) / Math.max(1, y1 - y0));
+      this.fit = { k, ox: W / 2 - ((x0 + x1) / 2) * k, oy: H / 2 + 8 + ((y0 + y1) / 2) * k };
+    }
+    const { k, ox, oy } = this.fit, P = ([x, y]: [number, number]) => `${(ox + x * k).toFixed(1)} ${(oy - y * k).toFixed(1)}`, c = this.host.color(l);
+    let s = `<text class="tl-name" x="12" y="20" style="fill:${c}">${esc(l.name)}</text><text class="g-text" x="${W - 10}" y="20" text-anchor="end">X, Y in mm</text>`;
+    if (k0) { const [gx, gy] = k0.lines; if (gx !== null) s += `<line class="tl-guide" x1="${ox + gx * k}" x2="${ox + gx * k}" y1="26" y2="${H}"/>`; if (gy !== null) s += `<line class="tl-guide" x1="0" x2="${W}" y1="${oy - gy * k}" y2="${oy - gy * k}"/>`; }
+    const lines = segs.map((p) => `M${p.map(P).join("L")}`);
+    s += lines.map((d) => `<path class="tl-curve" stroke="${c}" d="${d}"/>`).join("");
+    if (!isStill(law, this.step, l.mode)) s += `<path class="tl-on" stroke-width="${this.node ? 2.6 : 5}" d="${lines[this.step]}"/>`;
+    s += lines.map((d, i) => `<path class="tl-hit" data-seg="${i}" d="${d}"/>`).join("");
+    // una sosta, o un punto in cui si ripassa, ha più numeri
+    const names = new Map<string, number[]>();
+    law.forEach((q, i) => { const key = this.at2(q).join(); names.set(key, [...(names.get(key) ?? []), i + 1]); });
+    // il nodo scelto sta sopra: così si prende anche dove ce ne sono altri
+    for (const i of [...law.keys()].filter((j) => j !== this.step).concat(this.step)) {
+      const p = this.at2(law[i]!), [x, y] = P(p).split(" "), on = this.node && i === this.step;
+      s += `<g class="tl-node${on ? " on" : ""}${this.stuck(l, i) ? " locked" : ""}" data-node="${i}" style="--c:${c}"><circle class="area" cx="${x}" cy="${y}" r="14"/><circle cx="${x}" cy="${y}" r="${on ? 6.5 : 4.5}"/></g>`;
+    }
+    for (const [key, n] of names) { const [x, y] = P(key.split(",").map(Number) as [number, number]).split(" ").map(Number) as [number, number]; s += `<text class="tl-val" x="${x + 9}" y="${y - 9}">${n.join(", ")}</text>`; }
+    const [mx, my] = P(pt(lawPoint(g, l, this.time))).split(" ");
+    s += `<circle class="tl-dot" style="fill:${c}" cx="${mx}" cy="${my}" r="4"/>`;
+    if (k0?.on && k0.tip) { const w = k0.tip.length * 6.8 + 16, x = Math.min(W - w - 4, Math.max(4, k0.at[0] - w / 2)), ty = Math.max(2, k0.at[1] - 44); s += `<g pointer-events="none"><rect class="tl-tip" x="${x}" y="${ty}" width="${w}" height="23" rx="6"/><text class="tl-tip-text" x="${x + w / 2}" y="${ty + 16}" text-anchor="middle">${esc(k0.tip)}</text></g>`; }
+    plan.innerHTML = s;
+  }
+  /** nodi che si spostano insieme: una sosta ne ha due */
+  private mates = (l: Lane, i: number) => (l.smooth ? [i] : liftGroup(l.law, i, l.mode));
+  /** è la partenza della traiettoria, o una sosta che la tocca */
+  private stuck = (l: Lane, i: number) => this.mates(l, i).some((j) => j < 0 || isLocked(l.law, j, l.mode));
+  private planDown(e: PointerEvent) {
+    const l = this.active(), t = (e.target as Element).closest<SVGElement>("[data-node], [data-seg]");
+    if (e.button || !l || !t || this.pull || this.grab) return;
+    e.preventDefault();
+    const r = this.plan.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, node = t.dataset.node !== undefined, i = Number(node ? t.dataset.node : t.dataset.seg), { k, ox, oy } = this.fit;
+    this.plan.focus({ preventScroll: true });
+    this.choose(l, i, node);
+    // punto del tratto più vicino a dove si è premuto
+    const a = i ? endOf(l.law, i - 1) : 0, w = endOf(l.law, i) - a;
+    let u = a, best = Infinity;
+    if (!node) for (let j = 1; j < 100; j++) { const v = a + (w * j) / 100, d = Math.hypot(ox + l.value(v, "to")[0] * k - x, oy - l.value(v, "y")[0] * k - y); if (d < best) { best = d; u = v; } }
+    if (node && this.stuck(l, i)) { this.host.toast("È la partenza della traiettoria: sta nella posizione disegnata e non si sposta"); return; }
+    this.plan.setPointerCapture(e.pointerId);
+    this.pull = { lane: l, i, node, u, x, y, fit: this.fit, on: false, tip: "", at: [x, y], lines: [null, null] };
+  }
+  private planMove(e: PointerEvent) {
+    const p = this.pull;
+    if (!p?.node) return;
+    const r = this.plan.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, { lane: l, i } = p, group = this.mates(l, i), from = this.at2(l.law[i]!), q = Timeline.rise(l);
+    if (!p.on) { if (Math.hypot(x - p.x, y - p.y) < 4) return; p.on = true; this.tap = null; this.host.begin(); }
+    p.at = [x, y];
+    const want = [from[0] + (x - p.x) / p.fit.k, from[1] - (y - p.y) / p.fit.k];
+    // allineamento con gli altri nodi, in orizzontale e in verticale
+    const to = ([0, 1] as const).map((c) => {
+      const free = Math.round(want[c]! / q) * q;
+      p.lines[c] = null;
+      if (!this.snap || e.altKey) return free;
+      let near = 7 / p.fit.k, v = free;
+      l.law.forEach((s, j) => { const o = this.at2(s)[c]; if (!group.includes(j) && Math.abs(o - want[c]!) < near) { near = Math.abs(o - want[c]!); v = p.lines[c] = o; } });
+      return v;
+    });
+    this.host.live(l, (f) => { lift(f, group, "to", to[0]!); lift(f, group, "y", to[1]!); });
+    p.tip = `X ${dec(to[0]!)} · Y ${dec(to[1]!)} mm`;
+    this.draw();
+  }
+  private planUp(keep: boolean) {
+    const p = this.pull;
+    this.pull = null;
+    if (!p) return;
+    if (p.on) { this.host.end(keep); this.draw(); return; }
+    if (!p.node && this.twice(p.x, p.y)) this.cut(p.lane, this.group!, p.u);
+  }
+  /** due clic ravvicinati nello stesso punto */
+  private twice(x: number, y: number): boolean {
+    const now = performance.now(), yes = !!this.tap && now - this.tap.t <= 450 && Math.hypot(x - this.tap.x, y - this.tap.y) <= 8;
+    this.tap = yes ? null : { t: now, x, y };
+    return yes;
+  }
+  /** aggiunge un nodo nel punto `u` della legge */
+  private cut(l: Lane, g: LaneGroup, u: number) {
+    this.host.apply(l, (f) => { const j = split(f, u, this.grain(l, g), l.path); if (j < 0) { this.host.toast(f.law.length >= 36 ? "Al massimo 36 tratti" : "Qui non c'è posto per un nodo nuovo"); return false; } this.step = j; this.node = true; });
+  }
+
   // --- mouse e tastiera ------------------------------------------------------------------------
   private pos(e: PointerEvent): [number, number] { const r = this.svg.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
   private scrub(x: number) {
@@ -238,7 +345,7 @@ export class Timeline {
   }
   private down(e: PointerEvent) {
     const g = this.group, [x, y] = this.pos(e);
-    if (e.button || !g || this.grab) return;
+    if (e.button || !g || this.grab || this.pull) return;
     const t = (e.target as Element).closest<SVGElement>("[data-ruler], [data-pick], [data-kind]"), d = t?.dataset;
     if (!d) return;
     e.preventDefault();
@@ -298,19 +405,16 @@ export class Timeline {
     if (k.on) { this.host.end(keep); this.draw(); return; }
     // il disegno si rifà a ogni pressione, quindi il doppio clic si riconosce qui: vale anche con il dito
     if (k.kind !== "step") return;
-    const now = performance.now();
-    if (!this.tap || now - this.tap.t > 450 || Math.hypot(k.x - this.tap.x, k.y - this.tap.y) > 8) { this.tap = { t: now, x: k.x, y: k.y }; return; }
-    this.tap = null;
-    const u = lawPoint(k.group, k.lane, ((k.x - this.x0) / (this.x1 - this.x0)) * k.group.span);
-    this.host.apply(k.lane, (f) => { const j = split(f, u, this.grain(k.lane, k.group), k.lane.path); if (j < 0) { this.host.toast(f.law.length >= 36 ? "Al massimo 36 tratti" : "Qui non c'è posto per un nodo nuovo"); return false; } this.step = j; this.node = true; });
+    if (this.twice(k.x, k.y)) this.cut(k.lane, k.group, lawPoint(k.group, k.lane, ((k.x - this.x0) / (this.x1 - this.x0)) * k.group.span));
   }
-  private key(e: KeyboardEvent) {
+  private key(e: KeyboardEvent, plan = false) {
     const l = this.active(), g = this.group, way = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] } as Record<string, [number, number]>)[e.key], del = e.key === "Delete" || e.key === "Backspace";
     if (e.key === "Escape" && this.grab) { e.stopPropagation(); this.up(false); return; }
+    if (e.key === "Escape" && this.pull) { e.stopPropagation(); this.planUp(false); return; }
     if (!l || !g || e.ctrlKey || e.metaKey || !(way || del)) return;
     // Canc e frecce qui valgono per il nodo, non per l'elemento scelto sul foglio
     e.preventDefault(); e.stopPropagation();
-    if (this.grab) return;
+    if (this.grab || this.pull) return;
     if (l.fixed) { this.host.toast(`${l.name}. ${l.fixed}`); return; }
     if (del) {
       if (!this.node) { this.host.toast("Scegli un nodo per toglierlo. Per togliere un tratto usa la × nella tabella"); return; }
@@ -318,6 +422,14 @@ export class Timeline {
       return;
     }
     const f10 = e.shiftKey ? 10 : e.altKey ? 0.1 : 1;
+    if (plan) {
+      // nel percorso le quattro frecce muovono il punto
+      if (this.stuck(l, this.step)) { this.host.toast("È la partenza della traiettoria: sta nella posizione disegnata e non si sposta"); return; }
+      const c: Axis = way![0] ? "to" : "y", v = this.at2(l.law[this.step]!)[way![0] ? 0 : 1] + (way![0] + way![1]) * f10 * Timeline.rise(l);
+      this.node = true;
+      this.host.apply(l, (f) => lift(f, this.mates(l, this.step), c, v));
+      return;
+    }
     this.host.apply(l, (f) => { if (way![0]) shiftEnd(f, this.step, way![0] * f10 * this.grain(l, g)); else lift(f, l.smooth ? [this.step] : liftGroup(f.law, this.step, f.mode), "to", f.law[this.step]!.to + way![1] * f10 * Timeline.rise(l)); });
   }
 }
