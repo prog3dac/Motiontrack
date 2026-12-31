@@ -531,7 +531,7 @@ svg[data-fixed] .tl-hit[data-kind] { cursor: default; }
 .spring-chart i { width: 9px; height: 9px; border-radius: 50%; background: var(--text); }
 .spring-chart .k-used { width: 16px; height: 4px; border-radius: 2px; background: var(--accent); margin-left: 10px; }
 .ideas { margin-top: 14px; }
-.ideas summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.ideas summary, #palette details summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 .lock { width: 28px; height: 28px; padding: 4px; display: grid; place-items: center; color: var(--muted); background: none; border-color: transparent; }
 .lock svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; }
 .lock.held { color: var(--accent); background: var(--accent-soft); }
@@ -586,3 +586,10 @@ svg[data-fixed] .tl-hit[data-kind] { cursor: default; }
   #report .r-legend b { font-weight: 400; color: var(--muted); margin-left: 2mm; }
   #report .swatch { display: inline-block; }
 }
+
+/* ricerca da 3 posizioni */
+#palette details h3 { margin: 10px 0 4px; font-size: 11.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.m-pose { stroke: var(--given); stroke-width: 5; stroke-linecap: round; opacity: .55; vector-effect: non-scaling-stroke; }
+.m-pose-end { fill: var(--sheet); stroke: var(--given); }
+.m-pose-n { fill: var(--given); text-anchor: middle; font-weight: 700; }
+.m-zone { fill: var(--given); fill-opacity: .06; stroke: var(--given); stroke-width: 1.4; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }

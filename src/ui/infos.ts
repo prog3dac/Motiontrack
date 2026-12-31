@@ -25,6 +25,12 @@ const RULES: Rule[] = [
   ["field", /^Nome$/, "Nome del progetto: è anche quello dei file esportati.", { panel: /Meccanismo/ }],
   ["field", /^Nome/, "Nome scritto sul foglio, nei risultati e nei file esportati. Due elementi dello stesso tipo non possono avere lo stesso nome."],
 
+  // --- ricerca da 3 posizioni
+  ["field", /^[XY]$/, "Posizione sul foglio dell'estremo pieno del pezzo, quello da cui hai cominciato a trascinare.", { section: /^Posizione \d/ }],
+  ["field", /^Angolo$/, "Direzione dall'estremo pieno a quello vuoto, in senso antiorario. 0° è verso destra.", { section: /^Posizione \d/ }],
+  ["field", /^Lunghezza del pezzo$/, "Distanza tra i due estremi: è la stessa nelle tre posizioni."],
+  ["field", /^Attacchi entro$/, "Quanto lontano dal pezzo possono stare le due cerniere che lo reggono. Più è grande, più soluzioni ci sono, ma servono staffe più lunghe."],
+
   // --- sfondo
   ["field", /^[XY]$/, "Posizione sul foglio dell'angolo in alto a sinistra dell'immagine.", { panel: /Immagine di sfondo/ }],
   ["field", /^Larghezza$/, "Larghezza dell'immagine sul foglio. L'altezza la segue, in proporzione. Se conosci una distanza dell'immagine conviene «Imposta la scala».", { panel: /Immagine di sfondo/ }],

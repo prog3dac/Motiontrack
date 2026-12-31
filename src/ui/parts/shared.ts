@@ -16,7 +16,7 @@ export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<
 export const parseNum = (s: string) => { const t = s.trim().replace("−", "-").replace(",", "."); return t === "" ? NaN : Number(t); };
 export const show = (n: number, dec = 3) => fmt(n, dec).replace(/,?0+$/, (m) => (m.startsWith(",") ? "" : m.replace(/0+$/, ""))).replace(/^$/, "0");
 
-export type Tool = "select" | "link" | "slot" | "cylinder" | "spring" | "damper" | "torsion" | "actuator" | "cam" | "ground" | "guide" | "motor" | "belt" | "gear" | "trace" | "curve" | "image" | "calibrate";
+export type Tool = "select" | "link" | "slot" | "cylinder" | "spring" | "damper" | "torsion" | "actuator" | "cam" | "ground" | "guide" | "motor" | "belt" | "gear" | "trace" | "curve" | "image" | "calibrate" | "pose" | "zone";
 export type Rail = "draw" | "tree" | "skeleton" | "ready" | "synth" | "variants" | "image";
 export type Hit = { type: "point"; p: MPoint } | { type: "link"; l: MLink } | { type: "cylinder"; c: MCylinder } | { type: "spring"; r: MSpring; at: Pt } | { type: "torsion"; t: MTorsion; at: Pt } | { type: "slot"; s: MSlot } | { type: "cam"; k: MCam } | { type: "belt"; b: MBelt } | null;
 
@@ -54,6 +54,8 @@ export const TOOLS: { id: Tool; name: string; key: string; icon: string; hint: s
 /** strumenti delle altre sezioni della palette */
 export const HINTS: Partial<Record<Tool, string>> = {
   curve: "Traiettoria: disegnala a mano libera, oppure fai clic sui punti per cui deve passare.",
+  pose: "Posizioni: trascina da un estremo all'altro del pezzo. Le posizioni che ci sono già si correggono trascinando gli estremi.",
+  zone: "Zona dei supporti: trascina un riquadro dove possono stare le cerniere a telaio.",
   image: "Sfondo: trascina l'immagine dove serve.",
   calibrate: "Scala: fai clic su due punti dell'immagine di cui conosci la distanza.",
 };
@@ -61,7 +63,7 @@ export const PROFILES: [Profile, string][] = [["cycloidal", "Cicloidale (dolce)"
 /** distanza entro cui un clic prende un elemento, in pixel */
 export const HIT = 13;
 export type Drag = { kind: "pan"; x: number; y: number } | { kind: "move"; ids: string[]; grab: string | null; start: Pt; before: string; orig: Map<string, Pt>; was: MechDoc; moved: boolean; /** perché non si può spostare */ no?: string; /** quote di una trasmissione, o raggio base bloccato, che hanno fermato lo spostamento */ tied?: string; /** elemento da scegliere da solo se era un semplice clic */ only?: string }
-  | { kind: "marquee"; keep: Set<string> } | { kind: "curve"; pts: Pt[] } | { kind: "image"; from: Pt; x: number; y: number; before: string } | { kind: "scrub"; id: string } | null;
+  | { kind: "marquee"; keep: Set<string> } | { kind: "curve"; pts: Pt[] } | { kind: "image"; from: Pt; x: number; y: number; before: string } | { kind: "scrub"; id: string } | { kind: "pose" } | null;
 /** un dato che le proposte fanno variare tra il valore più debole e il più forte */
 export interface Knob { sign: string; unit: string; weak: number; strong: number; log: boolean; wrong: string; set(d: MechDoc, v: number): void; drop(d: MechDoc): void }
 export type CamView = NonNullable<ReturnType<typeof camMotion>>;

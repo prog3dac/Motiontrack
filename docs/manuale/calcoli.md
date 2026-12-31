@@ -236,6 +236,19 @@ modo: stessa curva, stessi risultati. Il confronto è a punti equidistanti e non
 quale tratto della traiettoria le somiglia di più. I 60 migliori si affinano con il metodo di Nelder–Mead. Si scartano i biella-manovella con il punto di
 traccia quasi sul corsoio, che danno sempre una retta.
 
+## Ricerca da 3 posizioni
+
+Un attacco scelto sul pezzo occupa tre punti del foglio, uno per posizione: la sua asta può essere solo quella che ha il supporto nel centro della circonferenza per quei tre punti.
+Si provano circa mille attacchi attorno al pezzo e, al contrario, circa mille supporti nella zona permessa, da cui si ricava l'attacco. Si scartano le aste più corte di un decimo della
+lunghezza del pezzo o più lunghe di quattro volte. Ogni coppia di aste è un quadrilatero, provato con il motore su ognuna delle due.
+
+Un quadrilatero è valido se il motore raggiunge le posizioni 1, 2 e 3 girando sempre nello stesso verso e per meno di un giro, se biella e bilanciere restano dalla stessa parte nelle tre posizioni,
+e se lungo tutta la corsa l'angolo di trasmissione non scende sotto 30° (12° se non c'è di meglio). L'angolo peggiore è esatto: si ha agli estremi della corsa o con la manovella in linea con il telaio.
+
+La classifica somma (90° − trasmissione minima)/60°, 0,18 volte la somma di manovella, bilanciere e telaio divisa per la lunghezza del pezzo, e una penalità per corse del motore sotto 25° o sopra 150°.
+I migliori si affinano spostando gli attacchi, che poi si arrotondano a 1 mm (0,1 mm sotto i 100 mm di lunghezza). I supporti non si arrotondano, altrimenti le posizioni non sarebbero più esatte.
+Se i centri di rotazione tra le posizioni coincidono, entro lo 0,5% della lunghezza, si propone una cerniera semplice.
+
 ## Gradi di libertà
 
 Sono il numero di incognite meno il rango di J, senza azionamenti né movimenti voluti. A differenza della formula di Grübler, il conto è giusto anche con

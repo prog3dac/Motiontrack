@@ -228,6 +228,8 @@ export interface Parts {
   swatch: (y: MLayer) => HTMLSpanElement;
   eyeIcon: (on: boolean) => string;
   moveToNewLayer: () => void;
+  // --- poses.ts
+  poseTag: () => string;
   // --- tree.ts
   shaftMotion: (id: string) => string;
   // --- palettes.ts
