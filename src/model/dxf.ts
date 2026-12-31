@@ -1,4 +1,5 @@
 /** Esportazione DXF (R12, millimetri, scala 1:1): assi delle aste, cerniere, guide, traiettorie, quote. */
+import { arms, coil } from "./torsion";
 import { contourOf } from "./outline";
 import { camMarks, corePoints, isCamBody, type MechDoc, type MRef, dist, gasBody, guideOf, pointOf, slotEnds } from "./doc";
 import { beltRun } from "./belts";
@@ -78,6 +79,11 @@ export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], tra
     } else poly("MOLLE", [a, at(ear, 0), ...Array.from({ length: 16 }, (_, i) => at(ear + ((i + 0.5) / 16) * (L - 2 * ear), i % 2 ? h : -h)), at(L - ear, 0), b]);
     label("NOMI", at(L / 2, 3 * u), r.name);
   }
+  for (const t of doc.torsions) {
+    const o = pos(t.at), g = arms(doc, t, pos), on = (deg: number, r: number): XY => ({ x: o.x + r * Math.cos((deg * Math.PI) / 180), y: o.y + r * Math.sin((deg * Math.PI) / 180) });
+    poly("MOLLE", coil(t, g).map((p) => on(p.deg, p.r * u)));
+    label("NOMI", on((g.a + g.b) / 2 + 180, 12 * u), t.name);
+  }
   for (const p of doc.points) {
     if (ends.has(p.id)) continue;
     const q = pos(p.id), g = guideOf(doc, p.id);
@@ -101,6 +107,6 @@ export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], tra
     for (const q of doc.skeleton.nodes) if (q.mark) e.push(`0\nPOINT\n8\nSCHELETRO\n10\n${n(q.x)}\n20\n${n(q.y)}\n30\n0.0`);
   }
   for (const t of traces) if (t.length > 1) poly("TRAIETTORIE", t);
-  const names = [...LAYERS, ...(parts.length ? [["CONTORNI", 7] as const] : []), ...(doc.springs.length ? [["MOLLE", 92] as const] : [])], layers = names.map(([name, color]) => `0\nLAYER\n2\n${name}\n70\n0\n62\n${color}\n6\nCONTINUOUS`).join("\n");
+  const names = [...LAYERS, ...(parts.length ? [["CONTORNI", 7] as const] : []), ...(doc.springs.length || doc.torsions.length ? [["MOLLE", 92] as const] : [])], layers = names.map(([name, color]) => `0\nLAYER\n2\n${name}\n70\n0\n62\n${color}\n6\nCONTINUOUS`).join("\n");
   return `0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n70\n${names.length}\n${layers}\n0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n${e.join("\n")}\n0\nENDSEC\n0\nEOF\n`;
 }

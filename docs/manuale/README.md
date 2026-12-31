@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.47.0**.
+Aggiornato alla versione **0.48.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -31,6 +31,7 @@ La sezione **Disegna** contiene gli elementi:
 | Cilindro | C | Si trascina dall'attacco della camicia a quello dello stelo |
 | Attuatore lineare | X | Un clic su un corsoio a guida fissa lo motorizza (un altro clic toglie l'attuatore). Trascinando tra due punti si disegna un elettrocilindro |
 | Molla | W | Si trascina da un attacco all'altro. Su un punto o su un'asta si aggancia, nel vuoto nasce un supporto a telaio. Vedi [Molle](#molle) |
+| Molla di torsione | O | Un clic su una cerniera attorno a cui gira un elemento. Vedi [Molle di torsione](#molle-di-torsione) |
 | Camma | E | Si trascina dal centro di rotazione al cedente; il tipo si sceglie nella palette |
 | Supporto a telaio | T | Incerniera un punto al telaio. Se è già un supporto lo seleziona e basta: si toglie dal suo pannello. Nel vuoto mette un supporto nuovo, che resta anche senza elementi. Vedi [Supporti, guide e corsoi](#supporti-guide-e-corsoi) |
 | Corsoio su guida | G | Il punto scorre nell'asola o lungo l'asta che ha sotto, altrimenti su una guida fissa. Se è già un corsoio lo seleziona e basta. Nel vuoto mette una guida con un corsoio nuovo |
@@ -73,10 +74,10 @@ Il clic destro sceglie l'elemento sotto il puntatore e apre i suoi comandi. Se f
 
 | Dove | Comandi |
 |---|---|
-| Punto | Asta, cilindro o molla da lì; Mobile, Cerniera a telaio o Corsoio; motore (uno per albero), apri l'albero, attuatore lineare, Fisso, traiettoria; separa gli elementi uniti; elimina |
+| Punto | Asta, cilindro o molla da lì; molla di torsione, se lì gira un elemento; Mobile, Cerniera a telaio o Corsoio; motore (uno per albero), apri l'albero, attuatore lineare, Fisso, traiettoria; separa gli elementi uniti; elimina |
 | Asta | Editor, asta, cilindro o molla da lì, aggiungi un punto lì, motore, caletta o rendi folle, apri l'albero, duplica, elimina |
 | Cilindro, asola, camma | Inverti attacchi per il cilindro, Editor per l'asola, motore e albero per la camma; elimina |
-| Molla | Blocca o sblocca tutti i dati, elimina |
+| Molla | Blocca o sblocca tutti i dati, elimina; per quella di torsione anche inverti il verso |
 | Trasmissione, ingranaggi | Editor, aggiungi un centro o una ruota, elimina |
 | Più elementi | Unisci, duplica, ruota, specchia, sposta in un livello nuovo, elimina |
 | Riga della **Gerarchia** | I comandi dell'elemento, più isola, livello, nascondi o mostra: vedi [Gerarchia](#gerarchia) |
@@ -233,7 +234,7 @@ Accanto al nome di un albero c'è scritto se è **folle** o **con moto**, e da q
 - **Un clic** su una riga sceglie l'elemento sul foglio, con Maiusc lo aggiunge alla selezione. Scegliendolo sul foglio la sua riga si apre e si evidenzia. Il motore apre il pannello del suo albero.
 - Un meccanismo è un anello chiuso, quindi ogni elemento ha **una riga sola**, la più vicina al telaio. Dove il giro si richiude c'è un **richiamo** grigio con una freccia: un clic porta all'elemento vero.
 - **Cerca un elemento** lascia le righe con quel nome e i rami che le portano. La freccia a sinistra chiude un ramo.
-- Una **molla** sta sotto il suo supporto, o sotto l'elemento a cui è attaccata. Non porta altri elementi.
+- Una **molla** sta sotto il suo supporto, o sotto l'elemento a cui è attaccata. Non porta altri elementi. Una molla di torsione sta sotto il supporto della sua cerniera, o sotto l'elemento che spinge.
 - In fondo ci sono i corsoi su guida fissa e i pezzi non ancora collegati al telaio.
 
 Ogni riga ha i suoi pulsanti. Isola e occhio compaiono passando sopra la riga o scegliendola:
@@ -777,7 +778,33 @@ Le lunghezze sono in mm, le forze in N, la rigidezza in N/mm. Una molla nuova ha
 Disegna il meccanismo nella posizione in cui la molla a gas è più lunga, perché sul foglio è sempre tutta aperta.
 
 Eliminando una molla se ne va anche il suo supporto, se non regge altro. Per copiarla scegli anche l'elemento a cui è attaccata.
-Le molle sono senza massa e senza attrito, che in quelle a gas vere si sente. Mancano le molle di torsione.
+Le molle sono senza massa e senza attrito, che in quelle a gas vere si sente.
+
+### Molle di torsione
+
+Una molla di torsione sta su una cerniera e spinge un elemento a girare, rispetto al telaio o a un altro elemento. Come le altre cambia le forze, non il movimento.
+
+1. Scegli **Molla di torsione** (tasto O) e fai clic sulla cerniera. Se può stare tra elementi diversi un menu chiede tra quali; **Lavora tra** lo cambia dopo.
+2. In **Spinge** scegli il verso in cui fa girare l'elemento, orario o antiorario, poi scrivi i dati.
+3. In **Simula** leggi freccia e coppia nel ciclo e il confronto **Senza / Con** molle. Il grafico si chiama **Coppia delle molle di torsione**.
+
+| Dato | Significato |
+|---|---|
+| **αo** angolo libero | Angolo tra i due bracci a molla scarica. Serve al disegno: dice dove appoggia il braccio fisso, non cambia la coppia |
+| **αmax** freccia massima | Di quanti gradi si può caricare |
+| **K** rigidezza angolare | N·mm per ogni grado |
+| **α1** freccia angolare | Di quanti gradi è caricata nella posizione disegnata |
+
+La coppia è K × α1, in N·mm: 1000 N·mm sono 1 N·m, l'unità dei motori. Una molla nuova ha α1 e αmax adatti alla corsa; K è un valore di esempio, da sostituire con il tuo.
+Se il catalogo dà la coppia massima, K è quella coppia divisa per αmax.
+
+- Un braccio segue l'elemento, l'altro finisce con un cerchietto: è quello che appoggia sul telaio, o sull'altro elemento. **Direzione braccio fisso** dice a che angolo.
+- Se giri l'elemento cambia **α1** e il braccio fisso resta dov'è. Con α1 bloccata il braccio lo segue. Ruota e Specchia non la cambiano.
+- **Proposte** cerca α1, o K se α1 è bloccata, come per le altre molle. **Adatta αmax alla corsa** lascia almeno 10° di margine.
+
+**Avvisi.** Oltre αmax la molla diventa rossa. Se l'elemento va oltre l'angolo libero è scarica, non spinge e si sbiadisce. Su un elemento che fa giri interi un avviso dice che una molla vera si romperebbe.
+
+Eliminando uno dei suoi elementi se ne va anche la molla, e un messaggio lo dice. È senza massa e senza attrito, e l'app non controlla se il filo o il diametro stanno attorno al perno.
 
 ## Ricerca da traiettoria
 
@@ -817,7 +844,7 @@ Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori man
 - Le traiettorie sono sempre in primo piano, sopra elementi, nomi e quote. Si nascondono da **Mostra**.
 - Le frecce sui punti con traiettoria sono le velocità.
 - Il pannello Risultati riporta corsa e punti morti dei corsoi, massimi di velocità e accelerazione, oscillazione delle aste.
-- Il grafico mostra una grandezza alla volta: moto dei punti con traiettoria e delle aste, corsa e velocità di cilindri e attuatori, alzata, angolo di pressione e spinta delle camme, forza delle molle, angolo di trasmissione, coppie, spinte, potenze, reazioni.
+- Il grafico mostra una grandezza alla volta: moto dei punti con traiettoria e delle aste, corsa e velocità di cilindri e attuatori, alzata, angolo di pressione e spinta delle camme, forza delle molle, coppia di quelle di torsione, angolo di trasmissione, coppie, spinte, potenze, reazioni.
 - L'angolo di trasmissione si calcola per quadrilateri e biella-manovella con un solo motore. Sotto 40° compare un avviso.
 - Se la manovella non può fare un giro completo, il motore inverte ai due fine corsa e un avviso ne riporta gli angoli.
 - Se un cilindro o un motore alternato non può finire la corsa, il meccanismo si ferma dove si blocca e torna indietro. L'avviso dice dopo quanti secondi.

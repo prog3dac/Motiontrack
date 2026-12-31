@@ -100,6 +100,8 @@ export function buildTree(d: MechDoc): TreeNode[] {
     const foot = [r.a, r.b].find((p) => supports.has(p)), at = foot ?? [r.a, r.b].find((p) => bodiesAt(p).some((b) => placed.has(b.id))), on = foot ? supports.get(foot)! : at && placed.get(bodiesAt(at).find((b) => placed.has(b.id))!.id);
     put(on ? on.kids : roots, "spring", r.id, at ? { at } : {});
   }
+  // quella di torsione sta sotto il supporto della sua cerniera, o sotto l'elemento che spinge
+  for (const t of d.torsions) { const on = t.a === null ? supports.get(t.at) : placed.get(bodies(t.b)[0]?.id ?? ""); put(on ? on.kids : roots, "spring", t.id, { at: t.at }); }
   const used = usedPoints(d);
   for (const p of d.points) if (!placed.has(p.id) && !used.has(p.id)) put(roots, "point", p.id);
   return roots;

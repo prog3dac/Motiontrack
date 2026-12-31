@@ -4,6 +4,7 @@
  * I punti seguono gli elementi che uniscono; asole, camme, guide, motori e carichi seguono l'asta o il punto che li porta.
  */
 import { camOf, cylinderOf, guideLink, linkOf, linksAt, cylindersAt, type MechDoc, type MLayer, newId, pointOf, slotOf, springOf, springsAt, targetId, usedPoints } from "./doc";
+import { torsionOf, torsionsAt } from "./torsion";
 import { linksOn } from "./shafts";
 
 type Tagged = { id: string; layers?: string[] };
@@ -37,13 +38,13 @@ const led = (d: MechDoc) => new Set([...usedPoints(d), ...d.belts.flatMap((b) =>
 /** elementi che portano i loro livelli: aste, cilindri, molle, trasmissioni e punti che non appartengono a nessuno */
 export function carriers(d: MechDoc): Tagged[] {
   const used = led(d);
-  return [...d.links, ...d.cylinders, ...d.springs, ...d.belts, ...d.points.filter((p) => !used.has(p.id))];
+  return [...d.links, ...d.cylinders, ...d.springs, ...d.torsions, ...d.belts, ...d.points.filter((p) => !used.has(p.id))];
 }
 /** quello che porta i livelli di un elemento: l'asta per un'asola o una camma, gli elementi collegati per un punto */
 export function ownersOf(d: MechDoc, id: string): Tagged[] {
-  const slot = slotOf(d, id), one = linkOf(d, slot?.link ?? camOf(d, id)?.link ?? id) ?? cylinderOf(d, id) ?? springOf(d, id) ?? d.belts.find((b) => b.id === id);
+  const slot = slotOf(d, id), one = linkOf(d, slot?.link ?? camOf(d, id)?.link ?? id) ?? cylinderOf(d, id) ?? springOf(d, id) ?? torsionOf(d, id) ?? d.belts.find((b) => b.id === id);
   if (one) return [one];
-  const p = pointOf(d, id), at = [...linksAt(d, id), ...cylindersAt(d, id), ...springsAt(d, id), ...d.cams.filter((c) => c.point === id || c.pivot === id).map((c) => linkOf(d, c.link)!), ...d.belts.filter((b) => b.wheels.some((w) => w.point === id))];
+  const p = pointOf(d, id), at = [...linksAt(d, id), ...cylindersAt(d, id), ...springsAt(d, id), ...torsionsAt(d, id), ...d.cams.filter((c) => c.point === id || c.pivot === id).map((c) => linkOf(d, c.link)!), ...d.belts.filter((b) => b.wheels.some((w) => w.point === id))];
   return at.length ? [...new Set(at)] : p ? [p] : [];
 }
 /** livelli di un elemento */
@@ -60,6 +61,7 @@ export function visibleIds(d: MechDoc): Set<string> | null {
   for (const e of carriers(d)) if (on(e)) out.add(e.id);
   for (const l of d.links) if (out.has(l.id)) for (const p of l.points) out.add(p);
   for (const c of [...d.cylinders, ...d.springs]) if (out.has(c.id)) { out.add(c.a); out.add(c.b); }
+  for (const t of d.torsions) if (out.has(t.id)) out.add(t.at);
   for (const b of d.belts) if (out.has(b.id)) for (const w of b.wheels) out.add(w.point);
   for (const s of d.slots) if (out.has(s.link)) out.add(s.id);
   for (const c of d.cams) if (out.has(c.link)) { out.add(c.id); out.add(c.point); }
@@ -142,6 +144,7 @@ export function mechanisms(d: MechDoc, among: Tagged[] = carriers(d)): string[][
   const tie = (a: string, b: string) => up.set(root(a), root(b)), moving = (p: string) => pointOf(d, p)!.kind !== "ground";
   for (const l of d.links) for (const p of l.points) if (moving(p)) tie(l.id, p);
   for (const c of [...d.cylinders, ...d.springs]) for (const p of [c.a, c.b]) if (moving(p)) tie(c.id, p);
+  for (const t of d.torsions) { tie(t.id, t.b); if (t.a) tie(t.id, t.a); }
   for (const g of d.guides) { const l = guideLink(d, g); if (l) tie(g.point, l); }
   for (const c of d.cams) tie(c.point, c.link);
   // due trasmissioni sullo stesso albero si legano anche se è vuoto
@@ -152,7 +155,7 @@ export function mechanisms(d: MechDoc, among: Tagged[] = carriers(d)): string[][
 }
 /** divide un livello: il primo meccanismo ci resta, ogni altro va in un livello nuovo. I punti isolati non si spostano */
 export function splitLayer(d: MechDoc, layer: string): MLayer[] {
-  const mine = [...d.links, ...d.cylinders, ...d.springs, ...d.belts].filter((e) => layerIds(d, e).includes(layer));
+  const mine = [...d.links, ...d.cylinders, ...d.springs, ...d.torsions, ...d.belts].filter((e) => layerIds(d, e).includes(layer));
   return mechanisms(d, mine).slice(1).map((ids) => {
     const y = addLayer(d);
     putInLayer(d, ids, y.id, true);

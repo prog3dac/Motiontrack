@@ -3,6 +3,13 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.48.0 · 2026-12-31
+
+- **Molla di torsione** (tasto O): un clic su una cerniera, e spinge un elemento a girare rispetto al telaio o a un altro elemento. Cambia le forze, non il movimento.
+- I dati sono **αo** angolo libero, **αmax** freccia massima, **K** rigidezza angolare e **α1** freccia angolare, ognuno con il suo lucchetto. Il verso si sceglie in **Spinge**.
+- Girando l'elemento cambia α1 e il braccio fisso resta dov'è. Con α1 bloccata il braccio lo segue.
+- **Proposte** trova il valore che tiene il rullo appoggiato alla camma o che riduce coppia e spinta. In Simula c'è il grafico **Coppia delle molle di torsione**.
+
 ## 0.47.0 · 2026-12-31
 
 - **Molle** (tasto W) a compressione, a trazione e a gas, tra due punti del meccanismo. Cambiano le forze, non il movimento.

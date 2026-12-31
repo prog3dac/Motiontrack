@@ -198,7 +198,11 @@ Una molla tra i punti A e B, distanti L, applica ai due attacchi due forze ugual
 La freccia è f1 = Lo − L₀ a compressione e L₀ − Lo a trazione, con L₀ distanza degli attacchi nel disegno, e non scende sotto zero. A gas L1 = L₀.
 Fuori dai limiti la forza si calcola lo stesso e un avviso lo dice: una molla a pacco o a fine corsa fermerebbe il meccanismo vero. La potenza della molla è S·dL/dt e si ritrova, cambiata di segno, in quella degli azionamenti.
 
-Le proposte cercano un solo dato per volta. Per il contatto, con 18 bisezioni, il valore più debole che lascia una spinta minima pari al 10% di quella che mancava senza la molla; per lo sforzo, il minimo del massimo |coppia| o |spinta| nel ciclo, su 25 valori e poi per dimezzamenti attorno al migliore. Il risultato si arrotonda a due cifre dalla parte della molla più forte.
+Una molla di torsione dà all'elemento B la coppia T = K·α nel verso scelto, e a quello opposto, se non è il telaio, la coppia −T. La freccia è α = α1 − s·(Δθ_B − Δθ_A), con s = ±1 per il verso
+(antiorario positivo) e Δθ rotazione dalla posizione disegnata, contata anche oltre il giro. Se α < 0 la molla è scarica e T = 0; oltre αmax la coppia si calcola lo stesso e un avviso lo dice.
+La coppia entra nel calcolo come due forze opposte T/L sui due punti base del corpo, distanti L. La sua potenza è s·T·(ω_B − ω_A).
+
+Le proposte cercano un solo dato per volta. Per le molle di torsione è α1, fermata dove la freccia arriva ad αmax, o K. Per il contatto, con 18 bisezioni, il valore più debole che lascia una spinta minima pari al 10% di quella che mancava senza la molla; per lo sforzo, il minimo del massimo |coppia| o |spinta| nel ciclo, su 25 valori e poi per dimezzamenti attorno al migliore. Il risultato si arrotonda a due cifre dalla parte della molla più forte.
 
 ## Angolo di trasmissione
 
@@ -266,7 +270,7 @@ I test confrontano biella-manovella (40 e 120 mm, con disassamento 0, 10 e −30
 lo scarto massimo ammesso sulle posizioni è 0,0000001 mm.
 Per le forze confrontano la coppia del biella-manovella con il lavoro virtuale, il peso e la forza centrifuga di una manovella con le formule, la coppia J·α di un'asta
 accelerata, il peso, la forza centrifuga e l'inerzia di una piastra e la spinta di un cilindro con l'equilibrio dei momenti. Per la ricerca controllano che una curva nota si ritrovi entro il 2% della sua larghezza.
-Per le molle confrontano la spinta sul rullo di una camma con m·(g + a) più la forza della molla, e la potenza dell'azionamento con quella che la molla assorbe o restituisce, per i tre tipi.
+Per le molle confrontano la spinta sul rullo di una camma con m·(g + a) più la forza della molla, e la potenza dell'azionamento con quella che la molla assorbe o restituisce, per i tre tipi. Lo stesso confronto vale per quelle di torsione, verso il telaio e tra due aste.
 Per il parallelogramma controllano che coppia e reazioni restino regolari alle aste allineate. Provano anche varianti casuali degli esempi, che devono dare un moto valido o una spiegazione.
 Per le asole confrontano velocità e accelerazione angolare della leva con le formule del glifo oscillante, e gli angoli di arresto con quelli geometrici.
 Per le quote controllano fori, angoli e tangenze con i valori esatti, il rifiuto delle quote ripetute o incompatibili e che un elemento vincolato resti uguale trascinandone i punti.
