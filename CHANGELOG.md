@@ -3,6 +3,11 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.55.0 · 2026-12-31
+
+- **Relazione PDF…**, nel menu File: disegno, dati, leggi di moto, risultati e grafici su fogli A4, con le tue note. Scegli che cosa mettere, poi dalla stampa del browser la salvi in PDF.
+- **Video dell'animazione**, nel menu File: registra il ciclo in un file video, alla velocità scelta in Simula. Il formato è MP4 dove il browser lo sa scrivere, altrimenti WebM.
+
 ## 0.54.0 · 2026-12-31
 
 - **Attrito** nei perni e nelle guide: si accende nel pannello Meccanismo, sotto **Forze**, con i coefficienti e il diametro dei perni. Un punto può avere valori suoi, per esempio un cuscinetto. Se l'attrito impunta il meccanismo, i risultati dicono dove.

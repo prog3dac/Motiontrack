@@ -33,6 +33,9 @@
           <button data-act="export-dxf" title="Assi, cerniere, guide e traiettorie in scala 1:1, su layer separati, per AutoCAD e altri CAD">Esporta disegno DXF</button>
           <button data-act="export-csv" title="Posizioni, velocità e accelerazioni di tutto il ciclo, da aprire con Excel">Esporta dati CSV</button>
           <hr>
+          <button data-act="report" title="Disegno, dati, risultati e grafici su fogli A4, da stampare o salvare in PDF">Relazione PDF…</button>
+          <button data-act="export-video" title="L'animazione in un file video, con la velocità scelta in Simula">Video dell'animazione</button>
+          <hr>
           <button data-act="manual">Manuale d'uso…</button>
           <button data-act="news" title="Versione in uso e modifiche di ogni versione">Novità…</button>
           <button id="btn-install" title="Installa Motiontrack sul computer o sul tablet: si apre in una finestra sua, anche senza rete" hidden>Installa l'app…</button>
@@ -147,6 +150,12 @@
       <div id="news-body" class="news"></div>
     </div>
   </div>
+  <div id="report-dialog" class="overlay" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="report-title">
+      <header><h2 id="report-title">Relazione</h2><button data-act="close-dialog" class="icon" aria-label="Chiudi">✕</button></header>
+      <div id="report-body" class="report-body"></div>
+    </div>
+  </div>
   <div id="install-dialog" class="overlay" hidden>
     <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="install-title">
       <header><h2 id="install-title">Installa l'app</h2><button data-act="close-dialog" class="icon" aria-label="Chiudi">✕</button></header>
@@ -158,6 +167,10 @@
         <li><b>Firefox</b>: su computer può non offrire l'installazione; si usa la pagina come adesso, anche senza rete dopo la prima apertura.</li>
       </ul>
     </div>
+  </div>
+  <div id="video-bar" class="update-bar" role="status" hidden>
+    <span></span>
+    <button data-act="export-video">Annulla</button>
   </div>
   <div id="update-bar" class="update-bar" role="status" hidden>
     <span>È pronta una versione nuova di Motiontrack.</span>

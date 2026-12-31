@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.54.0**.
+Aggiornato alla versione **0.55.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola deformazioni, e non controlla se le aste si urtano.
@@ -943,6 +943,8 @@ Gli altri problemi si possono risolvere in più modi, quindi la scelta resta a t
 - **Esporta disegno SVG** è in scala: un millimetro del meccanismo è un millimetro sul foglio.
 - **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, camme, percorso dell'asse dei rulli (`CAMME_ASSE_RULLO`), trasmissioni, cerniere, guide, traiettorie, quote, nomi e scheletro. I [denti veri](#denti-nel-dxf) degli ingranaggi sono sul layer `INGRANAGGI`. Contiene gli assi delle aste e, per gli elementi che ne hanno uno, il contorno sul layer `CONTORNI`; molle e smorzatori sono sul layer `MOLLE`; le asole hanno il contorno vero.
 - **Esporta dati CSV** contiene tutto il ciclo, forze comprese se ci sono carichi, molle o smorzatori, con punto e virgola e virgola decimale, da aprire con Excel.
+- **Relazione PDF…** prepara fogli A4 con disegno, dati, risultati e grafici, sempre con i colori chiari. Scegli le parti e i grafici, scrivi se vuoi delle note e premi **Stampa o salva in PDF…**: nella finestra di stampa scegli «Salva come PDF». Il disegno è quello che vedi, con i livelli accesi e nella posizione del momento, adattato al foglio: **non è in scala**. Le leggi di camme, cilindri e motori sono elencate tratto per tratto. Le note non si salvano nel progetto.
+- **Video dell'animazione** registra il ciclo intero, 1280 × 720, alla velocità scelta in **Simula**. I cicli corti si ripetono fino ad almeno 4 secondi; oltre 60 secondi il video si ferma, e conviene una velocità più alta. La registrazione dura quanto il video: tieni aperta la scheda, perché in secondo piano il browser rallenta. **Annulla** la ferma senza salvare, e si ferma da sola se modifichi il meccanismo. Il file è MP4 dove il browser lo sa scrivere, altrimenti WebM.
 
 ### Salvare in un file del computer
 
