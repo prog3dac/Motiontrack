@@ -2,7 +2,7 @@
  * Sistema il disegno dopo che si sono spostati dei punti: gli elementi vincolati del tutto e quelli con asole restano rigidi,
  * quelli vincolati in parte rispettano le loro quote, i perni restano nelle asole e i corsoi sulla loro guida. Le altre aste si adattano.
  */
-import { hasOutline, mergedInto, camOf, corePoints, degrees, guideOf, isCamBody, linksAt, type MechDoc, type MLink, type MShaft, guideLink, linkOf, pointOf, slotOf, slotsOf } from "../model/doc";
+import { cylinderFoot, hasOutline, mergedInto, camOf, corePoints, degrees, guideOf, isCamBody, linksAt, type MechDoc, type MLink, type MShaft, guideLink, linkOf, pointOf, slotOf, slotsOf } from "../model/doc";
 import { linksOn } from "../model/shafts";
 import { slotPath } from "../model/slots";
 import { camMotion, followerOf } from "./cam";
@@ -83,6 +83,9 @@ export function settle(before: MechDoc, doc: MechDoc, moved: ReadonlySet<string>
       into.push((x) => { const dx = x[b]! - x[a]!, dy = x[b + 1]! - x[a + 1]!; return [x[p]! - x[a]! - al * dx + be * dy, x[p + 1]! - x[a + 1]! - al * dy - be * dx]; });
     }
   }
+  // un cilindro con la lunghezza bloccata è come un'asta quotata. Se ha un attacco tutto suo, dopo lo sposta `holdCylinders`
+  const stiff = doc.cylinders.filter((c) => c.length !== undefined && known(c.a) && known(c.b) && !cylinderFoot(doc, c, before));
+  for (const c of stiff) { const a = at(c.a), b = at(c.b); (held.has(c.a) && held.has(c.b) ? whole : rows).push((x) => [Math.hypot(x[b]! - x[a]!, x[b + 1]! - x[a + 1]!) - c.length!]); }
   for (const g of doc.guides) {
     const p = at(g.point);
     if (g.on.type === "slot") {
@@ -117,7 +120,7 @@ export function settle(before: MechDoc, doc: MechDoc, moved: ReadonlySet<string>
   // si muove solo quello che è collegato, passando per vincoli e aste, ai punti spostati
   const res = (x: Float64Array) => rows.flatMap((r) => r(x)), all = (x: Float64Array) => [...rows, ...whole].flatMap((r) => r(x));
   const size = Math.max(1, ...doc.links.map((l) => { const [a, b] = basePair(doc, l.id); return Math.hypot(pointOf(doc, a)!.x - pointOf(doc, b)!.x, pointOf(doc, a)!.y - pointOf(doc, b)!.y); }));
-  const inRow = new Set(doc.links.flatMap((l) => (rigid.has(l.id) || partial.has(l.id) || slotsOf(doc, l.id).length ? l.points : [])).concat(doc.guides.filter((g) => guideLink(doc, g)).map((g) => g.point)));
+  const inRow = new Set(doc.links.flatMap((l) => (rigid.has(l.id) || partial.has(l.id) || slotsOf(doc, l.id).length ? l.points : [])).concat(doc.guides.filter((g) => guideLink(doc, g)).map((g) => g.point), stiff.flatMap((c) => [c.a, c.b])));
   const extra = Array.from({ length: total - doc.points.length * 2 }, (_, i) => doc.points.length * 2 + i);
   const movable = (hold: ReadonlySet<string>) => doc.points.flatMap((p) => (inRow.has(p.id) && (p.kind !== "ground" || moved.has(p.id)) && !p.locked && !hold.has(p.id) ? [at(p.id), at(p.id) + 1] : [])).concat(extra);
   const inside = (x: Float64Array) => doc.guides.every((g) => {

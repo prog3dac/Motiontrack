@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.48.0**.
+Aggiornato alla versione **0.49.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -76,7 +76,7 @@ Il clic destro sceglie l'elemento sotto il puntatore e apre i suoi comandi. Se f
 |---|---|
 | Punto | Asta, cilindro o molla da lì; molla di torsione, se lì gira un elemento; Mobile, Cerniera a telaio o Corsoio; motore (uno per albero), apri l'albero, attuatore lineare, Fisso, traiettoria; separa gli elementi uniti; elimina |
 | Asta | Editor, asta, cilindro o molla da lì, aggiungi un punto lì, motore, caletta o rendi folle, apri l'albero, duplica, elimina |
-| Cilindro, asola, camma | Inverti attacchi per il cilindro, Editor per l'asola, motore e albero per la camma; elimina |
+| Cilindro, asola, camma | Blocca tutte le misure e inverti attacchi per il cilindro, Editor per l'asola, motore e albero per la camma; elimina |
 | Molla | Blocca o sblocca tutti i dati, elimina; per quella di torsione anche inverti il verso |
 | Trasmissione, ingranaggi | Editor, aggiungi un centro o una ruota, elimina |
 | Più elementi | Unisci, duplica, ruota, specchia, sposta in un livello nuovo, elimina |
@@ -463,6 +463,18 @@ cinque tempi: attesa, andata, sosta, ritorno, sosta finale. La legge di moto dic
 
 Per mettere in sequenza più cilindri si usano le attese, con cicli della stessa durata. L'esempio «Cilindri in sequenza» fa A+ B+ B− A−, e il
 grafico «Corsa cilindri e attuatori» mostra le fasi.
+
+### Bloccare le misure di un cilindro
+
+Nel pannello di un cilindro, o di un attuatore tra due punti, **lunghezza** e **corsa** hanno un lucchetto. Serve quando il cilindro è già scelto a catalogo e si cerca dove montarlo.
+**Blocca tutte le misure**, nel pannello o con il tasto destro, chiude i lucchetti insieme. Un dato bloccato si legge soltanto, e sul foglio il cilindro con la lunghezza bloccata mostra un lucchetto.
+
+- Con la **lunghezza** bloccata il cilindro resta lungo uguale mentre disegni. Se trascini un attacco, l'altro lo segue quando regge solo il cilindro, di solito il supporto; se trascini il supporto, il cilindro gira.
+- Se nessun attacco può seguire, perché è **Fisso**, scorre su una guida o porta altri elementi, il cilindro si comporta come un'asta quotata: si adattano le aste collegate, se non sono quotate. Se non basta la modifica non si fa, e un messaggio lo dice.
+- Con la lunghezza bloccata, **Disegnato con** porta lo stesso cilindro dall'altra parte della corsa: la lunghezza cresce o cala della corsa e il meccanismo si sposta con lui.
+- La **corsa** bloccata non cambia nemmeno con **Fissa**: se il movimento voluto ne chiede un'altra, un messaggio dice quale.
+- Per un attuatore la corsa da bloccare è la **Corsa utile**, tra i limiti dell'asse, quando è scritta. Vale anche per l'attuatore su guida, che non ha una lunghezza. La tabella del movimento resta libera: se supera la corsa utile compare un avviso.
+- In Simula il cilindro si allunga e si accorcia come sempre: la lunghezza bloccata è quella della posizione disegnata.
 
 ### Supporti, guide e corsoi
 

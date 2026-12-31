@@ -74,9 +74,9 @@ const RULES: Rule[] = [
   ["value", /^Margine su αmax$/, "Quanti gradi mancano al limite della molla. Se è negativo si rovinerebbe."],
 
   // --- aste, corpi e asole
-  ["field value", /^Lungh\. alla partenza$/, "Distanza tra i due attacchi nella posizione disegnata, da cui si misurano le posizioni della tabella."],
-  ["field value", /^Lungh\. chiuso$/, "Distanza tra i due attacchi con lo stelo tutto dentro. La lunghezza massima è questa più la corsa."],
-  ["field value", /^Lungh\. aperto$/, "Distanza tra i due attacchi con lo stelo tutto fuori. La lunghezza minima è questa meno la corsa."],
+  ["field value", /^Lungh\. alla partenza$/, "Distanza tra i due attacchi nella posizione disegnata, da cui si misurano le posizioni della tabella. Bloccata, non cambia quando trascini."],
+  ["field value", /^Lungh\. chiuso$/, "Distanza tra i due attacchi con lo stelo tutto dentro. La lunghezza massima è questa più la corsa. Bloccata, non cambia quando trascini."],
+  ["field value", /^Lungh\. aperto$/, "Distanza tra i due attacchi con lo stelo tutto fuori. La lunghezza minima è questa meno la corsa. Bloccata, non cambia quando trascini."],
   ["value", /^(Asta|Corpo) /, "Ampiezza dell'oscillazione, cioè l'angolo tra i due estremi. Gli elementi che fanno giri completi non compaiono.", { section: /Oscillazione/ }],
   ["field value", /^(Lunghezza .+–.+|(Asta|Corpo) .*)$/, "Distanza tra i centri delle due cerniere. Cambiandola le altre aste restano uguali e il meccanismo si riassesta; se non si chiude resta la misura di prima."],
   ["field value", /^Inizio lungo /, "Centro del primo estremo dell'asola, misurato lungo la base dell'elemento. Cambiandolo si sposta tutta l'asola."],

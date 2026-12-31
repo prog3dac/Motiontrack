@@ -2,7 +2,7 @@
  * Calcolo del ciclo completo: posizioni, velocità e accelerazioni a passo costante di manovella.
  * Se il meccanismo arriva a fine corsa il motore inverte, e il ciclo va avanti e indietro.
  */
-import { activeMotions, cylinderOf, driverName, linkOf, type MCam, type MechDoc, type MotionStep, motionDrivers, motionOf, type MMotor, type MPoint, pointOf, working } from "../model/doc";
+import { activeMotions, cylinderFoot, cylinderOf, driverName, linkOf, type MCam, type MechDoc, type MotionStep, motionDrivers, motionOf, type MMotor, type MPoint, pointOf, working } from "../model/doc";
 import { drivenBy } from "../model/chain";
 import { motorGroups } from "../model/motors";
 import { linksOn, motorAt, motorOn, shaftLinks } from "../model/shafts";
@@ -353,8 +353,10 @@ export function withMeasure(doc: MechDoc, change: Override): Float64Array | null
 }
 
 const curveOf = (doc: MechDoc, c: MCam) => { const k = derivedCurve(doc, c.id); return typeof k === "string" ? undefined : k; };
+/** cilindri con la lunghezza bloccata che non possono spostare un attacco: tengono la loro misura mentre il resto si muove */
+const stiff = (doc: MechDoc) => doc.cylinders.filter((c) => c.length !== undefined && !cylinderFoot(doc, c)).map((c) => ({ ...c, axis: undefined, stroke: 0 }));
 /** senza azionamenti né trasmissioni, perché in disegno ogni albero si orienta da solo, ma con le camme che conservano il verso dato dal loro motore */
-const undriven = (doc: MechDoc): MechDoc => ({ ...doc, motors: [], belts: [], cylinders: [], slides: [], motions: [], cams: doc.cams.map((c) => ({ ...c, cw: camDir(doc, c) < 0, ...(motionOf(doc, c.id) ? { curve: curveOf(doc, c) } : {}) })) });
+const undriven = (doc: MechDoc): MechDoc => ({ ...doc, motors: [], belts: [], cylinders: stiff(doc), slides: [], motions: [], cams: doc.cams.map((c) => ({ ...c, cw: camDir(doc, c) < 0, ...(motionOf(doc, c.id) ? { curve: curveOf(doc, c) } : {}) })) });
 
 /** porta la camma `cam` al raggio base `base` spostando il cedente, con motori e altre camme fermi */
 export function withBase(doc: MechDoc, cam: string, base: number): Float64Array | null {
@@ -362,7 +364,7 @@ export function withBase(doc: MechDoc, cam: string, base: number): Float64Array 
   if (!path) return null;
   // restano i cilindri che tengono ferma una camma lineare
   const plates = new Set(doc.cams.filter((x) => x.linear).flatMap((x) => doc.links.find((l) => l.id === x.link)!.points));
-  const s = buildSystem({ ...doc, cylinders: doc.cylinders.filter((y) => plates.has(y.a) || plates.has(y.b)), slides: doc.slides.filter((y) => plates.has(y.point)), motions: [], cams: doc.cams.filter((x) => x.id !== cam) }), p = s.index.get(c.point)! * 2;
+  const s = buildSystem({ ...doc, cylinders: [...doc.cylinders.filter((y) => plates.has(y.a) || plates.has(y.b)), ...stiff(doc).filter((y) => !plates.has(y.a) && !plates.has(y.b))], slides: doc.slides.filter((y) => plates.has(y.point)), motions: [], cams: doc.cams.filter((x) => x.id !== cam) }), p = s.index.get(c.point)! * 2;
   return morph(s.q0, (f) => {
     const [x, y, tx, ty] = path(f);
     return { t: 0, s: { ...s, rows: [...s.rows, { owner: null, phi: (q) => (q[p]! - x) * tx + (q[p + 1]! - y) * ty, jac: (_q, _t, add) => { add(p, tx); add(p + 1, ty); } }] } };

@@ -100,6 +100,9 @@ al percorso del primo rullo, quello interno la parallela esterna al percorso del
 **Raggio base bloccato.** Normalmente il raggio base si ricava dal disegno: distanza del rullo dal centro ad alzata zero, meno il raggio del rullo. Se è bloccato, dopo ogni modifica che lo sposta di oltre un milionesimo di mm
 si porta il cedente sulla posizione che lo rispetta, con le aste rigide e con motori e altre camme fermi. Con più camme bloccate, o con una legge ricavata, si ripete fino a sei volte; se una non ci arriva la modifica è annullata.
 
+**Lunghezza bloccata di un cilindro.** Dopo ogni modifica la distanza tra gli attacchi deve restare quella bloccata, entro un milionesimo di mm. Se un attacco regge solo il cilindro si porta a quella distanza dall'altro,
+nella direzione in cui si trova. Altrimenti la distanza entra tra i vincoli del disegno insieme alle quote degli elementi, e se non si può rispettare la modifica è annullata. Nel moto non cambia niente: vale sempre lunghezza disegnata ± corsa · s(t).
+
 Massimi e minimi si cercano ogni mezzo grado, o ogni 1/720 della corsa. Lo spigolo che una legge a velocità costante lascia a fine salita conta come sottotaglio.
 
 Il vincolo agisce lungo la normale, quindi la sua forza è la spinta di contatto.

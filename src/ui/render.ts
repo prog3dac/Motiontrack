@@ -348,9 +348,10 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const [a, b] = corePoints(doc, l).map(pos) as [Pt, Pt], L = Math.hypot(a.x - b.x, a.y - b.y), { x, y } = lengthSpot(doc, l, pos, k);
     out.push(`<text class="m-len" x="${f(x)}" y="${f(-y + 4 * k)}" font-size="${f(11.5 * k)}" stroke-width="${f(3 * k)}">${fmt(L, 1)}</text>`);
   }
-  if (o.locks) for (const l of shown(doc.links)) if (isDefined(doc, l.id)) {
+  const barred = [...shown(doc.links).filter((l) => isDefined(doc, l.id)).map((l) => ({ id: l.id, ends: corePoints(doc, l) })), ...shown(doc.cylinders).filter((c) => c.length !== undefined).map((c) => ({ id: c.id, ends: [c.a, c.b] }))];
+  if (o.locks) for (const l of barred) {
     // sul lato opposto a quello della quota
-    const [a, b] = corePoints(doc, l).map(pos) as [Pt, Pt], L = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+    const [a, b] = l.ends.map(pos) as [Pt, Pt], L = Math.hypot(a.x - b.x, a.y - b.y) || 1;
     let nx = -(b.y - a.y) / L, ny = (b.x - a.x) / L;
     if (ny < 0) { nx = -nx; ny = -ny; }
     const wide = Math.max(0, ...doc.slots.filter((x) => x.link === l.id).map((x) => x.width / 2)), d = wide + 17 * k;
