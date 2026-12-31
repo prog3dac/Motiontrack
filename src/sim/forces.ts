@@ -3,7 +3,7 @@
  * Jᵀλ = M·q̈ − F. Da λ si ricavano coppia dei motori, spinta dei cilindri e reazioni nelle cerniere.
  */
 import { bodyMass, contourMoments, frameOf, hull } from "../model/outline";
-import { corePoints, driverName, loadOf, type MechDoc, type MLink, motorMates, pointOf } from "../model/doc";
+import { corePoints, driverName, loadOf, springForce, type MechDoc, type MLink, motorMates, pointOf } from "../model/doc";
 import { linksOn } from "../model/shafts";
 import type { Cycle } from "./cycle";
 import { basePair, buildSystem, type DriverType, Factor, jacobian } from "./system";
@@ -16,6 +16,8 @@ export interface Forces {
   shafts: { id: string; torque: number[] }[];
   /** forza nella cerniera, N: a telaio è la risultante sul telaio, altrove la più grande tra quelle delle aste sul perno */
   joints: { point: string; force: number[] }[];
+  /** forza delle molle, N: positiva se spinge, negativa se tira */
+  springs: { id: string; length: number[]; force: number[] }[];
   /** spinta della camma sul cedente lungo la normale, N; negativa dove si staccherebbe, o dove lavora il contatto opposto */
   cams: { id: string; force: number[] }[];
   /** reazione della guida fissa, N */
@@ -30,7 +32,7 @@ export function driverTotals(doc: MechDoc, F: Forces): (Forces["drivers"][number
   });
 }
 
-export const hasLoads = (doc: MechDoc) => doc.loads.length > 0 || doc.links.some((l) => bodyMass(doc, l) > 0);
+export const hasLoads = (doc: MechDoc) => doc.loads.length > 0 || doc.springs.length > 0 || doc.links.some((l) => bodyMass(doc, l) > 0);
 
 /**
  * Come è distribuita la massa di un corpo, nel riferimento della sua base a → b lunga 1: baricentro (x, y) e media r2 di x² + y².
@@ -76,7 +78,8 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
   s.drivers.forEach((d, i) => { const r = s.rows[s.rows.length - s.motorRows + i]!; s.rows[s.rows.length - s.motorRows + i] = { ...r, owner: d.type === "motor" ? (r.shaft || s.turns.has(doc.motors.find((m) => m.id === d.id)!.shaft ?? "") ? null : doc.motors.find((m) => m.id === d.id)!.link) : d.type === "cylinder" ? d.id : null, jac: d.jac }; });
   const n = s.n, N = s.q0.length, first = s.rows.length - s.motorRows;
   const at = (id: string) => s.index.get(id)! * 2;
-  const owners = [...doc.links.map((l) => l.id), ...doc.cylinders.map((y) => y.id)];
+  const owners = [...doc.links.map((l) => l.id), ...doc.cylinders.map((y) => y.id), ...doc.springs.map((r) => r.id)];
+  const springs = doc.springs.map((r) => ({ r, A: at(r.a), B: at(r.b), o: owners.indexOf(r.id) }));
   const ownerIndex = new Map(owners.map((o, i) => [o, i]));
   const loads = doc.loads.map((l) => ({ ...l, i: at(l.point) }));
   const g = doc.gravity ? G : 0;
@@ -90,7 +93,7 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
   const camRow = new Map(s.rows.flatMap((r, i) => (r.cam ? [[r.cam, i] as const] : [])));
   // le cerniere: punti a telaio, o con almeno due elementi collegati
   const pins = doc.points.filter((p) => {
-    const k = doc.links.filter((l) => l.points.includes(p.id)).length + doc.cylinders.filter((y) => y.a === p.id || y.b === p.id).length;
+    const k = doc.links.filter((l) => l.points.includes(p.id)).length + [...doc.cylinders, ...doc.springs].filter((y) => y.a === p.id || y.b === p.id).length;
     return p.kind === "ground" ? k > 0 : k > 1 || (k > 0 && doc.guides.some((g) => g.point === p.id && g.on.type === "slot")) || (k > 0 && doc.cams.some((c) => c.point === p.id));
   });
   // equazione che lega un albero in una trasmissione ai suoi elementi: la sua forza è la coppia che passa
@@ -102,6 +105,7 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
     })),
     shafts: turning.map((x) => ({ id: x.id, torque: [] })),
     joints: pins.map((p) => ({ point: p.id, force: [] })),
+    springs: doc.springs.map((r) => ({ id: r.id, length: [], force: [] })),
     cams: doc.cams.map((x) => ({ id: x.id, force: [] })),
     guides: guideRows.map((x) => ({ point: x.point, force: [] })),
   };
@@ -127,6 +131,12 @@ export function computeForces(doc: MechDoc, c: Cycle): Forces | null {
       F[B]! -= (m * (ab * ax + y * ay + r2 * bx)) / 1000 + m * g * y;
       F[B + 1]! -= (m * (ab * ay - y * ax + r2 * by)) / 1000 + m * g * x;
     }
+
+    springs.forEach(({ r, A, B, o }, j) => {
+      const dx = q[B]! - q[A]!, dy = q[B + 1]! - q[A + 1]!, L = Math.hypot(dx, dy), S = springForce(r, L), F = f[o]!;
+      if (L > 1e-9) { F[A]! -= (S * dx) / L; F[A + 1]! -= (S * dy) / L; F[B]! += (S * dx) / L; F[B + 1]! += (S * dy) / L; }
+      out.springs[j]!.length.push(L); out.springs[j]!.force.push(S);
+    });
 
     const b = new Float64Array(n);
     for (let i = 0; i < N; i++) { const col = s.col[i]!; if (col >= 0) { let t = ext[i]!; for (const F of f) t += F[i]!; b[col] = -t; } }

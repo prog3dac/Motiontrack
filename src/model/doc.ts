@@ -238,6 +238,35 @@ export interface MBelt {
   layers?: string[];
 }
 
+export type SpringKey = "f1" | "l1" | "lo" | "lb" | "k" | "p" | "c" | "f" | "i";
+/** molla tra due punti: non muove niente, aggiunge una forza che dipende dalla distanza */
+export interface MSpring {
+  id: string; name: string; a: string; b: string;
+  /** compressione (spinge), trazione (tira), a gas (spinge) */
+  type: "push" | "pull" | "gas";
+  /** a elica: freccia nella posizione disegnata, mm: di quanto la molla è schiacciata o allungata rispetto a Lo */
+  f1: number;
+  /** a elica: lunghezza libera, mm */
+  lo: number;
+  /** a gas: lunghezza con lo stelo tutto fuori, mm. È la distanza tra gli attacchi nel disegno */
+  l1: number;
+  /** compressione: lunghezza a pacco o minima di lavoro, mm */
+  lb: number;
+  /** compressione e trazione: rigidezza, N/mm */
+  k: number;
+  /** trazione: precarico, N. È la forza che serve per cominciare ad allungarla */
+  p: number;
+  /** a gas: corsa, mm */
+  c: number;
+  /** a gas: forza con lo stelo tutto fuori, N */
+  f: number;
+  /** a gas: aumento della forza a fine corsa, % di `f` */
+  i: number;
+  /** dati bloccati: non cambiano né a mano né con le proposte */
+  locks: SpringKey[];
+  layers?: string[];
+}
+
 /** cilindro tra due punti: la distanza segue il programma. La posizione disegnata è quella di partenza */
 export interface MCylinder {
   id: string;
@@ -336,6 +365,7 @@ export interface MechDoc {
   slots: MSlot[];
   motors: MMotor[];
   cylinders: MCylinder[];
+  springs: MSpring[];
   slides: MSlide[];
   motions: MMotion[];
   cams: MCam[];
@@ -366,7 +396,7 @@ export const defaultSteps = (to: number): MotionStep[] => [[1, to], [0.5, to], [
 export const defaultProgram = (): Program => ({ delay: 0, out: 1, hold: 0.5, back: 1, rest: 0.5, profile: "cycloidal" });
 
 export const emptyDoc = (name = "Meccanismo senza nome"): MechDoc =>
-  ({ format: "motiontrack", version: 2, name, points: [], shafts: [], links: [], guides: [], slots: [], motors: [], cylinders: [], slides: [], motions: [], cams: [], belts: [], loads: [], gravity: true, variants: [] });
+  ({ format: "motiontrack", version: 2, name, points: [], shafts: [], links: [], guides: [], slots: [], motors: [], cylinders: [], springs: [], slides: [], motions: [], cams: [], belts: [], loads: [], gravity: true, variants: [] });
 
 export const pointOf = (d: MechDoc, id: string) => d.points.find((p) => p.id === id);
 export const linkOf = (d: MechDoc, id: string) => d.links.find((l) => l.id === id);
@@ -383,6 +413,8 @@ export function corePoints(d: MechDoc, l: MLink): string[] {
   return core.length >= 2 ? core : l.points;
 }
 export const linksAt = (d: MechDoc, pointId: string) => d.links.filter((l) => l.points.includes(pointId));
+export const springsAt = (d: MechDoc, pointId: string) => d.springs.filter((r) => r.a === pointId || r.b === pointId);
+export const springOf = (d: MechDoc, id: string) => d.springs.find((c) => c.id === id);
 export const cylinderOf = (d: MechDoc, id: string) => d.cylinders.find((c) => c.id === id);
 export const camOf = (d: MechDoc, id: string) => d.cams.find((c) => c.id === id);
 /** corpo fatto solo dal centro di una camma e dal suo segno di riferimento: si disegna come camma, non come asta */
@@ -403,7 +435,7 @@ export const dist = (a: { x: number; y: number }, b: { x: number; y: number }) =
 
 /** primo id libero con il prefisso dato: p1, p2… */
 export function newId(d: MechDoc, prefix: string): string {
-  const used = new Set([...d.points, ...d.links, ...d.shafts, ...d.guides, ...d.slots, ...d.motors, ...d.cylinders, ...d.slides, ...d.motions, ...d.cams, ...d.belts, ...d.variants, ...(d.layers ?? [])].map((e) => e.id));
+  const used = new Set([...d.points, ...d.links, ...d.shafts, ...d.guides, ...d.slots, ...d.motors, ...d.cylinders, ...d.springs, ...d.slides, ...d.motions, ...d.cams, ...d.belts, ...d.variants, ...(d.layers ?? [])].map((e) => e.id));
   let n = 1;
   while (used.has(prefix + n)) n++;
   return prefix + n;
@@ -467,6 +499,75 @@ export function putInSlot(d: MechDoc, point: string, slot: string): void {
   d.guides = d.guides.filter((g) => g.point !== point);
   d.guides.push({ id: newId(d, "g"), point, on: { type: "slot", slot } });
   pointOf(d, point)!.kind = "free";
+}
+
+export function addSpring(d: MechDoc, a: string, b: string): MSpring {
+  let n = 1;
+  while (d.springs.some((c) => c.name === `ML${n}`)) n++;
+  const L = dist(pointOf(d, a)!, pointOf(d, b)!), lo = Math.ceil(L * 1.1), r: MSpring = { id: newId(d, "r"), name: `ML${n}`, a, b, type: "push", f1: lo - L, lo, l1: L, lb: Math.round(L * 0.4), k: 1, p: 5, c: Math.round(L * 0.4), f: 100, i: 25, locks: [] };
+  d.springs.push(r);
+  return r;
+}
+/** dati che ogni tipo di molla usa, nell'ordine del pannello */
+export const SPRING_KEYS: Record<MSpring["type"], SpringKey[]> = { push: ["lo", "lb", "k", "f1"], pull: ["lo", "p", "k", "f1"], gas: ["l1", "c", "f", "i"] };
+const HAIR = 1e-6;
+/** forza alla lunghezza `L`, N: positiva se spinge i due attacchi, negativa se li tira */
+export function springForce(r: MSpring, L: number): number {
+  if (r.type === "push") return Math.max(0, r.k * (r.lo - L));
+  // sotto la lunghezza libera le spire si toccano e la molla non tira
+  if (r.type === "pull") return L >= r.lo - HAIR ? -(r.p + r.k * Math.max(0, L - r.lo)) : 0;
+  return L > r.l1 + HAIR ? 0 : r.f * (1 + (r.i / 100) * Math.min(1, Math.max(0, (r.l1 - L) / r.c)));
+}
+/** dove finisce il corpo di una molla a gas lunga `L`: resta lungo uguale e lo stelo ci entra */
+export const gasBody = (r: MSpring, L: number, ear: number): number => Math.min(Math.max(r.l1 - r.c * 1.15, r.l1 * 0.3), Math.max(ear * 2, L - ear * 0.5));
+/** la molla vera a questa lunghezza: lavora, è scarica, o non ci può arrivare */
+export function springState(r: MSpring, L: number): "ok" | "slack" | "short" | "long" {
+  if (r.type === "gas") return L > r.l1 + HAIR ? "long" : L < r.l1 - r.c - HAIR ? "short" : "ok";
+  if (r.type === "push") return L < r.lb - HAIR ? "short" : L > r.lo + HAIR ? "slack" : "ok";
+  return L < r.lo - HAIR ? "slack" : "ok";
+}
+/** attacco a telaio che regge solo molle e si può spostare: è quello che segue quando la lunghezza è bloccata */
+export function springFoot(d: MechDoc, r: MSpring): MPoint | undefined {
+  const used = usedPoints(d);
+  return [r.a, r.b].map((id) => pointOf(d, id)!).find((p) => p.kind === "ground" && !p.locked && !used.has(p.id) && !d.shafts.some((s) => s.at === p.id) && !d.belts.some((b) => b.wheels.some((w) => w.point === p.id)));
+}
+/** porta il supporto della molla a `L` dall'altro attacco, nella direzione in cui si trova */
+export function placeSpring(d: MechDoc, r: MSpring, L: number, before: MechDoc = d): boolean {
+  const foot = springFoot(d, r);
+  if (!foot) return false;
+  const o = pointOf(d, foot.id === r.a ? r.b : r.a)!, was = pointOf(before, foot.id), wasO = pointOf(before, o.id);
+  let x = foot.x - o.x, y = foot.y - o.y;
+  if (Math.hypot(x, y) < 1e-6) { x = was && wasO ? was.x - wasO.x : 0; y = was && wasO ? was.y - wasO.y : 0; }
+  const n = Math.hypot(x, y);
+  if (n < 1e-6) return false;
+  const tidy = (v: number) => Math.round(v * 1e8) / 1e8;
+  foot.x = tidy(o.x + (x / n) * L); foot.y = tidy(o.y + (y / n) * L);
+  return true;
+}
+/** distanza tra gli attacchi che i dati chiedono: Lo meno la freccia a compressione, più la freccia a trazione, L1 a gas */
+export const springLength = (r: MSpring): number => (r.type === "gas" ? r.l1 : r.type === "push" ? r.lo - r.f1 : r.lo + r.f1);
+/** i dati che insieme fissano la lunghezza sul foglio sono bloccati */
+export const springHeld = (r: MSpring): boolean => (r.type === "gas" ? r.locks.includes("l1") : r.locks.includes("lo") && r.locks.includes("f1"));
+/** accorda le molle al disegno: spostando gli attacchi cambia la freccia e Lo resta. Se è bloccata solo f1 cambia Lo; se sono bloccate tutte e due la molla resta lunga uguale e il suo supporto segue. A gas L1 è la distanza disegnata, e bloccata la tiene ferma. Restituisce la molla che non può restare bloccata */
+export function tuneSprings(d: MechDoc, before: MechDoc = d): MSpring | null {
+  const tidy = (v: number) => Math.round(v * 1e8) / 1e8, len = (r: MSpring) => dist(pointOf(d, r.a)!, pointOf(d, r.b)!);
+  const off = (r: MSpring) => springHeld(r) && Math.abs(len(r) - springLength(r)) > 1e-6;
+  for (const r of d.springs) if (off(r) && !placeSpring(d, r, springLength(r), before)) return r;
+  for (const r of d.springs) {
+    const L = len(r), side = r.type === "push" ? 1 : -1;
+    if (r.type === "gas") { if (!r.locks.includes("l1")) r.l1 = tidy(L); }
+    else if (!r.locks.includes("f1")) r.f1 = tidy(Math.max(0, side * (r.lo - L)));
+    else if (!r.locks.includes("lo")) r.lo = tidy(L + side * r.f1);
+  }
+  return d.springs.find(off) ?? null;
+}
+/** adatta alla lunghezza più corta del ciclo la minima (compressione) o la corsa (a gas), se non sono bloccate */
+export function fitSpring(r: MSpring, min: number, drawn: number): void {
+  if (r.type === "push" && !r.locks.includes("lb")) r.lb = Math.max(1, Math.floor(min * 0.8));
+  // cambiando tipo Lo passa dall'altra parte della lunghezza disegnata: una compressa è più corta di Lo, una tirata più lunga
+  if (r.type === "push" && !r.locks.includes("lo") && r.lo <= drawn) r.lo = Math.ceil(drawn * 1.1);
+  if (r.type === "pull" && !r.locks.includes("lo") && r.lo >= drawn) r.lo = Math.max(1, Math.floor(drawn * 0.9));
+  if (r.type === "gas" && !r.locks.includes("c")) r.c = Math.max(1, Math.ceil(r.l1 - min + 5));
 }
 
 export function addCylinder(d: MechDoc, a: string, b: string): MCylinder {
@@ -612,6 +713,10 @@ export function removeItems(d: MechDoc, ids: ReadonlySet<string>): void {
     .map((l) => ({ ...l, points: l.points.filter((p) => has.has(p)) }))
     .filter((l) => l.points.length >= 2);
   for (const l of d.links) { const f = frames.get(l.id); if (f && (f[0].id !== l.points[0] || f[1].id !== l.points[1])) reframeSketch(l, f, [pointOf(d, l.points[0]!)!, pointOf(d, l.points[1]!)!]); }
+  // il supporto nato con la molla se ne va con lei, se non regge altro
+  const alone = new Set(d.springs.filter((c) => ids.has(c.id)).flatMap((c) => [c.a, c.b]).filter((p) => pointOf(d, p)?.kind === "ground" && !linked.has(p) && !d.shafts.some((s) => s.at === p) && !d.belts.some((b) => b.wheels.some((w) => w.point === p)) && !d.springs.some((o) => !ids.has(o.id) && (o.a === p || o.b === p))));
+  d.springs = d.springs.filter((c) => !ids.has(c.id));
+  d.points = d.points.filter((p) => !alone.has(p.id));
   d.cylinders = d.cylinders.filter((c) => !ids.has(c.id) && has.has(c.a) && has.has(c.b));
   d.cams = d.cams.filter((c) => !ids.has(c.id) && has.has(c.pivot) && has.has(c.point) && d.links.some((l) => l.id === c.link));
   // i punti mobili rimasti senza aste spariscono con l'asta (non quelli che erano già soli). Supporti e corsoi su guida fissa restano
@@ -647,7 +752,7 @@ export function mergePoints(d: MechDoc, from: string, into: string): string | nu
   for (const g of d.guides) { g.point = r(g.point); if (g.on.type === "link") { g.on.a = r(g.on.a); g.on.b = r(g.on.b); } }
   for (const h of d.shafts) h.at = r(h.at);
   for (const m of d.motors) m.pivot = r(m.pivot);
-  for (const c of d.cylinders) { c.a = r(c.a); c.b = r(c.b); }
+  for (const c of [...d.cylinders, ...d.springs]) { c.a = r(c.a); c.b = r(c.b); }
   for (const s of d.slides) s.point = r(s.point);
   for (const { on } of d.motions) if (on.type !== "turn") on.point = r(on.point); else on.pivot = r(on.pivot);
   for (const c of d.cams) { c.pivot = r(c.pivot); c.point = r(c.point); }
@@ -677,6 +782,7 @@ export function prune(d: MechDoc): void {
     const l = linkOf(d, g.on.link);
     return !!l && l.points.includes(g.on.a) && l.points.includes(g.on.b) && !l.points.includes(g.point);
   });
+  d.springs = d.springs.filter((c) => c.a !== c.b && has.has(c.a) && has.has(c.b));
   d.cylinders = d.cylinders.filter((c) => c.a !== c.b && has.has(c.a) && has.has(c.b));
   d.loads = d.loads.filter((l) => has.has(l.point));
   const rollers = new Set<string>();
@@ -797,6 +903,7 @@ export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number, follo
     d.motors.push({ ...rest, id, pivot: map.get(pivot) ?? "", link: lm.get(link) ?? "", ...(shaft && hm.has(shaft) ? { shaft: hm.get(shaft)! } : {}), ...(to ? { follow: to } : {}) });
   }
   for (const c of src.cylinders) { const n = addCylinder(d, m(c.a), m(c.b)); dm.set(c.id, n.id); Object.assign(n, structuredClone({ stroke: c.stroke, from: c.from, program: c.program, ...(c.axis ? { axis: c.axis } : {}), ...(c.layers ? { layers: c.layers } : {}) })); retagCylinder(d, n); }
+  for (const r of src.springs) { const { id: _i, name: _n, a, b, ...rest } = r; Object.assign(addSpring(d, m(a), m(b)), structuredClone(rest)); }
   for (const s of src.slides) { const n = addSlide(d, m(s.point)); n.axis = structuredClone(s.axis); dm.set(s.id, n.id); }
   for (const c of src.cams) dm.set(c.id, Object.assign(addCam(d, lm.get(c.link)!, m(c.pivot), m(c.point), c.roller, structuredClone(c.law)), { type: c.type, phase: c.phase, ...(c.cw ? { cw: true } : {}), ...(c.linear ? { linear: true } : {}), ...(c.base !== undefined ? { base: c.base } : {}), ...(c.base2 !== undefined ? { base2: c.base2 } : {}), ...(c.rib !== undefined ? { rib: c.rib } : {}), ...(c.mm ? { mm: true } : {}) }).id);
   for (const o of src.motions) d.motions.push({ id: newId(d, "w"), driver: dm.get(o.driver) ?? "", ...(o.second && dm.has(o.second) ? { second: dm.get(o.second)! } : {}), ...(o.smooth ? { smooth: true } : {}), on: o.on.type !== "turn" ? { type: o.on.type, point: m(o.on.point) } : { type: "turn", link: lm.get(o.on.link)!, pivot: m(o.on.pivot) }, law: structuredClone(o.law) });
@@ -863,6 +970,11 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
       ...(m.swing && num(m.swing.angle) ? { swing: { angle: m.swing.angle, program: program(m.swing.program) } } : {}), ...(m.law ? { law: steps(m.law, 60) } : {}) }));
   d.cylinders = arr<MCylinder>(r.cylinders).filter((c) => num(c.stroke) && fresh(c.id))
     .map((c) => ({ id: c.id, name: String(c.name ?? c.id), a: c.a, b: c.b, stroke: c.stroke, from: c.from === "out" ? "out" : "in", program: program(c.program), ...(c.axis ? { axis: axis(c.axis) } : {}), ...tags(c.layers) }));
+  d.springs = arr<MSpring>(r.springs).filter((c) => fresh(c.id)).map((c) => {
+    const pos = (x: unknown, or: number) => (num(x) && x > 0 ? x : or), zero = (x: unknown, or: number) => (num(x) && x >= 0 ? x : or);
+    const type = c.type === "pull" || c.type === "gas" ? c.type : "push", lo = pos(c.lo, 100);
+    return { id: c.id, name: String(c.name ?? c.id), a: c.a, b: c.b, type, f1: zero(c.f1, 0), lo, l1: pos(c.l1, lo), lb: zero(c.lb, lo * 0.4), k: pos(c.k, 1), p: zero(c.p, 0), c: pos(c.c, lo * 0.4), f: pos(c.f, 100), i: zero(c.i, 25), locks: (Array.isArray(c.locks) ? c.locks : []).filter((x) => ["f1", "l1", "lo", "lb", "k", "p", "c", "f", "i"].includes(x)), ...tags(c.layers) };
+  });
   d.slides = arr<MSlide>(r.slides).filter((s) => fresh(s.id)).map((s) => ({ id: s.id, name: String(s.name ?? s.id), point: s.point, axis: axis(s.axis) }));
   d.motions = arr<MMotion>(r.motions).filter((m) => (m.on?.type === "slide" || m.on?.type === "turn" || m.on?.type === "path") && fresh(m.id)).map((m) => ({ id: m.id, driver: String(m.driver ?? ""), ...(typeof m.second === "string" && m.second ? { second: m.second } : {}), ...(m.on.type === "path" && m.smooth === true ? { smooth: true } : {}),
     on: m.on.type !== "turn" ? { type: m.on.type, point: m.on.point } : { type: "turn", link: m.on.link, pivot: m.on.pivot }, law: steps(m.law, 20, m.on.type === "path") }));
@@ -898,6 +1010,9 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
   });
   if (old) { shaftsFromNames(d); motorsFromNames(d); }
   prune(d);
+  // un file con dati bloccati che non tornano con il disegno: vale il disegno
+  for (const r of d.springs) if (springHeld(r) && Math.abs(dist(pointOf(d, r.a)!, pointOf(d, r.b)!) - springLength(r)) > 1e-6) r.locks = r.locks.filter((k) => k !== "f1" && k !== "l1");
+  tuneSprings(d);
   alignBelts(d);
   seatBelts(d);
   // nei file un elemento senza livello, o con uno che non c'è più, sta nel primo

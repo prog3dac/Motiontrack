@@ -5,7 +5,7 @@
 import { type MechDoc, isCamBody, targetId, usedPoints } from "./doc";
 import { shaftInfos } from "./chain";
 
-export const KINDS = [["link", "Aste e corpi"], ["support", "Supporti"], ["guide", "Guide e corsoi"], ["shaft", "Alberi"], ["motor", "Motori"], ["cylinder", "Cilindri"], ["actuator", "Attuatori"], ["cam", "Camme"], ["belt", "Trasmissioni"], ["gear", "Ingranaggi"], ["motion", "Movimenti voluti"]] as const;
+export const KINDS = [["link", "Aste e corpi"], ["support", "Supporti"], ["guide", "Guide e corsoi"], ["shaft", "Alberi"], ["motor", "Motori"], ["cylinder", "Cilindri"], ["actuator", "Attuatori"], ["spring", "Molle"], ["cam", "Camme"], ["belt", "Trasmissioni"], ["gear", "Ingranaggi"], ["motion", "Movimenti voluti"]] as const;
 export type Kind = (typeof KINDS)[number][0];
 /** un elemento di un tipo e quello che si seleziona sul foglio per averlo nel pannello */
 export interface KindItem { id: string; pick: string[] }
@@ -20,6 +20,7 @@ export function byKind(d: MechDoc): Record<Kind, KindItem[]> {
     motor: d.motors.filter((m) => !m.belt).map((m) => ({ id: m.id, pick: [m.pivot] })),
     cylinder: same(d.cylinders.filter((c) => !c.axis)),
     actuator: [...same(d.cylinders.filter((c) => c.axis)), ...d.slides.map((s) => ({ id: s.id, pick: [s.point] }))],
+    spring: same(d.springs),
     cam: same(d.cams),
     belt: same(d.belts.filter((b) => !b.module)),
     gear: same(d.belts.filter((b) => b.module)),
@@ -36,7 +37,7 @@ export function filterKinds(d: MechDoc, base: ReadonlySet<string> | null, off: R
   // il corpo di una camma non ha un disegno suo: segue la camma
   for (const l of d.links) { if (isCamBody(d, l) ? !off.has("cam") : true) keep(l, ...l.points); }
   for (const s of d.slots) if (ids.has(s.link)) keep(s);
-  for (const c of d.cylinders) keep(c, c.a, c.b);
+  for (const c of [...d.cylinders, ...d.springs]) keep(c, c.a, c.b);
   for (const c of d.cams) keep(c, c.pivot, c.point);
   for (const b of d.belts) keep(b, ...b.wheels.map((w) => w.point));
   for (const m of d.motors) if (!off.has("motor")) keep(m, m.pivot);

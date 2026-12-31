@@ -47,6 +47,20 @@ const RULES: Rule[] = [
   ["value", /^Massa$/, "Calcolata da contorno, spessore e densità. Per scriverla a mano togli lo spessore."],
   ["field", /^Massa$/, "Massa dell'elemento, da cui dipendono inerzia e peso. 0 la trascura. Non cambia il moto, solo le forze."],
 
+  // --- molle
+  ["field value", /^Lo lungh\. libera$/, "Lunghezza della molla scarica. Non cambia quando sposti gli attacchi, a meno che sia bloccata solo f1."],
+  ["field value", /^f1 freccia$/, "Di quanto la molla è schiacciata, o allungata, rispetto a Lo nella posizione disegnata. Segue gli attacchi. Se la scrivi si sposta il supporto della molla."],
+  ["field value", /^L1 lungh\. libera$/, "Lunghezza della molla a gas con lo stelo tutto fuori. È la distanza tra gli attacchi sul foglio: se la scrivi si sposta il supporto. Bloccata, la molla resta lunga uguale anche trascinandola."],
+  ["field", /^Lb lungh\. minima$/, "Lunghezza a pacco, o minima di lavoro. Se nel ciclo la molla va sotto compare un avviso."],
+  ["field", /^K rigidezza$/, "Quanto cambia la forza per ogni millimetro di corsa."],
+  ["field", /^P precarico$/, "Forza che serve per cominciare ad allungare la molla di trazione. Oltre Lo la forza è P + K × allungamento."],
+  ["field", /^C corsa$/, "Corsa dello stelo. Chiusa del tutto la molla è lunga L1 − C."],
+  ["field", /^F forza$/, "Forza con lo stelo tutto fuori."],
+  ["field", /^I incremento$/, "Quanto aumenta la forza a fine corsa, in percentuale di F. Di solito 20-30%."],
+  ["value", /^(Margine su Lb|Corsa usata|Forza a fine corsa)$/, "Quanto la molla è lontana dai suoi limiti nel ciclo."],
+  ["value", /^Contatto minimo camma$/, "La spinta più bassa tra camma e rullo nel ciclo. Se è negativa il rullo si stacca."],
+  ["value", /^Forza$/, "Forza della molla nella posizione disegnata."],
+
   // --- aste, corpi e asole
   ["field value", /^Lungh\. alla partenza$/, "Distanza tra i due attacchi nella posizione disegnata, da cui si misurano le posizioni della tabella."],
   ["field value", /^Lungh\. chiuso$/, "Distanza tra i due attacchi con lo stelo tutto dentro. La lunghezza massima è questa più la corsa."],
@@ -331,6 +345,7 @@ const OPTIONS: [RegExp, string][] = [
   [/^Angolo di trasmissione/, "quanto bene passa la spinta: ideale 90°, da evitare sotto 40°"],
   [/^Coppia motori/, "coppia richiesta a ogni motore, dai carichi e dalle masse"],
   [/^Spinta cilindri/, "forza di cilindri e attuatori, negativa quando tirano"],
+  [/^Forza delle molle/, "positiva quando la molla spinge, negativa quando tira"],
   [/^Spinta delle camme/, "forza sul cedente; negativa dove si staccherebbe o lavora il contatto opposto"],
   [/^Potenza/, "potenza richiesta a ogni azionamento; negativa quando il carico lo trascina"],
   [/^Reazioni nelle cerniere/, "forza su ogni cerniera, senza segno"],

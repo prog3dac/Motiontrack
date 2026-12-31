@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.46.0**.
+Aggiornato alla versione **0.47.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -30,6 +30,7 @@ La sezione **Disegna** contiene gli elementi:
 | Asola | S | Si trascina dentro un'asta, da un estremo all'altro |
 | Cilindro | C | Si trascina dall'attacco della camicia a quello dello stelo |
 | Attuatore lineare | X | Un clic su un corsoio a guida fissa lo motorizza (un altro clic toglie l'attuatore). Trascinando tra due punti si disegna un elettrocilindro |
+| Molla | W | Si trascina da un attacco all'altro. Su un punto o su un'asta si aggancia, nel vuoto nasce un supporto a telaio. Vedi [Molle](#molle) |
 | Camma | E | Si trascina dal centro di rotazione al cedente; il tipo si sceglie nella palette |
 | Supporto a telaio | T | Incerniera un punto al telaio. Se è già un supporto lo seleziona e basta: si toglie dal suo pannello. Nel vuoto mette un supporto nuovo, che resta anche senza elementi. Vedi [Supporti, guide e corsoi](#supporti-guide-e-corsoi) |
 | Corsoio su guida | G | Il punto scorre nell'asola o lungo l'asta che ha sotto, altrimenti su una guida fissa. Se è già un corsoio lo seleziona e basta. Nel vuoto mette una guida con un corsoio nuovo |
@@ -72,13 +73,14 @@ Il clic destro sceglie l'elemento sotto il puntatore e apre i suoi comandi. Se f
 
 | Dove | Comandi |
 |---|---|
-| Punto | Asta o cilindro da lì; Mobile, Cerniera a telaio o Corsoio; motore (uno per albero), apri l'albero, attuatore lineare, Fisso, traiettoria; separa gli elementi uniti; elimina |
-| Asta | Editor, asta o cilindro da lì, aggiungi un punto lì, motore, caletta o rendi folle, apri l'albero, duplica, elimina |
+| Punto | Asta, cilindro o molla da lì; Mobile, Cerniera a telaio o Corsoio; motore (uno per albero), apri l'albero, attuatore lineare, Fisso, traiettoria; separa gli elementi uniti; elimina |
+| Asta | Editor, asta, cilindro o molla da lì, aggiungi un punto lì, motore, caletta o rendi folle, apri l'albero, duplica, elimina |
 | Cilindro, asola, camma | Inverti attacchi per il cilindro, Editor per l'asola, motore e albero per la camma; elimina |
+| Molla | Blocca o sblocca tutti i dati, elimina |
 | Trasmissione, ingranaggi | Editor, aggiungi un centro o una ruota, elimina |
 | Più elementi | Unisci, duplica, ruota, specchia, sposta in un livello nuovo, elimina |
 | Riga della **Gerarchia** | I comandi dell'elemento, più isola, livello, nascondi o mostra: vedi [Gerarchia](#gerarchia) |
-| Foglio vuoto | Asta, cilindro o supporto o corsoio in quel punto; Annulla, Ripeti, seleziona tutto, adatta la vista, Simula |
+| Foglio vuoto | Asta, cilindro, molla o supporto o corsoio in quel punto; Annulla, Ripeti, seleziona tutto, adatta la vista, Simula |
 | Simula | Avvia o pausa, riparti dall'inizio, adatta la vista, torna a Disegna |
 | Editor e scheletro | Quota, i vincoli possibili tra gli elementi scelti, cambia valore, elimina |
 
@@ -213,7 +215,7 @@ Cambiano solo la vista. **Il calcolo comprende sempre tutto il foglio**, anche i
 
 ## Filtro per tipo
 
-Il menu **Tipi**, in basso a destra, elenca i tipi di elemento che ci sono sul foglio: aste e corpi, supporti, guide e corsoi, alberi, motori, cilindri, attuatori, camme, trasmissioni, ingranaggi, movimenti voluti.
+Il menu **Tipi**, in basso a destra, elenca i tipi di elemento che ci sono sul foglio: aste e corpi, supporti, guide e corsoi, alberi, motori, cilindri, attuatori, molle, camme, trasmissioni, ingranaggi, movimenti voluti.
 
 - La spunta mostra o nasconde un tipo, **Solo** nasconde tutti gli altri, **Mostra tutti** toglie il filtro. Con un filtro attivo il menu è blu e dice quanti tipi si vedono, per esempio «Tipi 2 di 6».
 - Il numero è un pulsante: seleziona tutti gli elementi di quel tipo, e se il tipo è nascosto lo mostra. Per i motori sceglie il loro supporto, per le guide il corsoio. In Simula è spento.
@@ -231,6 +233,7 @@ Accanto al nome di un albero c'è scritto se è **folle** o **con moto**, e da q
 - **Un clic** su una riga sceglie l'elemento sul foglio, con Maiusc lo aggiunge alla selezione. Scegliendolo sul foglio la sua riga si apre e si evidenzia. Il motore apre il pannello del suo albero.
 - Un meccanismo è un anello chiuso, quindi ogni elemento ha **una riga sola**, la più vicina al telaio. Dove il giro si richiude c'è un **richiamo** grigio con una freccia: un clic porta all'elemento vero.
 - **Cerca un elemento** lascia le righe con quel nome e i rami che le portano. La freccia a sinistra chiude un ramo.
+- Una **molla** sta sotto il suo supporto, o sotto l'elemento a cui è attaccata. Non porta altri elementi.
 - In fondo ci sono i corsoi su guida fissa e i pezzi non ancora collegati al telaio.
 
 Ogni riga ha i suoi pulsanti. Isola e occhio compaiono passando sopra la riga o scegliendola:
@@ -740,6 +743,42 @@ In Simula compaiono coppia e potenza dei motori, coppia su ogni albero in una tr
 Il peso agisce verso il basso del foglio; si può togliere dal pannello Meccanismo.
 Se il meccanismo passa da posizioni con le aste allineate, come un parallelogramma, i massimi delle reazioni non considerano i 3° attorno a quelle posizioni: una nota nei risultati lo ricorda.
 
+## Molle
+
+Una molla unisce due punti e aggiunge una forza che dipende dalla loro distanza. **Cambia le forze, non il movimento**: se una camma perde il rullo l'app lo segnala, ma non lo fa saltare.
+
+1. Scegli **Molla** (tasto W) e trascina da un attacco all'altro. Almeno uno deve stare su un elemento che si muove.
+2. Nel pannello scegli il **Tipo** e scrivi i dati. Il diagramma mostra la forza secondo la lunghezza, il tratto usato nel ciclo e i limiti.
+3. In **Simula** leggi corsa e forza della molla e il confronto **Senza / Con** molle. Il grafico **Forza delle molle** ha una curva per molla; in quelli di coppia, spinta e potenza la curva tratteggiata è senza molle.
+
+| Tipo | Dati | Forza nella posizione disegnata |
+|---|---|---|
+| **Compressione** | **Lo** lunghezza libera, **Lb** lunghezza a pacco o minima di lavoro, **K** rigidezza, **f1** freccia | Spinge con K × f1. È lunga Lo − f1 |
+| **Trazione** | **Lo** lunghezza libera, **P** precarico, **K** rigidezza, **f1** freccia | Tira con P + K × f1. È lunga Lo + f1 |
+| **A gas** | **L1** lunghezza libera, **C** corsa, **F** forza tutta aperta, **I** aumento della forza a fine corsa, di solito 20-30% | Spinge con F. È lunga L1 |
+
+Le lunghezze sono in mm, le forze in N, la rigidezza in N/mm. Una molla nuova ha lunghezze adatte alla corsa del meccanismo; K, P e F sono valori di esempio, da sostituire con i tuoi.
+
+**Spostare e bloccare.** Ogni dato ha un lucchetto. Un dato bloccato non cambia né a mano né con le proposte.
+
+- Se sposti un attacco cambia **f1**, Lo resta. Nella molla a gas cambia **L1**.
+- Se scrivi f1 o L1 si sposta il supporto della molla. Se il supporto non può muoversi, perché è **Fisso** o regge anche altro, f1 cambia Lo e un messaggio lo dice.
+- Con **Lo e f1** bloccate, o **L1** nella molla a gas, la molla resta lunga uguale: trascinandola gira, e il supporto segue l'attacco mobile. Se non può seguirlo, la modifica non si fa e un messaggio dice che cosa sbloccare.
+- Con solo f1 bloccata, spostando un attacco cambia Lo.
+- **Blocca tutti i dati** chiude tutti i lucchetti insieme. In Simula la molla si allunga e si accorcia comunque, perché è così che lavora.
+
+**Proposte**, in fondo al pannello, cambia un solo dato non bloccato e dice quale:
+
+- **Adatta Lb** o **Adatta C alla corsa**: il limite della molla secondo la lunghezza più corta del ciclo;
+- **Trova … che tiene il contatto**: la molla più debole che tiene il rullo appoggiato alla camma, con un margine;
+- **Trova … che riduce la coppia** o **la spinta**: il valore che abbassa di più lo sforzo massimo degli azionamenti.
+
+**Avvisi.** Nel ciclo una molla a compressione può scendere sotto Lb o superare Lo, dove è scarica; una a trazione può accorciarsi sotto Lo, dove non tira; una a gas può superare la corsa o allungarsi oltre L1. Sul foglio la molla diventa rossa, o sbiadita se è scarica, e il pannello dice dove succede.
+Disegna il meccanismo nella posizione in cui la molla a gas è più lunga, perché sul foglio è sempre tutta aperta.
+
+Eliminando una molla se ne va anche il suo supporto, se non regge altro. Per copiarla scegli anche l'elemento a cui è attaccata.
+Le molle sono senza massa e senza attrito, che in quelle a gas vere si sente. Mancano le molle di torsione.
+
 ## Ricerca da traiettoria
 
 1. Nella sezione **Ricerca** premi Disegna la traiettoria. Disegnala a mano libera, oppure fai clic sui punti per cui deve passare; un clic sul primo punto la chiude.
@@ -778,7 +817,7 @@ Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori man
 - Le traiettorie sono sempre in primo piano, sopra elementi, nomi e quote. Si nascondono da **Mostra**.
 - Le frecce sui punti con traiettoria sono le velocità.
 - Il pannello Risultati riporta corsa e punti morti dei corsoi, massimi di velocità e accelerazione, oscillazione delle aste.
-- Il grafico mostra una grandezza alla volta: moto dei punti con traiettoria e delle aste, corsa e velocità di cilindri e attuatori, alzata, angolo di pressione e spinta delle camme, angolo di trasmissione, coppie, spinte, potenze, reazioni.
+- Il grafico mostra una grandezza alla volta: moto dei punti con traiettoria e delle aste, corsa e velocità di cilindri e attuatori, alzata, angolo di pressione e spinta delle camme, forza delle molle, angolo di trasmissione, coppie, spinte, potenze, reazioni.
 - L'angolo di trasmissione si calcola per quadrilateri e biella-manovella con un solo motore. Sotto 40° compare un avviso.
 - Se la manovella non può fare un giro completo, il motore inverte ai due fine corsa e un avviso ne riporta gli angoli.
 - Se un cilindro o un motore alternato non può finire la corsa, il meccanismo si ferma dove si blocca e torna indietro. L'avviso dice dopo quanti secondi.
@@ -794,8 +833,8 @@ Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori man
 - Se lo stesso progetto è stato salvato anche da un'altra scheda, **Salva** non lo sovrascrive: crea una copia e lo dice.
 - Se la memoria del browser è piena, un avviso in basso resta finché le modifiche non sono al sicuro: da lì si esporta il file.
 - **Esporta disegno SVG** è in scala: un millimetro del meccanismo è un millimetro sul foglio.
-- **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, camme, percorso dell'asse dei rulli (`CAMME_ASSE_RULLO`), trasmissioni, cerniere, guide, traiettorie, quote, nomi e scheletro. Contiene gli assi delle aste e, per gli elementi che ne hanno uno, il contorno sul layer `CONTORNI`; le asole hanno il contorno vero.
-- **Esporta dati CSV** contiene tutto il ciclo, forze comprese se ci sono carichi, con punto e virgola e virgola decimale, da aprire con Excel.
+- **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, camme, percorso dell'asse dei rulli (`CAMME_ASSE_RULLO`), trasmissioni, cerniere, guide, traiettorie, quote, nomi e scheletro. Contiene gli assi delle aste e, per gli elementi che ne hanno uno, il contorno sul layer `CONTORNI`; le molle sono sul layer `MOLLE`; le asole hanno il contorno vero.
+- **Esporta dati CSV** contiene tutto il ciclo, forze comprese se ci sono carichi o molle, con punto e virgola e virgola decimale, da aprire con Excel.
 
 ## Installare l'app
 

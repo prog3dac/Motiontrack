@@ -1,9 +1,9 @@
 /**
  * Livelli: gruppi di elementi da mostrare o nascondere. Cambiano solo quello che si vede, mai il calcolo.
- * Un'asta, un cilindro, una trasmissione o un punto isolato può stare in più livelli e si vede se almeno uno è visibile.
+ * Un'asta, un cilindro, una molla, una trasmissione o un punto isolato può stare in più livelli e si vede se almeno uno è visibile.
  * I punti seguono gli elementi che uniscono; asole, camme, guide, motori e carichi seguono l'asta o il punto che li porta.
  */
-import { camOf, cylinderOf, guideLink, linkOf, linksAt, cylindersAt, type MechDoc, type MLayer, newId, pointOf, slotOf, targetId, usedPoints } from "./doc";
+import { camOf, cylinderOf, guideLink, linkOf, linksAt, cylindersAt, type MechDoc, type MLayer, newId, pointOf, slotOf, springOf, springsAt, targetId, usedPoints } from "./doc";
 import { linksOn } from "./shafts";
 
 type Tagged = { id: string; layers?: string[] };
@@ -32,18 +32,18 @@ export function layerTints(d: MechDoc): Map<string, string[]> {
 
 /** livelli del foglio: ce n'è sempre almeno uno, anche se il file non ne ha */
 export const layersOf = (d: MechDoc): MLayer[] => (d.layers?.length ? d.layers : [{ id: "y1", name: "Livello 1", color: LAYER_COLORS[0]![0] }]);
-/** punti che seguono i livelli di altri elementi. Qui contano anche i centri delle trasmissioni, che per il calcolo sono supporti a sé */
-const led = (d: MechDoc) => new Set([...usedPoints(d), ...d.belts.flatMap((b) => b.wheels.map((w) => w.point))]);
-/** elementi che portano i loro livelli: aste, cilindri, trasmissioni e punti che non appartengono a nessuno */
+/** punti che seguono i livelli di altri elementi. Qui contano anche i centri delle trasmissioni e gli attacchi delle molle, che per il calcolo sono supporti a sé */
+const led = (d: MechDoc) => new Set([...usedPoints(d), ...d.belts.flatMap((b) => b.wheels.map((w) => w.point)), ...d.springs.flatMap((r) => [r.a, r.b])]);
+/** elementi che portano i loro livelli: aste, cilindri, molle, trasmissioni e punti che non appartengono a nessuno */
 export function carriers(d: MechDoc): Tagged[] {
   const used = led(d);
-  return [...d.links, ...d.cylinders, ...d.belts, ...d.points.filter((p) => !used.has(p.id))];
+  return [...d.links, ...d.cylinders, ...d.springs, ...d.belts, ...d.points.filter((p) => !used.has(p.id))];
 }
 /** quello che porta i livelli di un elemento: l'asta per un'asola o una camma, gli elementi collegati per un punto */
 export function ownersOf(d: MechDoc, id: string): Tagged[] {
-  const slot = slotOf(d, id), one = linkOf(d, slot?.link ?? camOf(d, id)?.link ?? id) ?? cylinderOf(d, id) ?? d.belts.find((b) => b.id === id);
+  const slot = slotOf(d, id), one = linkOf(d, slot?.link ?? camOf(d, id)?.link ?? id) ?? cylinderOf(d, id) ?? springOf(d, id) ?? d.belts.find((b) => b.id === id);
   if (one) return [one];
-  const p = pointOf(d, id), at = [...linksAt(d, id), ...cylindersAt(d, id), ...d.cams.filter((c) => c.point === id || c.pivot === id).map((c) => linkOf(d, c.link)!), ...d.belts.filter((b) => b.wheels.some((w) => w.point === id))];
+  const p = pointOf(d, id), at = [...linksAt(d, id), ...cylindersAt(d, id), ...springsAt(d, id), ...d.cams.filter((c) => c.point === id || c.pivot === id).map((c) => linkOf(d, c.link)!), ...d.belts.filter((b) => b.wheels.some((w) => w.point === id))];
   return at.length ? [...new Set(at)] : p ? [p] : [];
 }
 /** livelli di un elemento */
@@ -59,7 +59,7 @@ export function visibleIds(d: MechDoc): Set<string> | null {
   const on = (e: Tagged) => layerIds(d, e).some((y) => !off.has(y)), out = new Set<string>();
   for (const e of carriers(d)) if (on(e)) out.add(e.id);
   for (const l of d.links) if (out.has(l.id)) for (const p of l.points) out.add(p);
-  for (const c of d.cylinders) if (out.has(c.id)) { out.add(c.a); out.add(c.b); }
+  for (const c of [...d.cylinders, ...d.springs]) if (out.has(c.id)) { out.add(c.a); out.add(c.b); }
   for (const b of d.belts) if (out.has(b.id)) for (const w of b.wheels) out.add(w.point);
   for (const s of d.slots) if (out.has(s.link)) out.add(s.id);
   for (const c of d.cams) if (out.has(c.link)) { out.add(c.id); out.add(c.point); }
@@ -141,7 +141,7 @@ export function mechanisms(d: MechDoc, among: Tagged[] = carriers(d)): string[][
   const up = new Map<string, string>(), root = (x: string): string => { const p = up.get(x); if (p === undefined || p === x) return x; const r = root(p); up.set(x, r); return r; };
   const tie = (a: string, b: string) => up.set(root(a), root(b)), moving = (p: string) => pointOf(d, p)!.kind !== "ground";
   for (const l of d.links) for (const p of l.points) if (moving(p)) tie(l.id, p);
-  for (const c of d.cylinders) for (const p of [c.a, c.b]) if (moving(p)) tie(c.id, p);
+  for (const c of [...d.cylinders, ...d.springs]) for (const p of [c.a, c.b]) if (moving(p)) tie(c.id, p);
   for (const g of d.guides) { const l = guideLink(d, g); if (l) tie(g.point, l); }
   for (const c of d.cams) tie(c.point, c.link);
   // due trasmissioni sullo stesso albero si legano anche se è vuoto
@@ -152,7 +152,7 @@ export function mechanisms(d: MechDoc, among: Tagged[] = carriers(d)): string[][
 }
 /** divide un livello: il primo meccanismo ci resta, ogni altro va in un livello nuovo. I punti isolati non si spostano */
 export function splitLayer(d: MechDoc, layer: string): MLayer[] {
-  const mine = [...d.links, ...d.cylinders, ...d.belts].filter((e) => layerIds(d, e).includes(layer));
+  const mine = [...d.links, ...d.cylinders, ...d.springs, ...d.belts].filter((e) => layerIds(d, e).includes(layer));
   return mechanisms(d, mine).slice(1).map((ids) => {
     const y = addLayer(d);
     putInLayer(d, ids, y.id, true);

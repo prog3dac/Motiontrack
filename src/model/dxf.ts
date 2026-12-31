@@ -1,6 +1,6 @@
 /** Esportazione DXF (R12, millimetri, scala 1:1): assi delle aste, cerniere, guide, traiettorie, quote. */
 import { contourOf } from "./outline";
-import { camMarks, corePoints, isCamBody, type MechDoc, type MRef, dist, guideOf, pointOf, slotEnds } from "./doc";
+import { camMarks, corePoints, isCamBody, type MechDoc, type MRef, dist, gasBody, guideOf, pointOf, slotEnds } from "./doc";
 import { beltRun } from "./belts";
 import { features, onArc } from "./skeleton";
 import { slotPath } from "./slots";
@@ -68,6 +68,16 @@ export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], tra
     line("CILINDRI", pos(c.a), pos(c.b));
     label("NOMI", { x: (pos(c.a).x + pos(c.b).x) / 2 + u, y: (pos(c.a).y + pos(c.b).y) / 2 - 3 * u }, c.name);
   }
+  for (const r of doc.springs) {
+    const a = pos(r.a), b = pos(r.b), L = Math.hypot(b.x - a.x, b.y - a.y) || 1, ear = Math.min(3 * u, L * 0.18), h = 1.8 * u;
+    /** punto a distanza `t` lungo la molla e `v` di lato */
+    const at = (t: number, v: number): XY => ({ x: a.x + (t * (b.x - a.x) - v * (b.y - a.y)) / L, y: a.y + (t * (b.y - a.y) + v * (b.x - a.x)) / L });
+    if (r.type === "gas") {
+      const end = gasBody(r, L, ear);
+      poly("MOLLE", [at(ear, -h), at(end, -h), at(end, h), at(ear, h), at(ear, -h)]); line("MOLLE", a, at(ear, 0)); line("MOLLE", at(end, 0), b);
+    } else poly("MOLLE", [a, at(ear, 0), ...Array.from({ length: 16 }, (_, i) => at(ear + ((i + 0.5) / 16) * (L - 2 * ear), i % 2 ? h : -h)), at(L - ear, 0), b]);
+    label("NOMI", at(L / 2, 3 * u), r.name);
+  }
   for (const p of doc.points) {
     if (ends.has(p.id)) continue;
     const q = pos(p.id), g = guideOf(doc, p.id);
@@ -91,6 +101,6 @@ export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], tra
     for (const q of doc.skeleton.nodes) if (q.mark) e.push(`0\nPOINT\n8\nSCHELETRO\n10\n${n(q.x)}\n20\n${n(q.y)}\n30\n0.0`);
   }
   for (const t of traces) if (t.length > 1) poly("TRAIETTORIE", t);
-  const names = parts.length ? [...LAYERS, ["CONTORNI", 7] as const] : LAYERS, layers = names.map(([name, color]) => `0\nLAYER\n2\n${name}\n70\n0\n62\n${color}\n6\nCONTINUOUS`).join("\n");
+  const names = [...LAYERS, ...(parts.length ? [["CONTORNI", 7] as const] : []), ...(doc.springs.length ? [["MOLLE", 92] as const] : [])], layers = names.map(([name, color]) => `0\nLAYER\n2\n${name}\n70\n0\n62\n${color}\n6\nCONTINUOUS`).join("\n");
   return `0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n70\n${names.length}\n${layers}\n0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n${e.join("\n")}\n0\nENDSEC\n0\nEOF\n`;
 }

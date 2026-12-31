@@ -34,7 +34,7 @@ export function analyse(whole: MechDoc): Analysis {
     else if (pts.every((p) => pts.every((o) => dist(p, o) < 1e-6))) err(`I punti del corpo ${l.name} coincidono.`, [l.id]);
   }
   const used = usedPoints(doc);
-  for (const p of doc.points) if (!used.has(p.id) && !beltsAt(doc, p.id).length) warn(`${p.kind === "ground" ? "Il supporto" : guideOf(doc, p.id) ? "Il corsoio" : "Il punto"} ${p.name} non è collegato a nessuna asta e a nessun cilindro.`, [p.id]);
+  for (const p of doc.points) if (!used.has(p.id) && !beltsAt(doc, p.id).length && !doc.springs.some((r) => p.kind === "ground" && (r.a === p.id || r.b === p.id))) warn(`${p.kind === "ground" ? "Il supporto" : guideOf(doc, p.id) ? "Il corsoio" : "Il punto"} ${p.name} non è collegato a nessuna asta e a nessun cilindro.`, [p.id]);
   for (const g of doc.guides) {
     const p = pointOf(doc, g.point)!;
     if (p.kind === "ground") err(`Il punto ${p.name} è a telaio e non può scorrere su una guida.`, [p.id]);

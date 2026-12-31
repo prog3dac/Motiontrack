@@ -1,5 +1,5 @@
 /** Disegno del meccanismo in SVG. Coordinate in mm con Y verso il basso (−y del modello); i simboli hanno misura costante sullo schermo. */
-import { type MRef, type MLink, camMarks, corePoints, isDriving, linkOf, isCamBody, type MBelt, type MCam, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf } from "../model/doc";
+import { type MRef, type MLink, camMarks, corePoints, isDriving, linkOf, isCamBody, type MBelt, type MCam, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf, gasBody, springForce, springState } from "../model/doc";
 import { beltRatio, beltRun } from "../model/belts";
 import { leadOf } from "../model/motors";
 import { isLoose } from "../model/chain";
@@ -204,6 +204,26 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
       `${c.axis ? driveBox(ear, -h - MOTOR.h * k, k, turn, end - ear) : ""}</g>`);
     const m = (ear + end) / 2 / (L || 1), ux = -(b.y - a.y) / (L || 1), uy = (b.x - a.x) / (L || 1), up = uy < 0 ? -1 : 1, away = (c.axis ? 32 : 21) * k;
     tag(c.name, "elem", [{ x: a.x + (b.x - a.x) * m + ux * up * away, y: a.y + (b.y - a.y) * m + uy * up * away }]);
+  }
+  for (const r of shown(doc.springs)) {
+    const a = pos(r.a), b = pos(r.b), L = Math.hypot(b.x - a.x, b.y - a.y) || 1, turn = (Math.atan2(-(b.y - a.y), b.x - a.x) * 180) / Math.PI;
+    const h = 9 * k, ear = Math.min(15 * k, L * 0.18), S = springForce(r, L), state = springState(r, L), slack = state === "slack", past = state === "short" || state === "long", w = f(1.8 * k), tint = tintOf(r.id)[0];
+    let d = "";
+    if (r.type === "gas") {
+      // stelo dentro il corpo: il corpo resta lungo uguale
+      const body = gasBody(r, L, ear);
+      d = `<path class="m-coil" stroke-width="${f(3 * k)}" d="M${f(body)} 0H${f(L)}"/><rect class="m-barrel" stroke-width="${w}" x="${f(ear * 0.6)}" y="${f(-7 * k)}" width="${f(Math.max(1, body - ear * 0.6))}" height="${f(14 * k)}" rx="${f(3 * k)}"/><path class="m-coil" stroke-width="${w}" d="M0 0H${f(ear * 0.6)}"/>`;
+    } else {
+      const n = 8, s = (L - 2 * ear) / n;
+      let p = `M0 0H${f(ear)}`;
+      for (let i = 0; i < n; i++) p += `L${f(ear + (i + 0.25) * s)} ${f(-h)}L${f(ear + (i + 0.75) * s)} ${f(h)}`;
+      p += `L${f(L - ear)} 0H${f(L)}`;
+      d = `<path class="m-coil-back" stroke-width="${f(6 * k)}" d="${p}"/><path class="m-coil" stroke-width="${f(2.2 * k)}" d="${p}"/>` + (r.type === "push" ? `<path class="m-coil" stroke-width="${f(2.6 * k)}" d="M${f(ear * 0.8)} ${f(-h * 1.15)}V${f(h * 1.15)}M${f(L - ear * 0.8)} ${f(-h * 1.15)}V${f(h * 1.15)}"/>` : "");
+    }
+    out.push(`<g class="m-spring${sel.has(r.id) ? " sel" : ""}${past ? " bad" : slack ? " slack" : ""}"${tint ? ` style="--spring:${tint}"` : ""} transform="translate(${f(a.x)} ${f(-a.y)}) rotate(${f(turn)})">${d}</g>`);
+    let nx = -(b.y - a.y) / L, ny = (b.x - a.x) / L;
+    if (nx < 0) { nx = -nx; ny = -ny; }
+    if (o.names !== false) out.push(`<text class="m-name m-spring-name" x="${f((a.x + b.x) / 2 + nx * 17 * k)}" y="${f(-((a.y + b.y) / 2 + ny * 17 * k) + 4 * k)}" font-size="${f(12.5 * k)}" stroke-width="${f(3.5 * k)}">${esc(r.name)} · ${state === "long" ? "oltre L1" : state === "short" ? (r.type === "gas" ? "a fine corsa" : "a pacco") : slack ? "scarica" : `${fmt(Math.abs(S), Math.abs(S) < 100 ? 1 : 0)} N`}</text>`);
   }
   for (const c of shown(doc.cams)) {
     const m = camMotion(doc, c), on = sel.has(c.id) ? " sel" : "";

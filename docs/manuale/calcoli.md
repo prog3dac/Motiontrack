@@ -185,6 +185,21 @@ Nei punti di cambio, con le aste allineate, un modello di aste perfettamente rig
 Entro 3° da un punto di cambio le forze si interpolano dai valori ai due lati, e un avviso nei risultati lo dice. Il punto si riconosce anche se cade tra due passi. Coppie e potenze non ne risentono; le reazioni massime
 sono quelle del resto del ciclo.
 
+### Molle
+
+Una molla tra i punti A e B, distanti L, applica ai due attacchi due forze uguali e opposte lungo la loro congiungente. S è positiva se spinge. Non aggiunge vincoli né incognite: entra in F come un carico, e non cambia posizioni, velocità e accelerazioni.
+
+| Tipo | Forza | Limiti |
+|---|---|---|
+| Compressione | S = K·(Lo − L), zero se L > Lo | L ≥ Lb |
+| Trazione | S = −[P + K·(L − Lo)], zero se L < Lo | |
+| A gas | S = F·[1 + (I/100)·(L1 − L)/C], ferma a F·(1 + I/100) oltre la corsa, zero se L > L1 | L1 − C ≤ L ≤ L1 |
+
+La freccia è f1 = Lo − L₀ a compressione e L₀ − Lo a trazione, con L₀ distanza degli attacchi nel disegno, e non scende sotto zero. A gas L1 = L₀.
+Fuori dai limiti la forza si calcola lo stesso e un avviso lo dice: una molla a pacco o a fine corsa fermerebbe il meccanismo vero. La potenza della molla è S·dL/dt e si ritrova, cambiata di segno, in quella degli azionamenti.
+
+Le proposte cercano un solo dato per volta. Per il contatto, con 18 bisezioni, il valore più debole che lascia una spinta minima pari al 10% di quella che mancava senza la molla; per lo sforzo, il minimo del massimo |coppia| o |spinta| nel ciclo, su 25 valori e poi per dimezzamenti attorno al migliore. Il risultato si arrotonda a due cifre dalla parte della molla più forte.
+
 ## Angolo di trasmissione
 
 Nel quadrilatero è l'angolo tra biella e bilanciere, nel biella-manovella quello tra biella e perpendicolare alla guida, riportato tra 0° e 90°.
@@ -251,6 +266,7 @@ I test confrontano biella-manovella (40 e 120 mm, con disassamento 0, 10 e −30
 lo scarto massimo ammesso sulle posizioni è 0,0000001 mm.
 Per le forze confrontano la coppia del biella-manovella con il lavoro virtuale, il peso e la forza centrifuga di una manovella con le formule, la coppia J·α di un'asta
 accelerata, il peso, la forza centrifuga e l'inerzia di una piastra e la spinta di un cilindro con l'equilibrio dei momenti. Per la ricerca controllano che una curva nota si ritrovi entro il 2% della sua larghezza.
+Per le molle confrontano la spinta sul rullo di una camma con m·(g + a) più la forza della molla, e la potenza dell'azionamento con quella che la molla assorbe o restituisce, per i tre tipi.
 Per il parallelogramma controllano che coppia e reazioni restino regolari alle aste allineate. Provano anche varianti casuali degli esempi, che devono dare un moto valido o una spiegazione.
 Per le asole confrontano velocità e accelerazione angolare della leva con le formule del glifo oscillante, e gli angoli di arresto con quelli geometrici.
 Per le quote controllano fori, angoli e tangenze con i valori esatti, il rifiuto delle quote ripetute o incompatibili e che un elemento vincolato resti uguale trascinandone i punti.
