@@ -55,7 +55,6 @@ import { closeMenu, isRight, listing, type MenuGroups, type MenuItem, openMenu }
 import { initNews, openNews } from "./news";
 import { MODULE_STEP, type StepOptions, stepOf, stepSeries, withSteps } from "./steps";
 import { beltExtent, bounds, camExtent, drawMechanism, followerShape, drawRefs, drawSkeleton, fmt, hull, partExtent, partFrame, type Pt, thumbnail } from "./render";
-import { createOptimizer } from "./optimize";
 import { createDisk, diskSupported, forgetFile } from "./disk";
 import { deleteDraft, deleteProject, download, leftDrafts, listProjects, loadDraft, loadInfo, loadPaletteHidden, loadProject, newProjectId, openElsewhere, persistent, projectStamp, readDraft, readFile, saveDraft, saveInfo, savePaletteHidden, saveProject } from "./storage";
 
@@ -386,7 +385,6 @@ export function start() {
     alignShafts(doc); nameMotors(doc); alignBelts(doc);
     recompute();
     if (sim && !cycle) setMode(false);
-    optimizer.changed();
     keepDraft();
     refresh();
   }
@@ -412,7 +410,7 @@ export function start() {
     if (doc.points.length || doc.skeleton) undo.push(before = JSON.stringify(doc)); else { undo = []; before = null; }
     disk.restore(id);
     redo = [];
-    doc = unpack(d); railCache = { c: null, r: new Map() }; compare = null; optimizer.clear(); goal.pts = []; goal.found = null; goal.run++; goal.busy = false; offKinds.clear(); showRows(); shut.clear();
+    doc = unpack(d); railCache = { c: null, r: new Map() }; compare = null; goal.pts = []; goal.found = null; goal.run++; goal.busy = false; offKinds.clear(); showRows(); shut.clear();
     project = { id, dirty, ...(id ? { stamp: projectStamp(id) } : {}) }; sel.clear(); pending = null; time = 0;
     setTool("select");
     afterChange();
@@ -2447,7 +2445,7 @@ export function start() {
     }
     else if (rail === "tree") { box.replaceChildren(...treePalette()); renderTree(); }
     else if (rail === "skeleton") box.replaceChildren(...skeletonPalette());
-    else if (rail === "synth") box.replaceChildren(...synthPalette(), optimizer.view());
+    else if (rail === "synth") box.replaceChildren(...synthPalette());
     else if (rail === "variants") box.replaceChildren(...variantPalette());
     else if (rail === "image") box.replaceChildren(...imagePalette());
     else {
@@ -2690,21 +2688,6 @@ export function start() {
     });
     fit();
   }
-
-  const optimizer = createOptimizer({
-    doc: () => doc, cycle: () => cycle, fmt, title: (t) => title(t), note, button, check, choice, field, toast,
-    apply(d, side) {
-      let id = "";
-      edit(() => {
-        const { variants } = doc, old = plain(doc);
-        doc = { ...d, name: doc.name, variants, ...(doc.background ? { background: doc.background } : {}), ...(doc.layers ? { layers: doc.layers } : {}) };
-        if (side) { id = newId(doc, "v"); doc.variants.push({ id, name: "Prima della ricerca", doc: old }); }
-      });
-      if (side && doc.variants.some((v) => v.id === id)) { compare = id; refresh(); }
-      renderPalette();
-      toast(side ? "Misure applicate. Quelle di prima sono tratteggiate e in Varianti" : "Misure applicate (Ctrl+Z per tornare indietro)");
-    },
-  });
 
   // --- varianti --------------------------------------------------------------------------
   /** sfondo, scheletro ed elenco dei livelli appartengono al foglio, non alla variante */

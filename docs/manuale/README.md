@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.52.0**.
+Aggiornato alla versione **0.51.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -829,22 +829,6 @@ Eliminando uno dei suoi elementi se ne va anche la molla, e un messaggio lo dice
 La ricerca propone fino a sei quadrilateri e biella-manovella che fanno il giro completo, con l'angolo di trasmissione sempre sopra 25°.
 Per ognuno riporta lo scarto medio e massimo dalla traiettoria disegnata. Le curve con spigoli vengono solo approssimate.
 Non si può imporre dove stanno le cerniere a telaio.
-
-## Migliora le misure
-
-Nella sezione **Ricerca**, sotto la ricerca da traiettoria. Parte dal meccanismo sul foglio, prova misure vicine a quelle di oggi e propone le migliori. Il meccanismo deve fare tutto il ciclo senza bloccarsi.
-
-1. **Risultato da migliorare**: coppia o spinta di un azionamento, reazione più alta, accelerazione o velocità massima di un punto, angolo di trasmissione. Con «valore voluto» si cerca una corsa o un'oscillazione precisa. Coppie, spinte e reazioni compaiono solo con un carico, una molla o una massa.
-2. **Possono cambiare**: le misure da lasciare libere, al massimo 10, e di quanto. Le misure quotate o bloccate, i corpi con asole o contorno, le camme, gli ingranaggi e i supporti con il vincolo Fisso non cambiano.
-3. **Deve restare**: corse, oscillazioni delle aste su un supporto, ingombro delle traiettorie e angolo di trasmissione minimo, con la loro **Tolleranza**. Senza questi limiti il modo più facile di ridurre una coppia è rimpicciolire il meccanismo.
-4. **Cerca le misure** dura da pochi secondi a circa un minuto: cresce con le misure libere e con le aste. Se intanto il disegno cambia, la ricerca si ferma.
-
-Il risultato mostra i valori di oggi e quelli proposti, e le misure al decimo di millimetro, o al centesimo se serve per restare nella tolleranza. Un asterisco segna quelle arrivate alla variazione massima. **Applica** le mette sul foglio, **Applica e confronta con oggi** conserva anche il meccanismo di prima tra le [Varianti](#varianti) e lo mostra tratteggiato.
-
-- La ricerca trova una buona soluzione, non garantisce che sia la migliore in assoluto. Partire da un altro disegno può dare un risultato diverso.
-- Le masse scritte non cambiano con le lunghezze: se un'asta si allunga molto, aggiorna la sua massa e ripeti.
-- Non controlla ingombri né urti tra le aste.
-- Se il guadagno è di pochi punti percentuali, viene in parte dalla tolleranza: le misure di oggi sono già buone.
 
 ## Varianti
 

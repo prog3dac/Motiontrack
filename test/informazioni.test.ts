@@ -4,7 +4,7 @@ import { type AskKind, infoFor, optionInfo, RULE_INFO } from "../src/ui/infos";
 import { QUANTITIES } from "../src/ui/graph";
 
 const read = (name: string) => readFileSync(new URL(`../src/ui/${name}`, import.meta.url), "utf8");
-const app = read("app.ts") + read("optimize.ts"), editor = read("element.ts");
+const app = read("app.ts"), editor = read("element.ts");
 /** nomi scritti nel codice, con un nome qualsiasi al posto di quelli che si compongono */
 const labels = (re: RegExp, src = app) => [...new Set([...src.matchAll(re)].map((m) => (m[1] ?? m[2])!.replace(/\$\{\w+(?:\.\w+)? \? "([^"]*)"[^}]*\}/g, "$1").replace(/\$\{name\}/g, "A–B").replace(/\$\{[^}]*\}/g, "C")))];
 const TEXT = String.raw`(?:"([^"]+)"|\x60([^\x60]+)\x60)`;
