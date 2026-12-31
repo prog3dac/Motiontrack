@@ -55,6 +55,7 @@ import { closeMenu, isRight, listing, type MenuGroups, type MenuItem, openMenu }
 import { initNews, openNews } from "./news";
 import { MODULE_STEP, type StepOptions, stepOf, stepSeries, withSteps } from "./steps";
 import { beltExtent, bounds, camExtent, drawMechanism, followerShape, drawRefs, drawSkeleton, fmt, hull, partExtent, partFrame, type Pt, thumbnail } from "./render";
+import { createDisk, diskSupported, forgetFile } from "./disk";
 import { deleteDraft, deleteProject, download, leftDrafts, listProjects, loadDraft, loadInfo, loadPaletteHidden, loadProject, newProjectId, openElsewhere, persistent, projectStamp, readDraft, readFile, saveDraft, saveInfo, savePaletteHidden, saveProject } from "./storage";
 
 /** materiali più comuni, con la densità in kg/m³ */
@@ -390,6 +391,8 @@ export function start() {
   function travelBack(from: string[], to: string[]) {
     const s = from.pop();
     if (!s) return;
+    // si torna al foglio che c'era prima di aprire il file: quel lavoro non deve finirci dentro
+    if (from === undo && s === before) { before = null; const n = disk.detach(); if (n) toast(`Foglio di prima: non è più collegato a «${n}»`); }
     to.push(JSON.stringify(doc));
     run = null;
     // annullare una modifica non accende e non spegne i livelli
@@ -404,7 +407,8 @@ export function start() {
   }
   function open(d: MechDoc, id: string | null, dirty = false) {
     if (sim) setMode(false);
-    if (doc.points.length || doc.skeleton) undo.push(JSON.stringify(doc)); else undo = [];
+    if (doc.points.length || doc.skeleton) undo.push(before = JSON.stringify(doc)); else { undo = []; before = null; }
+    disk.restore(id);
     redo = [];
     doc = unpack(d); railCache = { c: null, r: new Map() }; compare = null; goal.pts = []; goal.found = null; goal.run++; goal.busy = false; offKinds.clear(); showRows(); shut.clear();
     project = { id, dirty, ...(id ? { stamp: projectStamp(id) } : {}) }; sel.clear(); pending = null; time = 0;
@@ -679,6 +683,9 @@ export function start() {
     const st = $("#save-state");
     st.textContent = project.dirty ? (project.id ? "Modifiche non salvate" : "Bozza non salvata") : project.id ? "Salvato" : "";
     st.className = `save-state ${project.dirty ? "draft" : "saved"}`;
+    const onDisk = !project.dirty || inFile ? disk.state() : null;
+    if (onDisk) { st.textContent = onDisk.text; st.className = `save-state ${onDisk.kind}`; }
+    $("#btn-unlink").hidden = !disk.linked();
     const errors = info.issues.filter((i) => i.level === "error"), status = $("#status");
     const blank = !doc.points.length;
     status.className = `status ${errors.length ? "error" : info.ok ? (info.issues.length ? "warning" : "ok") : "warning"}`;
@@ -3972,19 +3979,44 @@ export function start() {
 
   /** conserva il lavoro aperto; se non c'è spazio lo dice finché non torna al sicuro */
   function keepDraft() {
-    $("#draft-bar").hidden = saveDraft({ id: project.id, dirty: project.dirty, stamp: project.stamp, doc: pack(doc) });
+    inFile = false;
+    $("#draft-bar").hidden = saveDraft({ id: project.id, dirty: project.dirty, stamp: project.stamp, file: disk.key(), doc: pack(doc) });
   }
+  const fileText = () => JSON.stringify(pack(doc), null, 1);
+  /** ultimo contenuto scritto nel file quando nel browser non c'era spazio */
+  let inFile = false;
+  /** foglio che c'era prima dell'ultima apertura, come sta in `undo` */
+  let before: string | null = null;
+  const disk = createDisk({
+    project: () => project, text: fileText, suggested: () => fileName("motiontrack"), toast,
+    open(text, id, dirty) {
+      if (elementOpen()) { toast("Prima chiudi l'ambiente di modifica, poi riapri il file"); return false; }
+      try { open(readFile(text), id, dirty); closeDialogs(); return true; } catch (e) { toast(`File non aperto: ${(e as Error).message}`); return false; }
+    },
+    saveInBrowser: () => saveHere(false),
+    safe() { inFile = true; $("#draft-bar").hidden = true; },
+    changed() { const was = inFile, bar = $("#draft-bar").hidden; keepDraft(); if (was) { inFile = true; $("#draft-bar").hidden = bar; } refresh(); },
+  });
   function save(copy = false) {
+    const id = project.id, ok = saveHere(copy);
+    // una copia non è collegata, e il file resta del progetto di prima
+    if (!copy && (!id || project.id === id)) void disk.saved(ok);
+  }
+  /** salva nel browser; falso se la memoria è piena */
+  function saveHere(copy: boolean): boolean {
     // un'altra scheda ha salvato lo stesso progetto: sovrascriverlo cancellerebbe quel lavoro
     const known = project.id && project.stamp, now = known && projectStamp(project.id!), clash = !copy && !!now && now !== known;
-    const id = !copy && !clash && project.id ? project.id : newProjectId(), was = doc.name;
+    const id = !copy && !clash && project.id ? project.id : (!copy && !clash && disk.key()) || newProjectId(), was = doc.name;
+    let full = false;
     try {
       if (copy || clash) doc.name = `${doc.name} (copia)`;
       project = { id, dirty: false, stamp: saveProject(id, pack(doc)) };
+      if (copy || clash) disk.leave();
       keepDraft();
       toast(clash ? `«${was}» è stato salvato anche da un'altra scheda: questa versione è in «${doc.name}»` : persistent ? "Progetto salvato in questo browser" : "Salvato solo finché la pagina resta aperta: esporta il file per conservarlo");
-    } catch { doc.name = was; toast("Memoria del browser piena: esporta il file per non perdere il lavoro"); }
+    } catch { full = true; doc.name = was; toast("Memoria del browser piena: esporta il file per non perdere il lavoro"); }
     refresh();
+    return !full;
   }
   function showProjects() {
     $("#store-label").textContent = persistent ? "Salvati in questo browser, solo su questo dispositivo: esporta il file per averli altrove."
@@ -3995,7 +4027,7 @@ export function start() {
       const openB = el("button", { className: "project-open" }, el("div", { className: "project-name", textContent: p.name }), el("div", { className: "project-meta", textContent: new Date(p.updatedAt).toLocaleString("it-IT") }));
       openB.onclick = () => { try { open(loadProject(p.id), p.id); $("#projects-dialog").hidden = true; } catch (e) { toast(`Progetto non aperto: ${(e as Error).message}`); } };
       const rm = button("Elimina", () => {
-        if (rm.dataset.sure) { deleteProject(p.id); if (project.id === p.id) project = { id: null, dirty: true }; showProjects(); refresh(); }
+        if (rm.dataset.sure) { deleteProject(p.id); if (project.id === p.id) project = { id: null, dirty: true }; else void forgetFile(p.id); showProjects(); refresh(); }
         else { rm.dataset.sure = "1"; rm.textContent = "Elimina per sempre?"; }
       }, "danger");
       li.append(openB, el("div", { className: "project-actions" }, rm));
@@ -4011,7 +4043,7 @@ export function start() {
     $("#drafts-list").replaceChildren(...list.map((p) => {
       const openB = el("button", { className: "project-open" }, el("div", { className: "project-name", textContent: p.name }), el("div", { className: "project-meta", textContent: p.at ? new Date(p.at).toLocaleString("it-IT") : "" }));
       // resta nell'elenco finché non la si elimina: aprirla non la toglie
-      openB.onclick = () => { try { const d = readDraft(p.key); open(d.doc, d.id, true); if (d.stamp) project.stamp = d.stamp; keepDraft(); $("#projects-dialog").hidden = true; } catch (e) { toast(`Bozza non aperta: ${(e as Error).message}`); } };
+      openB.onclick = () => { try { const d = readDraft(p.key); open(d.doc, d.id, true); if (d.stamp) project.stamp = d.stamp; if (d.file) disk.restore(d.file); keepDraft(); $("#projects-dialog").hidden = true; } catch (e) { toast(`Bozza non aperta: ${(e as Error).message}`); } };
       const rm = button("Elimina", () => { if (rm.dataset.sure) { deleteDraft(p.key); void showDrafts(); } else { rm.dataset.sure = "1"; rm.textContent = "Elimina per sempre?"; } }, "danger");
       return el("li", {}, openB, el("div", { className: "project-actions" }, rm));
     }));
@@ -4055,7 +4087,9 @@ export function start() {
     "new": () => { open(emptyDoc(), null); toast("Foglio vuoto (Ctrl+Z per tornare indietro)"); },
     "projects": showProjects, "save": () => save(), "save-copy": () => save(true),
     "import": () => $<HTMLInputElement>("#file-input").click(),
-    "export": () => send("motiontrack", JSON.stringify(pack(doc), null, 1), "application/json"),
+    "export": () => send("motiontrack", fileText(), "application/json"),
+    "disk-open": () => void disk.pickAndOpen(), "disk-save": () => void disk.saveAs(),
+    "disk-leave": () => { const n = disk.detach(); keepDraft(); refresh(); if (n) toast(`Da ora Salva scrive solo nel browser. «${n}» resta com'è`); },
     "export-svg": exportSvg,
     "export-dxf": () => { if (doc.points.length) send("dxf", toDxf({ ...doc, skeleton: doc.skeletonOff ? undefined : doc.skeleton, points: shown(doc.points), links: shown(doc.links), cylinders: shown(doc.cylinders), springs: shown(doc.springs), torsions: shown(doc.torsions), slots: shown(doc.slots), belts: shown(doc.belts) }, posAt(sample()), cycle && opts.traces ? tracesOf(doc, cycle, false).map((t) => (t.closed ? [...t.points, t.points[0]!] : t.points)) : [], travels(), camOutlines()), "application/dxf"); else toast("Il foglio è vuoto"); },
     "export-csv": () => { if (cycle) send("csv", csv(doc, cycle, forces()), "text/csv"); else toast("Prima completa il meccanismo: i dati vengono dalla simulazione"); },
@@ -4154,13 +4188,14 @@ export function start() {
   // --- avvio ------------------------------------------------------------------------------
   setInfo(opts.info); initInfo(about);
   initNews();
+  if (!diskSupported()) document.querySelectorAll<HTMLElement>("#file-menu .disk").forEach((x) => { x.hidden = true; });
   $("#cmdbar").innerHTML = barHtml(commands, LAYOUT);
   for (const [id, icon] of [["zoom-out", ICON.zoomOut], ["zoom-in", ICON.zoomIn], ["fit", ICON.fit]] as const) $(`#view-tools [data-act="${id}"]`).innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${icon}</svg>`;
   const labels: [keyof typeof opts, string][] = [["grid", "Griglia"], ["snap", "Aggancio alla griglia (Alt lo sospende)"], ["traces", "Traiettorie"], ["pitch", "Percorso dell'asse del rullo nelle camme"], ["outlines", "Contorni delle parti"], ["names", "Nomi dei punti"], ["tags", "Sigle di motori, alberi ed elementi"], ["lengths", "Lunghezze delle aste"], ["vectors", "Vettori velocità in Simula"], ["loads", "Carichi"], ["image", "Immagine di sfondo"], ["tints", "Colori dei livelli"], ["ghost", "Elementi nascosti in trasparenza"], ["info", "Informazioni al passaggio del mouse"]];
   syncView = () => $("#view-filter-body").replaceChildren(...labels.map(([k, t]) => check(t, opts[k], (v) => { opts[k] = v; if (k === "info") { setInfo(v); saveInfo(v); } if (k === rail) renderPalette(); refresh(); })), ...(doc.skeleton ? [check("Scheletro di riferimento", !doc.skeletonOff, showSkeleton), check("Scheletro in primo piano", !!doc.skeletonFront, raiseSkeleton)] : []));
   syncView();
   const d = loadDraft();
-  if (d && (d.doc.points.length || d.doc.background || d.doc.skeleton)) { doc = unpack(d.doc); project = { id: d.id, dirty: d.dirty, stamp: d.stamp }; } else doc = EXAMPLES[0]!.build();
+  if (d && (d.doc.points.length || d.doc.background || d.doc.skeleton)) { doc = unpack(d.doc); project = { id: d.id, dirty: d.dirty, stamp: d.stamp }; disk.restore(d.file, () => { if (!project.id && !project.dirty) { project.dirty = true; refresh(); } }); } else doc = EXAMPLES[0]!.build();
   recompute();
   app.classList.toggle("palette-hidden", loadPaletteHidden());
   renderPalette();
@@ -4170,7 +4205,7 @@ export function start() {
   new ResizeObserver(() => { if (sim) drawGraph(); if (Math.abs(canvas.clientWidth - lastW) > 1) { lastW = canvas.clientWidth; fit(); } else render(); }).observe(stage);
   window.addEventListener("error", simFault);
   requestAnimationFrame((t) => { last = t; frame(t); });
-  initPwa({ toast, openFile, busy: () => (elementOpen() ? "Prima chiudi l'ambiente di modifica: le modifiche non applicate andrebbero perse" : null) });
+  initPwa({ toast, openHandle: (h) => disk.openHandle(h), busy: () => (elementOpen() ? "Prima chiudi l'ambiente di modifica: le modifiche non applicate andrebbero perse" : null) });
   if (openElsewhere) toast("Il lavoro di prima è aperto in un'altra scheda: questa ha una bozza sua");
   document.body.dataset.ready = "1";
 }

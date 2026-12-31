@@ -3,6 +3,14 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.50.0 · 2026-12-31
+
+- **Salva su file…** nel menu File, con Chrome ed Edge su computer: scrive il progetto in un file del computer e lo tiene collegato. Da lì in poi **Salva** aggiorna il browser e anche il file. Senza un file collegato Salva funziona come prima.
+- **Apri file dal computer…** apre un file .motiontrack e lo collega allo stesso modo. **Importa** continua ad aprirne una copia. **Scollega dal file** torna al solo browser.
+- Accanto al nome si legge in quale file è salvato il lavoro, o che il file non è aggiornato.
+- Se il file è stato cambiato altrove, Salva non lo sovrascrive senza chiederlo.
+- Nell'app installata, un file aperto con doppio clic resta collegato: Salva lo aggiorna, dopo il permesso chiesto dal browser.
+
 ## 0.49.0 · 2026-12-31
 
 - **Misure bloccate** per cilindri e attuatori lineari: un lucchetto accanto a **lunghezza** e **corsa**, e **Blocca tutte le misure** nel pannello o con il tasto destro.

@@ -48,8 +48,8 @@ export const deleteProject = (id: string) => del(PREFIX + id);
  * Lavoro aperto, per ritrovarlo dopo aver ricaricato la pagina. Ogni scheda ha la sua bozza e la tiene occupata con un
  * blocco del browser finché resta aperta, così due schede non si sovrascrivono.
  */
-export interface Draft { id: string | null; dirty: boolean; doc: MechDoc; /** ultimo salvataggio noto del progetto */ stamp?: string }
-interface Stored { id: string | null; dirty: boolean; doc: MechDoc | null; stamp?: string; at?: string }
+export interface Draft { id: string | null; dirty: boolean; doc: MechDoc; /** ultimo salvataggio noto del progetto */ stamp?: string; /** collegamento al file del computer */ file?: string }
+interface Stored { id: string | null; dirty: boolean; doc: MechDoc | null; stamp?: string; file?: string; at?: string }
 const TAB = "motiontrack.tab";
 let slot = DRAFT, source = DRAFT;
 /** questa scheda parte da un foglio suo, perché il lavoro è aperto in un'altra */
@@ -101,9 +101,9 @@ export function saveDraft(d: Draft): boolean {
   try { set(slot, JSON.stringify({ ...d, at })); return true; } catch { /* memoria piena */ }
   if (d.dirty || !d.id) return false;
   // il progetto è già salvato: basta ricordare qual è
-  try { set(slot, JSON.stringify({ id: d.id, dirty: false, doc: null, stamp: d.stamp, at })); return true; } catch { return false; }
+  try { set(slot, JSON.stringify({ id: d.id, dirty: false, doc: null, stamp: d.stamp, file: d.file, at })); return true; } catch { return false; }
 }
-const toDraft = (d: Stored | null): Draft | null => d && { id: d.id, dirty: d.dirty, stamp: d.stamp, doc: d.doc ? readFile(JSON.stringify(d.doc)) : loadProject(d.id!) };
+const toDraft = (d: Stored | null): Draft | null => d && { id: d.id, dirty: d.dirty, stamp: d.stamp, file: d.file, doc: d.doc ? readFile(JSON.stringify(d.doc)) : loadProject(d.id!) };
 export function loadDraft(): Draft | null { try { return toDraft(readStored(source)); } catch { return null; } }
 
 /** bozze non salvate rimaste da schede chiuse */

@@ -15,8 +15,8 @@ interface LaunchQueue { setConsumer(consumer: (params: LaunchParams) => void): v
 export interface PwaHooks {
   /** messaggio breve in basso */
   toast(msg: string): void;
-  /** apre un meccanismo (stessa strada di «Importa file…») */
-  openFile(file: File): Promise<void>;
+  /** apre un file consegnato dal sistema, tenendolo collegato */
+  openHandle(handle: FileSystemFileHandle): Promise<void>;
   /** motivo per cui ora non si può ricaricare la pagina, se c'è */
   busy(): string | null;
 }
@@ -38,7 +38,7 @@ export function initPwa(hooks: PwaHooks) {
   // --- file aperti dal sistema con l'app installata ---------------------------------
   const queue = (window as Window & { launchQueue?: LaunchQueue }).launchQueue;
   queue?.setConsumer(async ({ files }) => {
-    for (const handle of files.slice(0, 1)) await hooks.openFile(await handle.getFile());
+    for (const handle of files.slice(0, 1)) await hooks.openHandle(handle);
   });
 
   if (inClaude()) return;

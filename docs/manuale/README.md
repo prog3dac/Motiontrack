@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.49.0**.
+Aggiornato alla versione **0.50.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -868,6 +868,7 @@ Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori man
 
 - I progetti salvati con una versione di prima si aprono come prima. Al contrario no: un file salvato dalla 0.29 non si apre con la 0.28 o precedenti.
 - **Salva** conserva il progetto nel browser, solo su quel dispositivo. **Esporta file .motiontrack** serve per copie e altri computer.
+- **Salva su file…**, con Chrome ed Edge su computer, scrive il progetto in un file e lo tiene collegato: vedi sotto.
 - Il lavoro aperto si ritrova anche senza salvarlo, ricaricando la pagina o riaprendo l'app. Ogni scheda del browser ha la sua bozza. Quelle non salvate delle schede chiuse sono in **File → Progetti…**, in fondo all'elenco.
 - Se lo stesso progetto è stato salvato anche da un'altra scheda, **Salva** non lo sovrascrive: crea una copia e lo dice.
 - Se la memoria del browser è piena, un avviso in basso resta finché le modifiche non sono al sicuro: da lì si esporta il file.
@@ -875,11 +876,24 @@ Con 0 gradi di libertà il meccanismo è bloccato; con più gradi che motori man
 - **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, camme, percorso dell'asse dei rulli (`CAMME_ASSE_RULLO`), trasmissioni, cerniere, guide, traiettorie, quote, nomi e scheletro. Contiene gli assi delle aste e, per gli elementi che ne hanno uno, il contorno sul layer `CONTORNI`; le molle sono sul layer `MOLLE`; le asole hanno il contorno vero.
 - **Esporta dati CSV** contiene tutto il ciclo, forze comprese se ci sono carichi o molle, con punto e virgola e virgola decimale, da aprire con Excel.
 
+### Salvare in un file del computer
+
+I dati del browser si possono cancellare, per errore o per pulizia, e con loro i progetti. Un file nelle proprie cartelle resta, e segue i salvataggi di sicurezza del computer.
+
+- **File → Salva su file…** chiede dove metterlo. Da lì in poi **Salva** (Ctrl+S) scrive nel browser e aggiorna anche il file. Accanto al nome si legge «Salvato in» con il nome del file.
+- **File → Apri file dal computer…** apre un file `.motiontrack` e lo collega. **Importa file .motiontrack…** ne apre invece una copia, e il file non cambia più.
+- Il collegamento resta dopo aver chiuso l'app. Il browser può chiedere di nuovo il permesso di scrivere, al primo Salva.
+- Se il file non si può scrivere, il progetto viene comunque salvato nel browser. Un messaggio dice perché, e accanto al nome resta «File non aggiornato».
+- Se il file è stato cambiato altrove, per esempio da un altro computer in una cartella condivisa, Salva chiede prima di sovrascriverlo. Le due versioni non si uniscono: si sceglie quale tenere, o si salva con un altro nome.
+- **Scollega dal file** fa tornare Salva al solo browser. Anche **Salva una copia** e un esempio aperto non sono collegati. Tornando con Ctrl+Z al foglio che c'era prima di aprire il file, il collegamento si toglie e un messaggio lo dice.
+- Eliminare un progetto da **Progetti…** non elimina il file.
+- Negli altri browser queste voci non ci sono: si usano **Esporta** e **Importa**.
+
 ## Installare l'app
 
 - **File → Installa l'app…** mette Motiontrack tra le app del computer o del tablet. Se il browser non apre la richiesta, compaiono le istruzioni.
 - Dopo la prima apertura funziona anche senza rete, pure nella scheda del browser.
-- Con Chrome ed Edge su computer, l'app installata apre i file `.motiontrack` con doppio clic. Il file prende il posto del foglio aperto; Ctrl+Z lo riporta.
+- Con Chrome ed Edge su computer, l'app installata apre i file `.motiontrack` con doppio clic. Il file prende il posto del foglio aperto; Ctrl+Z lo riporta. Il file resta collegato: **Salva** lo aggiorna.
 - Quando esce una versione nuova compare un avviso in basso a destra: **Aggiorna** ricarica la pagina e ritrova il lavoro aperto. Dopo l'aggiornamento si aprono, una volta, le novità.
 - La versione in uso è accanto al nome dell'app. Un clic sul numero, o **File → Novità…**, apre le modifiche di ogni versione.
 - I progetti restano quelli salvati nel browser da cui si installa.
