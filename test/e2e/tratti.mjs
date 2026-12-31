@@ -166,6 +166,38 @@ assert.ok((await path())[0].to > t1[0].to);
 await page.keyboard.press("Control+z");
 await shot("tratti-traiettoria");
 
+// --- finestra: si sposta, si ridimensiona, ricorda la misura e resta nello schermo ---
+const box = () => page.locator("#laws").boundingBox();
+const hold = async (x, y, dx, dy) => { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx, y + dy, { steps: 4 }); await page.mouse.up(); };
+let b0 = await box();
+await hold(b0.x + b0.width - 4, b0.y + b0.height - 4, -120, -60);
+let b1 = await box();
+near(b1.width, b0.width - 120, 2); near(b1.height, b0.height - 60, 2); near(b1.x, b0.x, 1);
+const chart = await page.locator("#laws .tl-body svg").boundingBox();
+assert.ok(chart.x + chart.width <= b1.x + b1.width, "i grafici seguono la finestra");
+await hold(b1.x + 200, b1.y - 3, 0, -80);
+let b2 = await box();
+near(b2.height, b1.height + 80, 2); near(b2.y + b2.height, b1.y + b1.height, 2);
+const grip = await page.locator("#laws .tl-bar h2").boundingBox();
+await hold(grip.x + 5, grip.y + 5, 60, -40);
+b1 = await box();
+near(b1.x, b2.x + 60, 2); near(b1.y, b2.y - 40, 2); near(b1.width, b2.width, 1);
+await shot("tratti-finestra");
+await page.locator("#laws .tl-bar h2").dblclick();
+assert.ok((await box()).width > 1400);
+await page.locator("#laws").getByLabel("Riduci").click();
+near((await box()).width, b1.width, 1);
+await page.reload();
+await page.waitForFunction(() => document.body.dataset.ready === "1");
+await page.locator("#canvas").click({ position: { x: 20, y: 20 } });
+await page.keyboard.press("d");
+near((await box()).width, b1.width, 1); near((await box()).x, b1.x, 1);
+await hold(b1.x + 8, b1.y + 5, 3000, 3000);
+b2 = await box();
+assert.ok(b2.x + b2.width <= 1440 && b2.y + b2.height <= 900, "resta nello schermo");
+await hold(b2.x - 3, b2.y + 60, 3000, 0);
+near((await box()).width, 380, 1);
+
 // --- ogni esempio si apre, e la finestra sparisce in Simula ---
 for (const id of await page.$$eval("#examples option", (o) => o.map((x) => x.value).filter(Boolean))) {
   await page.selectOption("#examples", id);

@@ -675,7 +675,10 @@ Un punto libero nel piano ha bisogno di **due azionamenti**. Il meccanismo deve 
 
 ## Tratti: le leggi in fase
 
-**Tratti** (tasto D), o **Modifica nel grafico…** in un pannello, apre una finestra sotto il foglio con le leggi di camme, movimenti voluti, traiettorie, motori a posizioni e attuatori. Si usa in Disegno; il foglio resta visibile.
+**Tratti** (tasto D), o **Modifica nel grafico…** in un pannello, apre una finestra con le leggi di camme, movimenti voluti, traiettorie, motori a posizioni e attuatori. Si usa in Disegno.
+
+La finestra si sposta trascinandola per la barra in alto e si ridimensiona da bordi e angoli. Il doppio clic sulla barra, o **⤢**, la fa riempire e poi tornare com'era. Posto e misura restano su questo computer.
+Aprendola il disegno si riadatta nello spazio che lascia libero, se è abbastanza.
 
 | Vista | A che serve |
 | --- | --- |

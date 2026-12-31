@@ -28,7 +28,9 @@ export interface TimelineHost {
   can: () => boolean;
   toast: (t: string) => void;
   close: () => void;
-  resized: () => void;
+  /** la finestra riempie lo spazio */
+  big: () => boolean;
+  enlarge: (on: boolean) => void;
 }
 type Row = { y: number; h: number; lo: number; hi: number };
 type Grab = { kind: "ruler" } | { kind: "node" | "step" | "bar" | "edge"; lane: Lane; group: LaneGroup; i: number; axis: Axis; /** fine del tratto sull'asse */ t: number; x: number; y: number; row: Row | undefined; rows: Row[]; on: boolean; tip: string; at: [number, number]; guide: number | null };
@@ -46,7 +48,7 @@ export class Timeline {
   private step = 0;
   /** è scelto il nodo a fine tratto, non il tratto */
   private node = true;
-  private snap = true; private speed = false; private accel = false; private secs = false; private big = false;
+  private snap = true; private speed = false; private accel = false; private secs = false;
   private time = 0;
   playing = false;
   private grab: Grab | null = null;
@@ -74,8 +76,8 @@ export class Timeline {
     this.plan.addEventListener("pointerup", () => this.planUp(true));
     this.plan.addEventListener("pointercancel", () => this.planUp(false));
     this.plan.addEventListener("keydown", (e) => this.key(e, true));
-    let w = 0;
-    new ResizeObserver(() => { if (this.svg.clientWidth !== w) { w = this.svg.clientWidth; if (!root.hidden) this.draw(); } }).observe(root);
+    let size = "";
+    new ResizeObserver(() => { const now = `${root.clientWidth} ${root.clientHeight}`; if (now !== size) { size = now; if (!root.hidden) this.draw(); } }).observe(root);
   }
 
   /** sceglie la corsia di un elemento e il suo tratto */
@@ -131,8 +133,8 @@ export class Timeline {
     out.push(tick("snap", "Aggancia", "Trascinando, i nodi si agganciano a quelli delle altre curve (Alt lo sospende)", this.snap, (v) => { this.snap = v; }),
       tick("speed", "Velocità", "Velocità della curva scelta", this.speed, (v) => { this.speed = v; }), tick("accel", "Accelerazione", "Accelerazione della curva scelta", this.accel, (v) => { this.accel = v; }));
     if (timed && this.host.degrees()) out.push(btn("unit", this.secs ? "In gradi" : "In secondi", "Unità dell'asse: gradi del motore di riferimento dalla posizione disegnata, o secondi", () => { this.secs = !this.secs; }));
-    const size = btn("big", this.big ? "⤡" : "⤢", this.big ? "Riduci la finestra" : "Ingrandisci la finestra", () => { this.big = !this.big; this.root.classList.toggle("big", this.big); this.host.resized(); }); size.setAttribute("aria-label", this.big ? "Riduci" : "Ingrandisci"); out.push(size);
-    const x = el("button", { className: "icon", textContent: "✕", onclick: () => this.host.close() }); x.setAttribute("aria-label", "Chiudi"); out.push(x);
+    const size = btn("big", this.host.big() ? "⤡" : "⤢", this.host.big() ? "Torna alla misura di prima" : "Riempi lo spazio", () => this.host.enlarge(!this.host.big())); size.setAttribute("aria-label", this.host.big() ? "Riduci" : "Ingrandisci");
+    const x = el("button", { className: "icon", textContent: "✕", onclick: () => this.host.close() }); x.setAttribute("aria-label", "Chiudi"); out.push(el("div", { className: "tl-win" }, size, x));
     this.bar.replaceChildren(...out);
     if (focus) this.bar.querySelector<HTMLElement>(`[data-k="${focus}"]`)?.focus();
     this.svg.toggleAttribute("data-fixed", !!l?.fixed);
@@ -155,7 +157,7 @@ export class Timeline {
     const { x0, x1 } = this, tracks = g.lanes.flatMap((lane) => lane.axes.map((axis) => ({ lane, axis }))), extra = [...(this.speed ? [1] : []), ...(this.accel ? [2] : [])] as (1 | 2)[];
     type R = { h: number; lane?: Lane; axis?: Axis; rate?: 1 | 2 };
     const room = body - top - extra.length * 78, rows: R[] = this.view === "over" ? [{ h: Math.max(170, room - 8) }] : this.view === "bars" ? g.lanes.map((lane) => ({ h: 46, lane }))
-      : tracks.map((t) => ({ h: Math.max(74, Math.min(this.big ? 190 : 120, room / tracks.length - 8)), ...t }));
+      : tracks.map((t) => ({ h: Math.max(74, Math.min(220, room / tracks.length - 8)), ...t }));
     if (act && extra.length) { let j = rows.length - 1; rows.forEach((r, i) => { if (r.lane === act) j = i; }); rows.splice(j + 1, 0, ...extra.map((rate) => ({ h: 70, lane: act, rate }))); }
     const total = top + rows.reduce((a, r) => a + r.h + 8, 0), old = this.grab && "rows" in this.grab ? this.grab.rows : null;
     let s = "", y = top;

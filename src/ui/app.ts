@@ -23,6 +23,7 @@ import { isSteady, lawTime, mainMotor, programTime, runLaw, targetLaw } from "..
 import { camLaw } from "../sim/camlaw";
 import { camPeriod } from "../sim/lanes";
 import { canFit, constSpeed, detach, type Draft, fitBlends, innerSides, isBlend, isConst, isLocked, type LawMode, type LawStep, liftGroup, setProfile, setSpeed, type SpeedBy, speedRange, troubles } from "../sim/law";
+import { Pane } from "./pane";
 import { Timeline } from "./timeline";
 import { checkCycle, checkDrives, type DriveSeries, driveSeries, type Fixed, fixDrive, proposeBase } from "../sim/inverse";
 import { computeForces, driverTotals, type Forces, hasLoads } from "../sim/forces";
@@ -409,11 +410,14 @@ export function start() {
     const all = canvas.clientWidth, right = all - box.offsetLeft - box.offsetWidth, free = Math.max(box.offsetLeft, right);
     if (!b || !all || !H) { view.k = 2; view.x = all / 2; view.y = H / 2; render(); return; }
     const w = Math.max(20, b.x1 - b.x0), h = Math.max(20, b.y1 - b.y0);
-    const scale = (px: number) => Math.min(6, Math.max(0.05, Math.min(px / w, (H - 150) / h)));
+    // la finestra dei tratti, se copre quasi tutta la larghezza, lascia la striscia più alta sopra o sotto
+    const laws = $("#laws"), over = laws.getBoundingClientRect(), area = canvas.getBoundingClientRect(), above = over.top - area.top, below = area.bottom - over.bottom, strip = Math.max(above, below);
+    const banded = !laws.hidden && Math.min(over.right, area.right) - Math.max(over.left, area.left) > all * 0.5 && strip < H && strip > 170, tall = banded ? strip + 60 : H, Y0 = banded && below > above ? H - strip : 0;
+    const scale = (px: number) => Math.min(6, Math.max(0.05, Math.min(px / w, (tall - 150) / h)));
     const aside = !box.hidden && scale(free - 70) >= scale(all - 130) / 2, W = aside ? free : all, X0 = aside && free === right ? all - right : 0;
     view.k = aside ? scale(free - 70) : scale(all - 130);
     view.x = X0 + W / 2 - ((b.x0 + b.x1) / 2) * view.k;
-    view.y = H / 2 + ((b.y0 + b.y1) / 2) * view.k - 6;
+    view.y = Y0 + (banded ? strip : H) / 2 + ((b.y0 + b.y1) / 2) * view.k - 6;
     render();
   }
   const gridStep = () => { let s = 1; while (s * view.k < 9) s *= String(s)[0] === "2" ? 2.5 : 2; return s; };
@@ -3208,7 +3212,7 @@ export function start() {
   function setMode(on: boolean) {
     closeMenu(); hideInfo();
     if (on && !cycle) { $("#issues-panel").hidden = false; toast("Il meccanismo non è ancora simulabile"); refresh(); return; }
-    if (on) { timeline.rest(); $("#laws").hidden = true; } else $("#laws").hidden = !lawsOpen;
+    if (on) { timeline.rest(); $("#laws").hidden = true; } else { $("#laws").hidden = !lawsOpen; lawsPane.place(); }
     if (on !== sim) { sim = on; playing = on; time = 0; pending = null; if (on) { setTool("select"); sel.clear(); } }
     refresh();
     fit();
@@ -3291,12 +3295,20 @@ export function start() {
     },
     apply: (l, fn) => edit(() => changeLaw(l.id, fn)),
     peek: (t) => { peek = t; render(); },
-    close: () => showLaws(false), resized: () => fit(),
+    close: () => showLaws(false),
+    big: () => lawsPane.big, enlarge: (on) => lawsPane.fill(on),
+  });
+  const lawsPane: Pane = new Pane($("#laws"), {
+    handle: $("#laws .tl-bar"), key: "motiontrack.tratti", min: { w: 380, h: 200 },
+    // in basso sul foglio, sopra i comandi dello zoom
+    start: () => { const r = stage.getBoundingClientRect(), h = Math.min(380, r.height * 0.55); return { x: r.left + 8, y: r.bottom - h - 62, w: r.width - 16, h }; },
+    room: () => { const y = stage.getBoundingClientRect().top + 4; return { x: 8, y, w: innerWidth - 16, h: innerHeight - y - 8 }; },
   });
   function showLaws(on: boolean) {
     if (!on) timeline.rest();
     lawsOpen = on;
     $("#laws").hidden = !on;
+    lawsPane.place();
     refresh(); fit();
   }
   /** pulsante dei pannelli: apre la finestra sulla legge di quell'elemento */
