@@ -9,6 +9,7 @@ import { degrees, hasOutline,
 import { toDxf } from "../model/dxf";
 import { addBelt, addWheel, alignBelts, beltBar, beltOf, beltRatio, beltRun, leadFrom, rootMotor, wheelShaft } from "../model/belts";
 import { MAX_TEETH, MIN_TEETH, meshSpan, NEW_MODULE, NEW_TEETH, orbit } from "../model/gears";
+import { gearOutline } from "../model/teeth";
 import { byKind, filterKinds, type Kind, KINDS, newKinds } from "../model/kinds";
 import { flipShaft, followers, joinMotor, leadOf, linkBar, motorGroups, motorNamed, nameMotors, nextMotorName, sameCommand, splitMotor, syncMotors } from "../model/motors";
 import { addShaft, alignShafts, coaxialShafts, isRoller, joinShaft, linksOn, motorAt, motorOn, leaveShafts, renameShaft, setWheel, shaftOf, shaftsAt, splitShaft } from "../model/shafts";
@@ -54,7 +55,7 @@ import { refuse, type Rule, whatIs } from "../model/rules";
 import { closeMenu, isRight, listing, type MenuGroups, type MenuItem, openMenu } from "./menu";
 import { initNews, openNews } from "./news";
 import { MODULE_STEP, type StepOptions, stepOf, stepSeries, withSteps } from "./steps";
-import { beltExtent, bounds, camExtent, drawMechanism, followerShape, drawRefs, drawSkeleton, fmt, hull, partExtent, partFrame, type Pt, thumbnail } from "./render";
+import { beltExtent, bounds, camExtent, drawMechanism, followerShape, drawRefs, drawSkeleton, fmt, hull, partExtent, partFrame, type Pt, thumbnail, wheelAngles } from "./render";
 import { createDisk, diskSupported, forgetFile } from "./disk";
 import { deleteDraft, deleteProject, download, leftDrafts, listProjects, loadDraft, loadInfo, loadPaletteHidden, loadProject, newProjectId, openElsewhere, persistent, projectStamp, readDraft, readFile, saveDraft, saveInfo, savePaletteHidden, saveProject } from "./storage";
 
@@ -4108,6 +4109,16 @@ export function start() {
     const css = [...document.styleSheets].flatMap((x) => { try { return [...x.cssRules]; } catch { return []; } }).map((r) => r.cssText).filter((t) => /^\.m-/.test(t)).join("\n");
     send("svg", `<svg xmlns="http://www.w3.org/2000/svg" width="${w.toFixed(2)}mm" height="${h.toFixed(2)}mm" viewBox="${b.x0 - m} ${-b.y1 - m} ${w} ${h}"><style>${flat(css)}</style>${imageTag()}${flat((doc.skeletonFront ? "" : importedTag(1 / view.k) + skeletonTag()) + mechanism(s, true))}</svg>\n`, "image/svg+xml");
   }
+  /** denti veri delle ruote nella posizione mostrata: il foglio li disegna schematici */
+  function gearOutlines(): Pt[][] {
+    const s = sample(), pos = posAt(s), turn = (id: string) => { const t = s && cycle!.turns.get(id); return t ? s.q[t.i]! / t.r : undefined; };
+    return shown(doc.belts).flatMap((b) => {
+      if (!b.module || typeof beltRun(doc, b) === "string") return [];
+      const { phases } = wheelAngles(doc, b, pos, turn);
+      // una corona accorcia i denti secondo le ruote che ci girano dentro
+      return b.wheels.map((w, i) => { const o = pos(w.point); return gearOutline(b.module!, w, phases[i]!, w.ring ? [b.wheels[i - 1], b.wheels[i + 1]].flatMap((x) => (x ? [x.z!] : [])) : []).map((p) => ({ x: o.x + p.x, y: o.y + p.y })); });
+    });
+  }
   /** profili delle camme nella posizione mostrata */
   function camOutlines() {
     const pos = posAt(sample());
@@ -4131,7 +4142,7 @@ export function start() {
     "disk-open": () => void disk.pickAndOpen(), "disk-save": () => void disk.saveAs(),
     "disk-leave": () => { const n = disk.detach(); keepDraft(); refresh(); if (n) toast(`Da ora Salva scrive solo nel browser. «${n}» resta com'è`); },
     "export-svg": exportSvg,
-    "export-dxf": () => { if (doc.points.length) send("dxf", toDxf({ ...doc, skeleton: doc.skeletonOff ? undefined : doc.skeleton, points: shown(doc.points), links: shown(doc.links), cylinders: shown(doc.cylinders), springs: shown(doc.springs), torsions: shown(doc.torsions), slots: shown(doc.slots), belts: shown(doc.belts) }, posAt(sample()), cycle && opts.traces ? tracesOf(doc, cycle, false).map((t) => (t.closed ? [...t.points, t.points[0]!] : t.points)) : [], travels(), camOutlines()), "application/dxf"); else toast("Il foglio è vuoto"); },
+    "export-dxf": () => { if (doc.points.length) send("dxf", toDxf({ ...doc, skeleton: doc.skeletonOff ? undefined : doc.skeleton, points: shown(doc.points), links: shown(doc.links), cylinders: shown(doc.cylinders), springs: shown(doc.springs), torsions: shown(doc.torsions), slots: shown(doc.slots), belts: shown(doc.belts) }, posAt(sample()), cycle && opts.traces ? tracesOf(doc, cycle, false).map((t) => (t.closed ? [...t.points, t.points[0]!] : t.points)) : [], travels(), camOutlines(), gearOutlines()), "application/dxf"); else toast("Il foglio è vuoto"); },
     "export-csv": () => { if (cycle) send("csv", csv(doc, cycle, forces()), "text/csv"); else toast("Prima completa il meccanismo: i dati vengono dalla simulazione"); },
     "manual": () => showManual(),
     "news": () => void openNews(),

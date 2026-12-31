@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.52.0**.
+Aggiornato alla versione **0.53.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola attriti nelle cerniere né deformazioni, e non controlla se le aste si urtano.
@@ -623,9 +623,19 @@ Se il meccanismo non si chiude, o una quota non lo permette, non cambia niente.
 - **Sul foglio** una ruota trascinata gira attorno a quella vicina, restando a contatto. Se ne ha due vicine sta ferma: trascina una di quelle in fondo, o tutte insieme.
 - **Editor**: come per la cinghia. Lo strumento **Ruota** (F) aggiunge in fondo una ruota da 25 denti, su un supporto che c'è già; dell'interasse resta da quotare solo la direzione. Si tolgono solo le ruote in fondo.
 - Se elimini il centro di una ruota in mezzo il treno si interrompe: resta il tratto più lungo, se ha almeno due ruote.
-- I denti disegnati sono schematici, senza il profilo a evolvente: servono a riconoscere le ruote e a vederle girare. La circonferenza a tratto e punto è la primitiva.
+- I denti sul foglio e nell'SVG sono schematici, senza il profilo a evolvente: servono a riconoscere le ruote e a vederle girare. Quelli veri sono nel [DXF](#denti-nel-dxf). La circonferenza a tratto e punto è la primitiva.
 - Un errore segnala due ruote dello stesso treno che si toccano senza ingranare. Tra ingranaggi diversi non si controlla, perché possono stare su piani diversi.
 - Non sono calcolati gioco, rendimento, inerzia delle ruote, spinta dei denti sui perni e resistenza, né le interferenze tra i denti. Sotto 17 denti il pannello ricorda il sottotaglio. Epicicloidali e ruote su bracci mobili non si possono fare.
+
+#### Denti nel DXF
+
+**Esporta disegno DXF** mette sul layer `INGRANAGGI` un contorno chiuso per ogni ruota, pronto da portare in un CAD o al taglio. Il profilo è a evolvente, normale: angolo di pressione 20°, testa di un modulo, piede di 1,25 moduli. Per tagliare solo le ruote tieni quel layer.
+
+- Le ruote sono nella posizione mostrata e girate in modo da ingranare. Il cerchio sul layer `TRASMISSIONI` è il diametro primitivo.
+- **Non c'è gioco**: all'interasse esatto i fianchi si toccano da tutte e due le parti. Prima di tagliare riduci lo spessore dei denti nel CAD, o allarga un po' l'interasse. Quanto dipende da modulo, materiale e precisione del taglio.
+- Sotto 17 denti il piede è scavato dal sottotaglio, come in una ruota tagliata con una dentiera. Con pochissimi denti su tutte e due le ruote, per esempio 6 e 6, il contatto si interrompe tra un dente e il successivo.
+- Una corona ha i denti un po' più corti, quando quelli interi toccherebbero il piede del pignone. Tieni almeno una decina di denti in più del pignone: con meno le teste possono toccarsi, e l'app non lo controlla.
+- Foro, mozzo e bordo esterno della corona non ci sono: aggiungili tu.
 
 ### Attuatore lineare
 
@@ -896,7 +906,7 @@ Gli altri problemi si possono risolvere in più modi, quindi la scelta resta a t
 - Se lo stesso progetto è stato salvato anche da un'altra scheda, **Salva** non lo sovrascrive: crea una copia e lo dice.
 - Se la memoria del browser è piena, un avviso in basso resta finché le modifiche non sono al sicuro: da lì si esporta il file.
 - **Esporta disegno SVG** è in scala: un millimetro del meccanismo è un millimetro sul foglio.
-- **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, camme, percorso dell'asse dei rulli (`CAMME_ASSE_RULLO`), trasmissioni, cerniere, guide, traiettorie, quote, nomi e scheletro. Contiene gli assi delle aste e, per gli elementi che ne hanno uno, il contorno sul layer `CONTORNI`; le molle sono sul layer `MOLLE`; le asole hanno il contorno vero.
+- **Esporta disegno DXF** è in scala 1:1, in millimetri, con layer separati per aste, asole, cilindri, camme, percorso dell'asse dei rulli (`CAMME_ASSE_RULLO`), trasmissioni, cerniere, guide, traiettorie, quote, nomi e scheletro. I [denti veri](#denti-nel-dxf) degli ingranaggi sono sul layer `INGRANAGGI`. Contiene gli assi delle aste e, per gli elementi che ne hanno uno, il contorno sul layer `CONTORNI`; le molle sono sul layer `MOLLE`; le asole hanno il contorno vero.
 - **Esporta dati CSV** contiene tutto il ciclo, forze comprese se ci sono carichi o molle, con punto e virgola e virgola decimale, da aprire con Excel.
 
 ### Salvare in un file del computer

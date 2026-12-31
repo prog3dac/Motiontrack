@@ -14,7 +14,7 @@ const text = (s: string) => s.replace(/[\u0000-\u001f]/g, " ").replace(/[^\u0020
 
 const LAYERS: [string, number][] = [["ASTE", 7], ["ASOLE", 6], ["CILINDRI", 4], ["CERNIERE", 1], ["CAMME", 4], ["CAMME_ASSE_RULLO", 5], ["TRASMISSIONI", 30], ["GUIDE", 8], ["TRAIETTORIE", 5], ["QUOTE", 3], ["NOMI", 2], ["SCHELETRO", 9]];
 
-export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], travel: ReadonlyMap<string, readonly [number, number]>, cams: { cuts: { points: XY[]; closed: boolean }[]; pitch?: { points: XY[]; closed: boolean }[]; rollers: (XY & { r: number })[] }[] = []): string {
+export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], travel: ReadonlyMap<string, readonly [number, number]>, cams: { cuts: { points: XY[]; closed: boolean }[]; pitch?: { points: XY[]; closed: boolean }[]; rollers: (XY & { r: number })[] }[] = [], gears: XY[][] = []): string {
   const e: string[] = [];
   const pts = [...doc.points.map((p) => pos(p.id)), ...traces.flat(), ...cams.flatMap((c) => [...c.cuts, ...(c.pitch ?? [])].flatMap((x) => x.points))];
   const span = pts.length ? Math.max(...pts.map((p) => p.x)) - Math.min(...pts.map((p) => p.x)) + Math.max(...pts.map((p) => p.y)) - Math.min(...pts.map((p) => p.y)) : 100;
@@ -64,6 +64,7 @@ export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], tra
     const run = beltRun(doc, b);
     if (typeof run !== "string") run.stops.forEach((x, i, all) => line("TRASMISSIONI", x.to, all[(i + 1) % all.length]!.from));
   }
+  for (const g of gears) poly("INGRANAGGI", [...g, g[0]!]);
   const ends = new Set([...slotEnds(doc), ...camMarks(doc)]);
   for (const c of doc.cylinders) {
     line("CILINDRI", pos(c.a), pos(c.b));
@@ -107,6 +108,6 @@ export function toDxf(doc: MechDoc, pos: (id: string) => XY, traces: XY[][], tra
     for (const q of doc.skeleton.nodes) if (q.mark) e.push(`0\nPOINT\n8\nSCHELETRO\n10\n${n(q.x)}\n20\n${n(q.y)}\n30\n0.0`);
   }
   for (const t of traces) if (t.length > 1) poly("TRAIETTORIE", t);
-  const names = [...LAYERS, ...(parts.length ? [["CONTORNI", 7] as const] : []), ...(doc.springs.length || doc.torsions.length ? [["MOLLE", 92] as const] : [])], layers = names.map(([name, color]) => `0\nLAYER\n2\n${name}\n70\n0\n62\n${color}\n6\nCONTINUOUS`).join("\n");
+  const names = [...LAYERS, ...(parts.length ? [["CONTORNI", 7] as const] : []), ...(gears.length ? [["INGRANAGGI", 7] as const] : []), ...(doc.springs.length || doc.torsions.length ? [["MOLLE", 92] as const] : [])], layers = names.map(([name, color]) => `0\nLAYER\n2\n${name}\n70\n0\n62\n${color}\n6\nCONTINUOUS`).join("\n");
   return `0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n70\n${names.length}\n${layers}\n0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n${e.join("\n")}\n0\nENDSEC\n0\nEOF\n`;
 }

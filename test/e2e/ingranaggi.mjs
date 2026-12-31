@@ -155,6 +155,20 @@ await on.selectOption("h10"); await answer();
 { const d = await draft(); assert.deepEqual(d.belts[0].wheels.map((w) => w.shaft), ["h10", "h5"]); near((await pt("p2")).x, -125); near((await pt("p3")).x, -200); assert.equal((await pt("p1")).kind, "ground"); assert.equal(d.shafts.length, 3); }
 assert.deepEqual(await page.locator("#issues .error, #issues li.error").count(), 0);
 
+// --- denti veri nel DXF, anche a metà del ciclo: le ruote si toccano senza entrare una nell'altra
+await page.selectOption("#examples", "ingranaggi"); await page.click("#btn-sim"); await page.keyboard.press("Space");
+await page.locator('#sim-bar input[type="range"]').first().evaluate((x) => { x.value = String(Number(x.max) * 0.137); x.dispatchEvent(new Event("input", { bubbles: true })); });
+const [file] = await Promise.all([page.waitForEvent("download"), (async () => { await page.click("#file-menu summary"); await page.click('#file-menu [data-act="export-dxf"]'); })()]);
+const { readFile } = await import("node:fs/promises"), dxf = await readFile(await file.path(), "utf8");
+if (shots) await (await import("node:fs/promises")).writeFile(`${shots}/ingranaggi.dxf`, dxf);
+const gears = [...dxf.matchAll(/POLYLINE\n8\nINGRANAGGI\n[^]*?SEQEND/g)].map(([t]) => [...t.matchAll(/VERTEX\n8\nINGRANAGGI\n10\n([-\d.]+)\n20\n([-\d.]+)/g)].map((v) => [Number(v[1]), Number(v[2])]));
+assert.equal(gears.length, 4);
+{
+  const inside = (l, [x, y]) => { let c = false; for (let i = 0, j = l.length - 1; i < l.length; j = i++) { const a = l[i], b = l[j]; if (a[1] > y !== b[1] > y && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+  const edge = (l, [x, y]) => { let m = Infinity; for (let i = 1; i < l.length; i++) { const [ax, ay] = l[i - 1], u = l[i][0] - ax, v = l[i][1] - ay, t = Math.max(0, Math.min(1, ((x - ax) * u + (y - ay) * v) / (u * u + v * v || 1))); m = Math.min(m, Math.hypot(x - ax - t * u, y - ay - t * v)); } return m; };
+  for (const [i, j] of [[0, 1], [2, 3]]) { assert.ok(Math.max(0, ...gears[i].filter((q) => inside(gears[j], q)).map((q) => edge(gears[j], q))) < 0.01); assert.ok(Math.min(...gears[i].map((q) => edge(gears[j], q))) < 0.01); }
+}
+
 assert.deepEqual(errors, []);
 await browser.close();
 console.log("ingranaggi: ok");

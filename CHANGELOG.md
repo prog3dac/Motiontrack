@@ -3,6 +3,11 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.53.0 · 2026-12-31
+
+- **DXF degli ingranaggi**: il file contiene il contorno vero dei denti, a evolvente con angolo di pressione di 20°, sul layer nuovo `INGRANAGGI`. Comprende il raccordo al piede, il sottotaglio sotto 17 denti e le corone interne. Le ruote sono orientate per ingranare, nella posizione mostrata.
+- Il resto del file DXF e il disegno sul foglio non cambiano.
+
 ## 0.52.0 · 2026-12-31
 
 - **Rimedi**: nell'elenco dei problemi, accanto a quelli che hanno una soluzione chiara c'è un pulsante che la applica, per esempio mettere il motore che manca o completare i 360° di una camma. Il pulsante dice che cosa cambia, e Ctrl+Z torna indietro.
