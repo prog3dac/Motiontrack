@@ -3,6 +3,11 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.56.0 · 2026-12-31
+
+- **Ricerca da 3 posizioni**, nella sezione Ricerca: disegni uno sportello o un ribaltatore in tre posizioni e l'app propone fino a sei quadrilateri che ce lo portano, già con il motore. Puoi limitare la zona dei supporti e la distanza degli attacchi.
+- Le soluzioni che si bloccano, o che andrebbero smontate lungo la corsa, sono scartate. Se basta una cerniera semplice, lo dice.
+
 ## 0.55.0 · 2026-12-31
 
 - **Relazione PDF…**, nel menu File: disegno, dati, leggi di moto, risultati e grafici su fogli A4, con le tue note. Scegli che cosa mettere, poi dalla stampa del browser la salvi in PDF.

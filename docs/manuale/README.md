@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.55.0**.
+Aggiornato alla versione **0.56.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola deformazioni, e non controlla se le aste si urtano.
@@ -881,6 +881,22 @@ Eliminando uno dei suoi elementi se ne va anche la molla, e un messaggio lo dice
 La ricerca propone fino a sei quadrilateri e biella-manovella che fanno il giro completo, con l'angolo di trasmissione sempre sopra 25°.
 Per ognuno riporta lo scarto medio e massimo dalla traiettoria disegnata. Le curve con spigoli vengono solo approssimate.
 Non si può imporre dove stanno le cerniere a telaio.
+
+## Ricerca da 3 posizioni
+
+Serve quando conta come si presenta un pezzo intero, non la curva di un suo punto: sportelli, coperchi, ribaltatori.
+
+1. Nella sezione **Ricerca**, sotto la ricerca da traiettoria, premi **Disegna le posizioni**. Trascina da un estremo all'altro del pezzo: la prima volta decidi anche la sua lunghezza. Poi disegna le altre due nell'ordine in cui devono essere raggiunte; un clic senza trascinare mette il pezzo parallelo al precedente.
+2. Per correggere, premi **Correggi trascinando**: l'estremo pieno sposta il pezzo, quello vuoto lo gira. In **Misure delle posizioni** scrivi i valori esatti.
+3. Se serve, scegli quanto lontano dal pezzo possono stare gli attacchi (**Attacchi entro**, all'inizio metà della lunghezza) e, con **Limita la zona dei supporti**, un riquadro per le cerniere a telaio. Senza riquadro i supporti stanno entro una lunghezza del pezzo dall'ingombro delle posizioni.
+4. Premi **Cerca quadrilateri** e fai clic sui risultati per provarli: ognuno sostituisce il precedente. In **Simula** le tre posizioni restano visibili finché è aperta la sezione Ricerca.
+
+Il meccanismo è disegnato nella posizione 1. Il motore va avanti e indietro: porta il pezzo alla 3 passando per la 2, senza fermarsi, e torna. Per fermarsi nella 2 cambia il moto del motore in posizioni.
+
+I risultati sono ordinati per **trasmissione minima**, che conta di più, poi per ingombro e corsa del motore. Sotto 30° un quadrilatero spinge male: l'app lo propone, con un avviso, solo se non trova di meglio, e mai sotto 12°.
+Se le tre posizioni sono una rotazione attorno a un punto fisso, la prima proposta è una **cerniera semplice**.
+
+**Limiti.** Cerca solo quadrilateri, non biella-manovella. Non controlla se il pezzo o le aste urtano qualcosa. Le posizioni disegnate non si salvano nel progetto.
 
 ## Varianti
 

@@ -75,6 +75,8 @@ export function sheetDrawing(ctx: Ctx) {
       extra += `<path class="m-target" d="M${g.map((p) => `${p.x} ${-p.y}`).join("L")}${ctx.goal.closed ? "Z" : ""}"/>`;
       if (!ctx.goal.free) for (const p of ctx.goal.pts) extra += `<circle class="m-vertex" cx="${p.x}" cy="${-p.y}" r="${3.5 / ctx.view.k}"/>`;
     }
+    // anche in Simula: si vede se il pezzo ci passa
+    if (ctx.rail === "synth") extra += ctx.poseTag();
     for (const p of ctx.calib) extra += `<circle class="m-vertex" cx="${p.x}" cy="${-p.y}" r="${4.5 / ctx.view.k}"/>`;
     if (ctx.marquee) {
       const { a, b } = ctx.marquee;

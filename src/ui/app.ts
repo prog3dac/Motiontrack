@@ -61,6 +61,7 @@ import { treeView } from "./parts/tree";
 import { paletteSections } from "./parts/palettes";
 import { aboutCards } from "./parts/about";
 import { exportTools } from "./parts/export";
+import { poseTools } from "./parts/poses";
 import { contextMenus } from "./parts/menus";
 import { createTools } from "./parts/create";
 import { sheetDrawing } from "./parts/sheet";
@@ -141,10 +142,11 @@ export function start() {
   const palettesPart = paletteSections(ctx);
   const aboutPart = aboutCards(ctx);
   const exportingPart = exportTools(ctx);
+  const posesPart = poseTools(ctx);
   const menusPart = contextMenus(ctx);
   const createPart = createTools(ctx);
   const sheetPart = sheetDrawing(ctx);
-  const parts: Parts = { ...hitPart, ...fieldsPart, ...motorsPart, ...pointsPart, ...motionsPart, ...springsPart, ...camsPart, ...linksPart, ...beltsPart, ...resultsPart, ...layersPart, ...treePart, ...palettesPart, ...aboutPart, ...menusPart, ...createPart, ...sheetPart };
+  const parts: Parts = { ...hitPart, ...fieldsPart, ...motorsPart, ...pointsPart, ...motionsPart, ...springsPart, ...camsPart, ...linksPart, ...beltsPart, ...resultsPart, ...layersPart, ...treePart, ...posesPart, ...palettesPart, ...aboutPart, ...menusPart, ...createPart, ...sheetPart };
   Object.assign(ctx, parts);
   const { hitPoint, hitLinks, hit, hitId, hitSlot, pathOfSlot } = hitPart;
   const { button, note, h2, tidyTurn, tidy, check } = fieldsPart;
@@ -160,6 +162,7 @@ export function start() {
   const { treeKeys, shut, renderTree, treePalette } = treePart;
   const { skeletonPalette, synthPalette, variantPalette, imagePalette, insert, goalChanged } = palettesPart;
   const { about } = aboutPart;
+  const { poseDown, poseMove, poseUp, posePalette, poseReset, posePoints } = posesPart;
   const { exportSvg, showReport, exportVideo, camOutlines, gearOutlines } = exportingPart;
   const { taking, menuAt } = menusPart;
   const { clickTool, asLink, finishLink, toggleSlide } = createPart;
@@ -461,7 +464,7 @@ export function start() {
     if (doc.points.length || doc.skeleton) undo.push(before = JSON.stringify(doc)); else { undo = []; before = null; }
     disk.restore(id);
     redo = [];
-    doc = unpack(d); railCache = { c: null, r: new Map() }; compare = null; goal.pts = []; goal.found = null; goal.run++; goal.busy = false; offKinds.clear(); showRows(); shut.clear();
+    doc = unpack(d); railCache = { c: null, r: new Map() }; compare = null; poseReset(); goal.pts = []; goal.found = null; goal.run++; goal.busy = false; offKinds.clear(); showRows(); shut.clear();
     project = { id, dirty, ...(id ? { stamp: projectStamp(id) } : {}) }; sel.clear(); pending = null; time = 0;
     setTool("select");
     afterChange();
@@ -480,7 +483,7 @@ export function start() {
     render();
   }
   function fit() {
-    const pts: Pt[] = [...shown(doc.points), ...camExtent({ ...doc, cams: shown(doc.cams) }), ...beltExtent({ ...doc, belts: shown(doc.belts) }), ...(opts.outlines ? partExtent(doc, shown(doc.links), posAt(sample())) : []), ...goal.pts, ...(doc.skeleton && !doc.skeletonOff ? skeletonExtent(doc.skeleton) : [])];
+    const pts: Pt[] = [...shown(doc.points), ...camExtent({ ...doc, cams: shown(doc.cams) }), ...beltExtent({ ...doc, belts: shown(doc.belts) }), ...(opts.outlines ? partExtent(doc, shown(doc.links), posAt(sample())) : []), ...goal.pts, ...(rail === "synth" ? posePoints() : []), ...(doc.skeleton && !doc.skeletonOff ? skeletonExtent(doc.skeleton) : [])];
     if (!pts.length && doc.background) { const g = doc.background; pts.push({ x: g.x, y: g.y }, { x: g.x + g.width, y: g.y - g.width * g.ratio }); }
     if (cycle) { const at = shown(doc.points).map((p) => cycle!.index.get(p.id)! * 2); for (const s of cycle.samples) for (const i of at) pts.push({ x: s.q[i]!, y: s.q[i + 1]! }); }
     const b = bounds(pts), H = canvas.clientHeight, box = $("#layers-window");
@@ -674,7 +677,7 @@ export function start() {
     }
     else if (rail === "tree") { box.replaceChildren(...treePalette()); renderTree(); }
     else if (rail === "skeleton") box.replaceChildren(...skeletonPalette());
-    else if (rail === "synth") box.replaceChildren(...synthPalette());
+    else if (rail === "synth") box.replaceChildren(...synthPalette(), ...posePalette());
     else if (rail === "variants") box.replaceChildren(...variantPalette());
     else if (rail === "image") box.replaceChildren(...imagePalette());
     else {
@@ -762,6 +765,7 @@ export function start() {
       return;
     }
     if (pick) { pickAt(w); return; }
+    if (tool === "pose" || tool === "zone") { if (poseDown(w, e)) drag = { kind: "pose" }; return; }
     if (tool === "curve") { drag = { kind: "curve", pts: [w] }; return; }
     if (tool === "image") { if (doc.background) drag = { kind: "image", from: w, x: doc.background.x, y: doc.background.y, before: JSON.stringify(doc) }; return; }
     if (tool === "calibrate") { if (calib.length > 1) calib = []; calib.push(w); renderPalette(); render(); if (calib.length === 2) { setPaletteHidden(false); $<HTMLInputElement>('[aria-label="Distanza reale"]').select(); } return; }
@@ -882,6 +886,7 @@ export function start() {
       sel = new Set([...drag.keep, ...shown(doc.points).filter(inside).map((p) => p.id), ...shown(doc.links).filter((l) => l.points.every((id) => inside(pointOf(doc, id)!))).map((l) => l.id), ...shown(doc.cylinders).filter((c) => inside(pointOf(doc, c.a)!) && inside(pointOf(doc, c.b)!)).map((c) => c.id), ...shown(doc.springs).filter((r) => inside(pointOf(doc, r.a)!) && inside(pointOf(doc, r.b)!)).map((r) => r.id), ...shown(doc.torsions).filter((t) => [t.at, ...linkOf(doc, t.b)!.points].every((id) => inside(pointOf(doc, id)!))).map((t) => t.id)]);
       render();
     } else if (drag.kind === "scrub") scrubTo(drag.id, w);
+    else if (drag.kind === "pose") poseMove(w, e);
     else if (drag.kind === "image") { const g = doc.background!; g.x = drag.x + w.x - drag.from.x; g.y = drag.y + w.y - drag.from.y; render(); }
     else if (drag.kind === "curve") {
       const l = drag.pts[drag.pts.length - 1]!;
@@ -946,6 +951,7 @@ export function start() {
     if (d?.kind === "marquee") { marquee = null; refresh(); }
     if (d?.kind === "image") { changed(d.before); renderPalette(); }
     if (d?.kind === "curve") finishStroke(d.pts, e);
+    if (d?.kind === "pose") poseUp(e.type === "pointercancel");
     if (d?.kind === "move" && d.moved) {
       if (e.type === "pointercancel") { doc = JSON.parse(d.before) as MechDoc; afterChange(); return; }
       const p = d.ids.length === 1 ? pointOf(doc, d.ids[0]!)! : null;
