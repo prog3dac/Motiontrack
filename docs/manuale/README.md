@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.57.0**.
+Aggiornato alla versione **0.58.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola deformazioni, e non controlla se le aste si urtano.
@@ -653,6 +653,36 @@ che è la partenza. Una riga che non cambia posizione è una sosta. L'ultima pos
 
 I **limiti dell'asse** sono facoltativi: corsa utile, velocità, accelerazione e spinta. Se il movimento li supera un avviso dice quale, di quanto e quando.
 La spinta si controlla solo se ci sono dei carichi.
+
+## Metodi per la legge di moto
+
+La legge di un motore, di un attuatore o di un movimento voluto si può scrivere in modi diversi. Si sceglie in **Moto** per un motore e in **Metodo** per gli altri. Una traiettoria ha solo il metodo a posizioni.
+
+| Metodo | Quando serve | Che cosa si scrive |
+|---|---|---|
+| A posizioni | Contano i punti da raggiungere e i tempi | Tempo, posizione e legge di ogni tratto |
+| Profilo di velocità | Contano le velocità di lavoro | Tratti a velocità costante, rampe e raccordi |
+
+Passando a un altro metodo si parte da una legge proposta. Tornando a posizioni restano tempi e posizioni a fine tratto, ma nel mezzo il moto cambia. Annulla riporta la legge di prima.
+
+### Profilo di velocità
+
+La velocità a fine tratto è sempre quella con cui parte il successivo, anche dall'ultimo al primo.
+
+| Tratto | Si scrive | Si ricava |
+|---|---|---|
+| Velocità costante | Velocità con il segno, e durata oppure spazio. Con velocità 0 è una sosta | L'altro dei due |
+| Rampa | Accelerazione, senza segno, oppure durata | L'altra delle due, per arrivare alla velocità del prossimo tratto costante |
+| Raccordo | Durata e legge di moto | Velocità e accelerazione ai suoi estremi |
+
+- Tra due tratti costanti di velocità diversa ci vuole un raccordo, oppure una rampa con al massimo un raccordo prima e uno dopo.
+- Tra due tratti costanti il raccordo regola la **velocità**. Accanto a una rampa regola l'**accelerazione**, che passa da zero a quella della rampa: senza, c'è uno scatto di accelerazione.
+- Un raccordo accanto a una rampa le toglie metà della sua durata. Se non resta spazio la modifica non si fa, e si legge quanto possono durare i raccordi.
+- **Aggiungi tratto costante** ne mette uno in fondo, già unito agli altri. Togliendo un tratto costante va via anche quello che lo univa al successivo.
+- **Chiude il ciclo** sceglie il tratto costante che adatta la sua durata per ottenere la **Corsa totale**: 0, o giri interi per una rotazione. Senza, la posizione finale è quella che viene, e un avviso dice se il ciclo non si chiude.
+- Motori in g/min e °/s², corsoi e attuatori in mm/s e m/s², leve in °/s e °/s².
+- Se il movimento ricava una camma, il ciclo dura un giro: le velocità cambiano in proporzione, e il pannello dice di quanto.
+- Nella finestra **Tratti** il profilo si vede, ma si modifica dal pannello.
 
 ## Movimento voluto
 

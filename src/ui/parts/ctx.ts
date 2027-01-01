@@ -1,5 +1,7 @@
 /** Quello che le parti dell'app vedono l'una dell'altra. Una parte che non è qui non può usare niente di app.ts. */
 import type { Center, Drag, Hit, Rail, Tool } from "./shared";
+import type { PlanUnits } from "./plans";
+import type { Planned } from "../../model/plan";
 import type { StepOptions } from "../steps";
 import type { Pt } from "../render";
 import type { MenuGroups, MenuItem } from "../menu";
@@ -186,6 +188,10 @@ export interface Parts {
   constFields: (law: LawStep[], mode: LawMode, o: { unit: "mm" | "°"; rate: number; per: string; keep: boolean; path: boolean; change: (fn: (d: Draft) => unknown) => boolean; }) => Node[];
   fixedOf: (m: MMotion) => Fixed | string;
   driveRows: (d: DriveSeries) => [string, string][];
+  // --- plans.ts
+  planFields: (get: () => Planned, u: PlanUnits, what: string, cam?: number) => Node[];
+  methodFields: (get: () => Planned, unit: "mm" | "°", what: string, table: () => Node[], cam?: number) => Node[];
+  setMethod: (x: Planned, v: string, rpm?: number) => boolean | void;
   // --- springs.ts
   ownFriction: (id: string) => Node[];
   lockRow: (held: boolean, sign: string, toggle: () => void, row: HTMLElement) => Node;

@@ -1,50 +1,10 @@
 /** Leggi di moto degli azionamenti: spostamento, velocità e accelerazione in funzione del tempo. */
-import { type MCylinder, type MechDoc, type MMotion, type MMotor, type MotionStep, motionOf, type Profile, type Program, working } from "../model/doc";
+import { type MCylinder, type MechDoc, type MMotion, type MMotor, type MotionStep, motionOf, type Program, working } from "../model/doc";
+import { profile } from "../model/profiles";
 import { type Axis, fineSpan, isStill, lawValue } from "./law";
 
+export { profile };
 export interface Motion { s: number; v: number; a: number }
-
-/** corsa unitaria nel tempo unitario: [posizione, velocità, accelerazione] per x tra 0 e 1 */
-export function profile(kind: Profile, x: number): [number, number, number] {
-  switch (kind) {
-    case "const": return [x, 1, 0];
-    case "harmonic": return [(1 - Math.cos(Math.PI * x)) / 2, (Math.PI / 2) * Math.sin(Math.PI * x), (Math.PI ** 2 / 2) * Math.cos(Math.PI * x)];
-    case "cycloidal": return [x - Math.sin(2 * Math.PI * x) / (2 * Math.PI), 1 - Math.cos(2 * Math.PI * x), 2 * Math.PI * Math.sin(2 * Math.PI * x)];
-    case "poly5": return [x ** 3 * (10 - 15 * x + 6 * x * x), 30 * x * x * (1 - x) ** 2, 60 * x * (1 - x) * (1 - 2 * x)];
-    case "trapezoid": {
-      // un terzo del tempo per accelerare, un terzo a velocità costante (1,5), un terzo per frenare
-      if (x < 1 / 3) return [2.25 * x * x, 4.5 * x, 4.5];
-      if (x <= 2 / 3) return [1.5 * x - 0.25, 1.5, 0];
-      return [1 - 2.25 * (1 - x) ** 2, 4.5 * (1 - x), -4.5];
-    }
-    // la seconda metà è la prima girata: basta calcolare fino a 1/2
-    case "modtrap": return half(modTrapezoid, x);
-    case "modsine": return half(modSine, x);
-  }
-}
-
-const half = (f: (x: number) => [number, number, number], x: number): [number, number, number] => {
-  if (x <= 0.5) return f(x);
-  const [s, v, a] = f(1 - x);
-  return [1 - s, v, -a];
-};
-const W = 4 * Math.PI;
-/** ottavo iniziale delle due leggi modificate: l'accelerazione sale da 0 ad `A` come un quarto di sinusoide */
-const rise = (A: number, x: number): [number, number, number] => [(A / W) * (x - Math.sin(W * x) / W), (A / W) * (1 - Math.cos(W * x)), A * Math.sin(W * x)];
-function modTrapezoid(x: number): [number, number, number] {
-  const A = (8 * Math.PI) / (Math.PI + 2);
-  if (x < 1 / 8) return rise(A, x);
-  const [s1, v1] = rise(A, 1 / 8), u = Math.min(x, 3 / 8) - 1 / 8, s2 = s1 + v1 * u + (A * u * u) / 2, v2 = v1 + A * u;
-  if (x <= 3 / 8) return [s2, v2, A];
-  const w = x - 3 / 8;
-  return [s2 + v2 * w + (A / W ** 2) * (1 - Math.cos(W * w)), v2 + (A / W) * Math.sin(W * w), A * Math.cos(W * w)];
-}
-function modSine(x: number): [number, number, number] {
-  const A = (4 * Math.PI ** 2) / (Math.PI + 4);
-  if (x < 1 / 8) return rise(A, x);
-  const [s1, v1] = rise(A, 1 / 8), k = W / 3, w = x - 1 / 8;
-  return [s1 + v1 * w + (A / k ** 2) * (1 - Math.cos(k * w)), v1 + (A / k) * Math.sin(k * w), A * Math.cos(k * w)];
-}
 
 export const programTime = (p: Program) => p.delay + p.out + p.hold + p.back + p.rest;
 
@@ -68,8 +28,8 @@ export function runLaw(law: MotionStep[], t: number, c: Axis = "to"): Motion {
   return { s: turns * (c === "to" ? end.to : end.y ?? 0) + s, v, a };
 }
 
-/** durata del tratto o del raccordo più breve in cui ci si muove */
-export const moveTime = (law: MotionStep[]) => Math.min(...law.flatMap((_, i) => (isStill(law, i, "time") ? [] : [fineSpan(law, i, "time")])));
+/** durata del tratto o del raccordo più breve in cui ci si muove. Un raccordo tra velocità è più semplice di una corsa: gli bastano meno passi */
+export const moveTime = (law: MotionStep[]) => Math.min(...law.flatMap((_, i) => (isStill(law, i, "time") ? [] : [fineSpan(law, i, "time") * (law[i]!.run ? 2.5 : 1)])));
 
 /** spostamento voluto al tempo t: una coordinata lungo la guida o attorno alla cerniera, due (X e Y) per una traiettoria */
 export function targetLaw(w: MMotion, law = w.law): ((t: number) => Motion)[] {

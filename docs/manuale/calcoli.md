@@ -53,6 +53,22 @@ Un vicino fermo, o a velocità costante con i raccordi dentro, non raccorda.
 Il polinomio può superare le posizioni ai suoi estremi: l'alzata massima di una camma ne tiene conto. Se la corsa è h e la velocità da raggiungere è V, **Adatta i tratti accanto** usa la durata 2h/V.
 In una traiettoria X e Y hanno velocità agli estremi diverse, quindi il raccordo non è una retta; lo scostamento indicato è la distanza massima dalla retta.
 
+### Profilo di velocità
+
+Con x = t/T, p(x) la legge scelta, P e Q i suoi integrali primo e secondo da 0 a x:
+
+| Tratto | Velocità | Spazio |
+|---|---|---|
+| Velocità costante | v | v·T |
+| Rampa | v₀ + (v₁ − v₀)·x | (v₀ + v₁)·T/2 |
+| Raccordo tra velocità costanti | v₀ + (v₁ − v₀)·p(x) | (v₀ + v₁)·T/2, perché le leggi sono simmetriche |
+| Raccordo accanto a una rampa | v₀ + T·[a₀·x + (a₁ − a₀)·P(x)], con accelerazione a₀ + (a₁ − a₀)·p(x) | v₀·T + T²·[a₀/2 + (a₁ − a₀)·Q(1)] |
+
+P e Q si calcolano con la formula di Gauss a 8 punti su ogni pezzo della legge, con errore trascurabile.
+
+Una rampa con accelerazione A tra le velocità V₀ e V₁, con raccordi lunghi T₁ e T₂, dura |V₁ − V₀|/A − (T₁ + T₂)/2: ogni raccordo cambia la velocità di A·T/2. Se si scrive la durata D, A = (V₁ − V₀)/(D + (T₁ + T₂)/2).
+Il tratto che chiude il ciclo dura (corsa totale − spazio degli altri tratti)/v.
+
 **Tratti in fase.** Le leggi stanno sullo stesso asse se c'è un tempo multiplo di tutti i loro periodi, con al massimo 12 ripetizioni della più breve. Una camma parte dal punto della legge della posizione disegnata.
 
 ## Posizioni

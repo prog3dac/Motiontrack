@@ -5,6 +5,7 @@ import { listing } from "../menu";
 import type { Card } from "../hover";
 import { basePair } from "../../sim/system";
 import { missing, shapeOf } from "../../sim/sketch";
+import { methodText } from "./plans";
 import { lawTime, programTime } from "../../sim/drive";
 import { linkValue, pointValue } from "../../sim/cycle";
 import { camMotion, camReport, followerOf, pressLimit } from "../../sim/cam";
@@ -35,7 +36,7 @@ export function aboutCards(ctx: Ctx) {
       if (F) { const j = F.joints.find((x) => x.point === id) ?? F.guides.find((x) => x.point === id); add("Reazione", j && `${fmt(j.force[at]!, 1)} N`); }
       add("Unisce", listing([...linksAt(ctx.doc, id).filter((x) => !isCamBody(ctx.doc, x)).map((x) => ctx.nameOf(x.id)), ...ctx.doc.cylinders.filter((x) => x.a === id || x.b === id).map((x) => ctx.nameOf(x.id)), ...springsAt(ctx.doc, id).map((x) => ctx.nameOf(x.id)), ...torsionsAt(ctx.doc, id).map((x) => ctx.nameOf(x.id)), ...ctx.doc.cams.filter((x) => x.pivot === id || x.point === id).map((x) => ctx.nameOf(x.id))]));
       for (const x of shaftsAt(ctx.doc, id)) add(`Albero ${x.name}`, ctx.shaftMotion(x.id));
-      for (const m of ctx.doc.motors) if (m.pivot === id && !m.belt) add(`Motore ${m.name}`, m.law ? "a posizioni" : m.swing ? `avanti e indietro, ${show(m.swing.angle)}°` : ctx.turnText(m.rpm));
+      for (const m of ctx.doc.motors) if (m.pivot === id && !m.belt) add(`Motore ${m.name}`, m.law ? methodText(m) : m.swing ? `avanti e indietro, ${show(m.swing.angle)}°` : ctx.turnText(m.rpm));
       if (load) add("Carichi", [(load.fx || load.fy) && `forza X ${show(load.fx)}, Y ${show(load.fy)} N`, load.resist && `resistenza ${show(load.resist)} N`, load.mass && `massa ${show(load.mass)} kg`].filter(Boolean).join("; "));
       return { title: ctx.pointTitle(p), ...tail };
     }
@@ -69,7 +70,7 @@ export function aboutCards(ctx: Ctx) {
       const d = F && F.drivers.find((x) => x.id === id), own = motionOf(ctx.doc, id);
       add("Lunghezza", `${show(dist(pos(y.a), pos(y.b)), 2)} mm${y.length !== undefined && !ctx.sim ? ", bloccata" : ""}`);
       if (own) add("Comando", `ricavato dal movimento di ${targetName(ctx.doc, own.on)}`);
-      else if (y.axis) add("Ciclo", `${show(lawTime(y.axis.law))} s, tabella di posizioni`);
+      else if (y.axis) add("Ciclo", `${show(lawTime(y.axis.law))} s, ${methodText(y.axis)}`);
       else { add("Corsa", `${show(y.stroke)} mm${y.hold ? ", bloccata" : ""}, disegnato con stelo ${y.from === "in" ? "dentro" : "fuori"}`); add("Ciclo", `${show(programTime(y.program))} s`); }
       if (d) add(d.effort[at]! < 0 ? "Tiro" : "Spinta", `${fmt(Math.abs(d.effort[at]!), 1)} N`);
       return { title: up(driverName(ctx.doc, id)), ...tail };
@@ -101,7 +102,7 @@ export function aboutCards(ctx: Ctx) {
       return { title: `Albero ${axle.name}`, ...tail };
     }
     if (motor) { add("Comando", ctx.motorText(motor).replace(/^[^:]*: /, "")); return { title: `Motore ${motor.name}`, ...tail }; }
-    if (slide) { add("Muove", `corsoio ${pointOf(ctx.doc, slide.point)!.name}`); add("Ciclo", motionOf(ctx.doc, id) ? "ricavato da un movimento voluto" : `${show(lawTime(slide.axis.law))} s, tabella di posizioni`); return { title: `Attuatore ${slide.name}`, ...tail }; }
+    if (slide) { add("Muove", `corsoio ${pointOf(ctx.doc, slide.point)!.name}`); add("Ciclo", motionOf(ctx.doc, id) ? "ricavato da un movimento voluto" : `${show(lawTime(slide.axis.law))} s, ${methodText(slide.axis)}`); return { title: `Attuatore ${slide.name}`, ...tail }; }
     return null;
   }
 

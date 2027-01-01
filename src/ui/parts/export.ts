@@ -61,8 +61,10 @@ export function exportTools(ctx: Ctx) {
     const loads = ctx.shown(ctx.doc.points).flatMap((p): [string, string][] => { const l = loadOf(ctx.doc, p.id); return l ? [[`Punto ${p.name}`, [(l.fx || l.fy) && `X ${show(l.fx)}, Y ${show(l.fy)} N`, l.resist && `resistenza ${show(l.resist)} N`, l.mass && `${show(l.mass)} kg`].filter(Boolean).join("; ")]] : []; });
     const mass = ctx.shown(ctx.doc.links).flatMap((l): [string, string][] => { const m = bodyMass(ctx.doc, l); return m ? [[ctx.linkTitle(l), `${show(m)} kg`]] : []; });
     // le leggi si scrivono qui: nel pannello del meccanismo ci sono solo i pulsanti per aprirle
-    const law = (steps: { to: number; y?: number; profile: Profile }[], size: (i: number) => string, unit: string): [string, string][] => steps.map((s, i) => {
+    const law = (steps: { to: number; y?: number; profile: Profile; run?: MotionStep["run"] }[], size: (i: number) => string, unit: string): [string, string][] => steps.map((s, i) => {
       const was = i ? steps[i - 1]! : { to: 0, y: 0 }, still = s.to === was.to && (s.y ?? 0) === (was.y ?? 0);
+      const r = s.run, name = PROFILES.find(([v]) => v === s.profile)![1].toLowerCase();
+      if (r) return [`${i + 1}. ${size(i)}`, r.some((v) => v) ? `${s.profile !== "const" ? `raccordo, ${name}` : r[0] === r[1] ? "velocità costante" : "rampa"}, da ${show(r[0], 2)} a ${show(r[1], 2)} ${unit}/s, fino a ${show(s.to)} ${unit}` : "Sosta"];
       return [`${i + 1}. ${size(i)}`, still ? "Sosta" : `a ${s.y === undefined ? show(s.to) : `X ${show(s.to)}, Y ${show(s.y)}`} ${unit}, ${PROFILES.find(([v]) => v === s.profile)![1].toLowerCase()}`];
     });
     const timed = (title: string, steps: MotionStep[], unit: string): Node[] => (steps.length ? [ctx.h3(`Legge di ${title}`), ctx.table(law(steps, (i) => `${show(steps[i]!.time)} s`, unit))] : []);

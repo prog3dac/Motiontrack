@@ -4,6 +4,7 @@
  * sono quelle che si ricavano dalle coordinate dei punti.
  */
 
+import { compile, type Plan, readPlan } from "./plan";
 import { type MFriction, readFriction } from "./friction";
 import { addTorsion, torsionStands } from "./torsion";
 import { nextColor, seatBelts, settleLayers } from "./layers";
@@ -155,12 +156,14 @@ export interface Ramps {
 export const rampsOf = (s: { ease?: unknown; join?: unknown; profile?: unknown }): Ramps => s.profile !== "const" ? {} : ({ ...(typeof s.ease === "number" && s.ease > 0 ? { ease: Math.min(0.5, s.ease) } : {}), ...(s.join === true ? { join: true as const } : {}) });
 
 /** tratto di un movimento a posizioni: in `time` secondi si arriva a `to`, misurato dalla posizione disegnata. Se ci si era già è una sosta */
-export interface MotionStep extends Ramps { time: number; to: number; profile: Profile; /** solo nelle traiettorie: `to` è lo spostamento in X e questo quello in Y, mm */ y?: number }
+export interface MotionStep extends Ramps { time: number; to: number; profile: Profile; /** tratto ricavato da un metodo (vedi `plan.ts`): velocità all'inizio e alla fine, accelerazione all'inizio e alla fine, al secondo */ run?: [number, number, number, number]; /** solo nelle traiettorie: `to` è lo spostamento in X e questo quello in Y, mm */ y?: number }
 
 /** asse elettrico: va in qualsiasi posizione. I limiti sono facoltativi e servono solo per gli avvisi */
 export interface MAxis {
   /** posizioni in mm */
   law: MotionStep[];
+  /** metodo da cui si ricava la legge, se non è scritta a posizioni */
+  plan?: Plan;
   /** corsa utile, mm */
   stroke?: number;
   /** corsa utile bloccata: si legge soltanto */
@@ -190,6 +193,8 @@ export interface MMotion {
   /** traiettoria: curva continua per le posizioni, senza fermarsi; altrimenti tratti dritti, ognuno con la sua legge */
   smooth?: boolean;
   law: MotionStep[];
+  /** metodo da cui si ricava la legge. Non per le traiettorie */
+  plan?: Plan;
 }
 
 /** motore dell'albero `shaft`. Supporto (`pivot`) ed elemento trascinato (`link`, vuoto se l'albero non ne ha) si ricavano da lì */
@@ -212,6 +217,8 @@ export interface MMotor {
   swing?: { angle: number; program: Program };
   /** posizioni in gradi, al posto della rotazione continua e di `swing` */
   law?: MotionStep[];
+  /** metodo da cui si ricava la legge, se non è scritta a posizioni */
+  plan?: Plan;
 }
 
 /** puleggia di una trasmissione, sulla cerniera a telaio `point` */
@@ -969,7 +976,7 @@ export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number, follo
   for (const t of src.torsions) { const { id: _i, name: _n, at, a, b, ...rest } = t; Object.assign(addTorsion(d, m(at), a && lm.get(a)!, lm.get(b)!), structuredClone(rest)); }
   for (const s of src.slides) { const n = addSlide(d, m(s.point)); n.axis = structuredClone(s.axis); dm.set(s.id, n.id); }
   for (const c of src.cams) dm.set(c.id, Object.assign(addCam(d, lm.get(c.link)!, m(c.pivot), m(c.point), c.roller, structuredClone(c.law)), { type: c.type, phase: c.phase, ...(c.cw ? { cw: true } : {}), ...(c.linear ? { linear: true } : {}), ...(c.base !== undefined ? { base: c.base } : {}), ...(c.base2 !== undefined ? { base2: c.base2 } : {}), ...(c.rib !== undefined ? { rib: c.rib } : {}), ...(c.mm ? { mm: true } : {}) }).id);
-  for (const o of src.motions) d.motions.push({ id: newId(d, "w"), driver: dm.get(o.driver) ?? "", ...(o.second && dm.has(o.second) ? { second: dm.get(o.second)! } : {}), ...(o.smooth ? { smooth: true } : {}), on: o.on.type !== "turn" ? { type: o.on.type, point: m(o.on.point) } : { type: "turn", link: lm.get(o.on.link)!, pivot: m(o.on.pivot) }, law: structuredClone(o.law) });
+  for (const o of src.motions) d.motions.push({ id: newId(d, "w"), driver: dm.get(o.driver) ?? "", ...(o.second && dm.has(o.second) ? { second: dm.get(o.second)! } : {}), ...(o.smooth ? { smooth: true } : {}), on: o.on.type !== "turn" ? { type: o.on.type, point: m(o.on.point) } : { type: "turn", link: lm.get(o.on.link)!, pivot: m(o.on.pivot) }, law: structuredClone(o.law), ...(o.plan ? { plan: structuredClone(o.plan) } : {}) });
   for (const b of src.belts) {
     let k = 1;
     while (d.belts.some((x) => x.name === `T${k}`)) k++;
@@ -1021,8 +1028,13 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
     const l = arr<MotionStep>(v).filter((s) => num(s.time) && s.time > 0 && num(s.to)).slice(0, 36).map((s) => ({ time: s.time, to: s.to, ...(plane ? { y: num(s.y) ? s.y : 0 } : {}), profile: PROFILE_IDS.find((x) => x === s.profile) ?? "cycloidal", ...rampsOf(s) }));
     return l.length ? l : defaultSteps(to);
   };
+  /** la legge si rifà dal suo metodo: se non è valido restano i tratti */
+  const planned = (x: { law?: unknown; plan?: unknown }, to: number): { law: MotionStep[]; plan?: Plan } => {
+    const plan = readPlan(x.plan), law = plan && compile(plan);
+    return plan && law && typeof law !== "string" ? { law, plan } : { law: steps(x.law, to) };
+  };
   const axis = (v: unknown): MAxis => {
-    const a = (v ?? {}) as Partial<MAxis>, out: MAxis = { law: steps(a.law, 40) };
+    const a = (v ?? {}) as Partial<MAxis>, out: MAxis = planned(a, 40);
     for (const k of AXIS_LIMITS) { const x = a[k]; if (num(x) && x > 0) out[k] = x; }
     if (a.hold === true && out.stroke !== undefined) out.hold = true;
     return out;
@@ -1033,7 +1045,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
       ? { type: "ground", angle: g.on.angle } : g.on.type === "slot" ? { type: "slot", slot: g.on.slot } : { type: "link", link: g.on.link, a: g.on.a, b: g.on.b } }));
   d.motors = arr<MMotor>(r.motors).filter((m) => num(m.rpm) && fresh(m.id))
     .map((m) => ({ id: m.id, ...(typeof m.name === "string" && m.name.trim() ? { name: m.name.trim().slice(0, 60) } : {}), ...(m.rev === true ? { rev: true } : {}), ...(typeof m.shaft === "string" ? { shaft: m.shaft } : {}), ...(typeof m.follow === "string" ? { follow: m.follow } : {}), ...(typeof m.belt === "string" && num(m.ratio) && m.ratio ? { belt: m.belt, ratio: m.ratio } : {}), pivot: m.pivot, link: m.link, rpm: m.rpm,
-      ...(m.swing && num(m.swing.angle) ? { swing: { angle: m.swing.angle, program: program(m.swing.program) } } : {}), ...(m.law ? { law: steps(m.law, 60) } : {}) }));
+      ...(m.swing && num(m.swing.angle) ? { swing: { angle: m.swing.angle, program: program(m.swing.program) } } : {}), ...(m.law ? planned(m, 60) : {}) }));
   d.cylinders = arr<MCylinder>(r.cylinders).filter((c) => num(c.stroke) && fresh(c.id))
     .map((c) => ({ id: c.id, name: String(c.name ?? c.id), a: c.a, b: c.b, stroke: c.stroke, from: c.from === "out" ? "out" : "in", program: program(c.program), ...(c.axis ? { axis: axis(c.axis) } : {}), ...(num(c.length) && c.length > 0 ? { length: c.length } : {}), ...(c.hold === true ? { hold: true as const } : {}), ...tags(c.layers) }));
   d.springs = arr<MSpring>(r.springs).filter((c) => fresh(c.id)).map((c) => {
@@ -1047,7 +1059,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
   });
   d.slides = arr<MSlide>(r.slides).filter((s) => fresh(s.id)).map((s) => ({ id: s.id, name: String(s.name ?? s.id), point: s.point, axis: axis(s.axis) }));
   d.motions = arr<MMotion>(r.motions).filter((m) => (m.on?.type === "slide" || m.on?.type === "turn" || m.on?.type === "path") && fresh(m.id)).map((m) => ({ id: m.id, driver: String(m.driver ?? ""), ...(typeof m.second === "string" && m.second ? { second: m.second } : {}), ...(m.on.type === "path" && m.smooth === true ? { smooth: true } : {}),
-    on: m.on.type !== "turn" ? { type: m.on.type, point: m.on.point } : { type: "turn", link: m.on.link, pivot: m.on.pivot }, law: steps(m.law, 20, m.on.type === "path") }));
+    on: m.on.type !== "turn" ? { type: m.on.type, point: m.on.point } : { type: "turn", link: m.on.link, pivot: m.on.pivot }, ...(m.on.type === "path" ? { law: steps(m.law, 20, true) } : planned(m, 20)) }));
   d.cams = arr<MCam>(r.cams).filter((c) => typeof c.link === "string" && fresh(c.id)).map((c) => {
     const steps = arr<MCamStep>(c.law).filter((s) => num(s.deg) && s.deg > 0 && num(s.to) && s.to >= 0).slice(0, 36), sum = steps.reduce((a, s) => a + s.deg, 0);
     const law = steps.map((s): MCamStep => ({ deg: c.linear === true || Math.abs(sum - 360) < 1e-6 ? s.deg : (s.deg * 360) / sum, to: s.to, profile: PROFILE_IDS.find((x) => x === s.profile) ?? "cycloidal", ...rampsOf(s) }));

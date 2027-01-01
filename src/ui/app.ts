@@ -35,13 +35,14 @@ import { nearestInSlot } from "../model/slots";
 import { skeletonExtent, type Snap, snapTo } from "../model/skeleton";
 import { alignShafts, joinShaft, linksOn, motorOn, shaftOf } from "../model/shafts";
 import { refuse } from "../model/rules";
+import { flipLaw } from "../model/plan";
 import { leadOf, nameMotors, syncMotors } from "../model/motors";
 import { layerIds, layersOf, layerTints, ownersOf, settleLayers, visibleIds } from "../model/layers";
 import { filterKinds, type Kind, KINDS, newKinds } from "../model/kinds";
 import type { Joint } from "../model/joints";
 import { orbit } from "../model/gears";
 import { toDxf } from "../model/dxf";
-import { camOf, type CamType, cylinderFoot, cylinderOf, dist, driverIds, emptyDoc, guideLink, guideOf, hasOutline, hasRod, holdCylinders, isCamBody, linkOf, linksAt, type MBelt, type MCam, type MCylinder, type MechDoc, mergedInto, mergeDoc, mergePoints, type MGuide, mirrorSketch, type MLink, motionOf, type MotionStep, type MPoint, type MSpring, newId, pointOf, prune, putInSlot, reframeSketch, slideAt, slotEnds, slotOf, slotsOf, springNoun, springOf, springsAt, targetName, tuneSprings, usedPoints } from "../model/doc";
+import { camOf, type CamType, cylinderFoot, cylinderOf, dist, driverIds, emptyDoc, guideLink, guideOf, hasOutline, hasRod, holdCylinders, isCamBody, linkOf, linksAt, type MBelt, type MCam, type MCylinder, type MechDoc, mergedInto, mergeDoc, mergePoints, type MGuide, mirrorSketch, type MLink, motionOf, type MPoint, type MSpring, newId, pointOf, prune, putInSlot, reframeSketch, slideAt, slotEnds, slotOf, slotsOf, springNoun, springOf, springsAt, targetName, tuneSprings, usedPoints } from "../model/doc";
 import { alignBelts, beltOf, rootMotor } from "../model/belts";
 import { EXAMPLES } from "../examples";
 import readmeText from "../../docs/manuale/README.md?raw";
@@ -50,6 +51,7 @@ import type { Ctx, Own, Parts } from "./parts/ctx";
 import { hitTools } from "./parts/hit";
 import { fieldTools } from "./parts/fields";
 import { motorPanels } from "./parts/motors";
+import { planPanels } from "./parts/plans";
 import { pointPanels } from "./parts/points";
 import { motionPanels } from "./parts/motions";
 import { springPanels } from "./parts/springs";
@@ -132,6 +134,7 @@ export function start() {
   const fieldsPart = fieldTools(ctx);
   const motorsPart = motorPanels(ctx);
   const pointsPart = pointPanels(ctx);
+  const plansPart = planPanels(ctx);
   const motionsPart = motionPanels(ctx);
   const springsPart = springPanels(ctx);
   const camsPart = camPanels(ctx);
@@ -147,7 +150,7 @@ export function start() {
   const menusPart = contextMenus(ctx);
   const createPart = createTools(ctx);
   const sheetPart = sheetDrawing(ctx);
-  const parts: Parts = { ...hitPart, ...fieldsPart, ...motorsPart, ...pointsPart, ...motionsPart, ...springsPart, ...camsPart, ...linksPart, ...beltsPart, ...resultsPart, ...layersPart, ...treePart, ...posesPart, ...palettesPart, ...aboutPart, ...menusPart, ...createPart, ...sheetPart };
+  const parts: Parts = { ...hitPart, ...fieldsPart, ...motorsPart, ...pointsPart, ...plansPart, ...motionsPart, ...springsPart, ...camsPart, ...linksPart, ...beltsPart, ...resultsPart, ...layersPart, ...treePart, ...posesPart, ...palettesPart, ...aboutPart, ...menusPart, ...createPart, ...sheetPart };
   Object.assign(ctx, parts);
   const { hitPoint, hitLinks, hit, hitId, hitSlot, pathOfSlot } = hitPart;
   const { button, note, h2, tidyTurn, tidy, check } = fieldsPart;
@@ -1147,20 +1150,19 @@ export function start() {
       if (mirror) for (const l of doc.links) if (l.sketch && l.points.every((p) => ids.has(p))) mirrorSketch(l.sketch);
       // il verso relativo cambia se si specchia solo uno tra chi segue e chi è seguito
       if (mirror) for (const m of doc.motors) { const lead = leadOf(doc, m); if (lead && ids.has(m.pivot) !== ids.has(lead.pivot)) { if (m.rev) delete m.rev; else m.rev = true; } }
-      if (mirror) for (const m of doc.motors) if (ids.has(m.pivot) && !m.belt) { m.rpm = -m.rpm; if (m.swing) m.swing.angle = -m.swing.angle; for (const s of m.law ?? []) s.to = -s.to || 0; }
+      if (mirror) for (const m of doc.motors) if (ids.has(m.pivot) && !m.belt) { m.rpm = -m.rpm; if (m.swing) m.swing.angle = -m.swing.angle; flipLaw(m); }
       for (const t of doc.torsions) if ([t.b, ...(t.a ? [t.a] : [])].every((l) => linkOf(doc, l)!.points.every((p) => ids.has(p)))) { whole.add(t.id); if (mirror) t.dir = t.dir === 1 ? -1 : 1; }
       let lost = 0;
       for (const b of doc.belts) if (b.wheels.every((w) => ids.has(w.point))) lost += turnBelt(doc, b, fn);
       if (lost) warn(`Nelle trasmissioni ${lost > 1 ? `sono decaduti ${lost} vincoli` : "è decaduto un vincolo"} che non si potevano girare`);
-      const flip = (law: MotionStep[]) => { for (const s of law) s.to = -s.to || 0; };
-      if (mirror) for (const m of doc.motions) if (m.on.type === "turn" && ids.has(m.on.pivot)) flip(m.law);
+      if (mirror) for (const m of doc.motions) if (m.on.type === "turn" && ids.has(m.on.pivot)) flipLaw(m);
       // corsoi: se la direzione della guida ora punta dall'altra parte, cambiano segno le posizioni
       for (const [point, was] of rails) {
         const now = railDir(point);
         if (now.x * was.x + now.y * was.y > 0) continue;
         const s = slideAt(doc, point), m = doc.motions.find((x) => x.on.type === "slide" && x.on.point === point);
-        if (s) flip(s.axis.law);
-        if (m) flip(m.law);
+        if (s) flipLaw(s.axis);
+        if (m) flipLaw(m);
       }
     });
     whole.clear();

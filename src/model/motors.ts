@@ -4,6 +4,7 @@
  * Le voci con `belt` non sono motori: sono gli alberi trascinati da una trasmissione, e in `follow` hanno il motore da cui arriva il moto.
  */
 import { type MechDoc, type MMotor, motionOf } from "./doc";
+import { scalePlan, scaleStep } from "./plan";
 
 /** scrittura con cui si confrontano i nomi: «m1» e « M1» sono lo stesso */
 const key = (name: string) => name.trim().toLowerCase();
@@ -24,16 +25,16 @@ export const followers = (d: MechDoc, id: string): MMotor[] => d.motors.filter((
 /** motore seguito, se c'è */
 export const leadOf = (d: MechDoc, m: MMotor): MMotor | undefined => (m.follow && !m.belt ? d.motors.find((x) => x.id === m.follow) : undefined);
 
-type Command = Pick<MMotor, "rpm" | "swing" | "law">;
+type Command = Pick<MMotor, "rpm" | "swing" | "law" | "plan">;
 /** giri per ogni giro del motore seguito, o di quello che trascina l'albero, con il segno */
 export const turnOf = (m: MMotor) => (m.belt ? m.ratio ?? 1 : m.rev ? -1 : 1);
 function scaled(m: Command, k: number): Command {
-  return { rpm: k * m.rpm || 0, ...(m.swing ? { swing: { angle: k * m.swing.angle || 0, program: { ...m.swing.program } } } : {}), ...(m.law ? { law: m.law.map((s) => ({ ...s, to: k * s.to || 0 })) } : {}) };
+  return { rpm: k * m.rpm || 0, ...(m.swing ? { swing: { angle: k * m.swing.angle || 0, program: { ...m.swing.program } } } : {}), ...(m.law ? { law: m.law.map((s) => scaleStep(s, k)) } : {}), ...(m.plan ? { plan: scalePlan(m.plan, k) } : {}) };
 }
 /** prende il comando di `root`, con il suo verso e il suo rapporto */
 export function followMotor(m: MMotor, root: MMotor): void {
   const c = scaled(root, turnOf(m));
-  delete m.swing; delete m.law;
+  delete m.swing; delete m.law; delete m.plan;
   Object.assign(m, c);
 }
 /** comando comune a chi segue e a chi è seguito */
@@ -107,7 +108,7 @@ export function syncMotors(before: MechDoc, d: MechDoc): void {
     const crew = lead.belt ? [] : followers(d, lead.id);
     if (!crew.length) continue;
     const by = [lead, ...crew].find((m) => { const o = before.motors.find((x) => x.id === m.id); return o && o.follow === m.follow && !sameCommand(o, m); });
-    if (by && by !== lead) { const c = commandOf(by); delete lead.swing; delete lead.law; Object.assign(lead, c); }
+    if (by && by !== lead) { const c = commandOf(by); delete lead.swing; delete lead.law; delete lead.plan; Object.assign(lead, c); }
     for (const m of crew) if (!sameCommand(m, lead)) followMotor(m, lead);
   }
 }

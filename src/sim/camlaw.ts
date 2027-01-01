@@ -3,6 +3,7 @@
  * Per ricavarla si toglie la camma, si impone il movimento mentre l'albero gira e si guarda dove va il cedente.
  */
 import { activeMotions, type CamCurve, driverIds, driverName, isDriving, motionDrivers, motionOf, type MCam, type MCamStep, type MechDoc, type MMotion, type MotionStep, targetId, targetName } from "../model/doc";
+import { stretchTime } from "../model/plan";
 import { onlyConnected } from "../model/chain";
 import { motorAt } from "../model/shafts";
 import { followerDir } from "./cam";
@@ -65,7 +66,7 @@ const shaftOf = (doc: MechDoc, c: MCam) => { const m = c.linear ? undefined : mo
 /** tratti del movimento di una camma con i tempi che hanno davvero: un ciclo dura un giro dell'albero */
 export function camSteps(doc: MechDoc, c: MCam, law: MotionStep[]): MotionStep[] {
   const m = shaftOf(doc, c), k = m ? 60 / Math.abs(m.rpm) / lawTime(law) : 1;
-  return law.map((s) => ({ ...s, time: s.time * k }));
+  return law.map((s) => stretchTime(s, k));
 }
 
 /** le ultime leggi ricavate: disegno, calcolo e pannelli chiedono più volte la stessa */

@@ -7,7 +7,8 @@ import { motorGroups, nextMotorName } from "../model/motors";
 import { slotPath } from "../model/slots";
 import { camMotion, camReport, camTypes, followerOf, isPlate, pressLimit, ribRange } from "./cam";
 import { camLaw } from "./camlaw";
-import { type LawMode, type LawStep, troubles } from "./law";
+import { isStill, type LawMode, lawRange, type LawStep, troubles } from "./law";
+import { closed, type Planned, relaw } from "../model/plan";
 import { beltTurns, type Cycle, type Sample } from "./cycle";
 import { buildSystem, jacobian, rank } from "./system";
 
@@ -63,15 +64,18 @@ export function analyse(whole: MechDoc): Analysis {
     if (dist(w.at(t), p) > eps || t < -eps || t > w.length + eps) err(`Il perno ${p.name} è fuori dall'asola ${s.name}.`, [p.id]);
   }
   /** un tratto in più che chiude la legge, lungo quanto l'ultimo */
-  const back = (own: (d: MechDoc) => MotionStep[] | undefined, to: { to: number; y?: number }, text: string): Remedy => ({ label: `Aggiungi un tratto che torna a ${text}`, apply: (d) => {
-    const law = own(d), last = law?.[law.length - 1];
+  const back = (own: (d: MechDoc) => Planned | undefined, to: { to: number; y?: number }, text: string): Remedy => ({ label: `Aggiungi un tratto che torna a ${text}`, apply: (d) => {
+    const law = own(d)?.law, last = law?.[law.length - 1];
     if (law && last) law.push({ time: last.time, profile: last.profile === "const" ? "cycloidal" : last.profile, ...to });
   } });
   /** una legge a posizioni deve tornare dove è partita, o fare giri interi */
-  const closes = (law: MotionStep[], what: string, ids: string[], turns: boolean, own: (d: MechDoc) => MotionStep[] | undefined) => {
+  const closes = (law: MotionStep[], what: string, ids: string[], turns: boolean, own: (d: MechDoc) => Planned | undefined) => {
     const end = law[law.length - 1]!.to, home = turns ? 360 * Math.round(end / 360) || 0 : 0;
     // con più azionamenti uno può restare fermo
-    if (law.every((s) => !s.to)) { if (driverIds(doc).length < 2) err(`${what} non ha nessuna posizione diversa da zero.`, ids); }
+    const plan = own(doc)?.plan, off = Math.abs(end - home) > 1e-6, fix = plan && off ? closed(plan, home) : null;
+    if (plan && law.every((_, i) => isStill(law, i, "time"))) { if (driverIds(doc).length < 2) err(`${what} resta sempre fermo: dai una velocità a un tratto costante.`, ids); }
+    else if (plan) { if (off) err(`${what} non torna alla partenza: il profilo finisce a ${String(Math.round(end * 100) / 100).replace(".", ",")}${turns ? "°, e servono 0 o giri interi (360°)" : " mm invece che a 0"}. Scegli quale tratto chiude il ciclo.`, ids, fix && { label: `Chiudi il ciclo a ${home}${turns ? "°" : " mm"} con il tratto ${fix.close! + 1}`, apply: (d) => { const x = own(d); if (x) { x.plan = structuredClone(fix); relaw(x); } } }); }
+    else if (law.every((s) => !s.to)) { if (driverIds(doc).length < 2) err(`${what} non ha nessuna posizione diversa da zero.`, ids); }
     else if (Math.abs(turns ? end - 360 * Math.round(end / 360) : end) > 1e-6) err(`${what} non torna alla partenza: l'ultima posizione deve essere 0${turns ? " o un numero intero di giri (360°)" : ""}.`, ids, back(own, { to: home }, `${home}${turns ? "°" : " mm"}`));
   };
   for (const w of doc.motions) {
@@ -81,17 +85,17 @@ export function analyse(whole: MechDoc): Analysis {
     else if (w.on.type === "path") {
       const end = w.law[w.law.length - 1]!;
       if (w.law.every((s) => !s.to && !s.y)) err(`La traiettoria voluta di ${name} non ha nessuna posizione diversa dalla partenza.`, ids);
-      else if (Math.hypot(end.to, end.y ?? 0) > 1e-6) err(`La traiettoria voluta di ${name} non torna alla partenza: l'ultima posizione deve essere 0, 0.`, ids, back((d) => d.motions.find((x) => x.id === w.id)?.law, { to: 0, y: 0 }, "0, 0"));
-    } else closes(w.law, `Il movimento voluto di ${name}`, ids, w.on.type === "turn", (d) => d.motions.find((x) => x.id === w.id)?.law);
+      else if (Math.hypot(end.to, end.y ?? 0) > 1e-6) err(`La traiettoria voluta di ${name} non torna alla partenza: l'ultima posizione deve essere 0, 0.`, ids, back((d) => d.motions.find((x) => x.id === w.id), { to: 0, y: 0 }, "0, 0"));
+    } else closes(w.law, `Il movimento voluto di ${name}`, ids, w.on.type === "turn", (d) => d.motions.find((x) => x.id === w.id));
   }
-  for (const s of doc.slides) if (!motionOf(doc, s.id)) closes(s.axis.law, `L'attuatore ${s.name}`, [s.point], false, (d) => d.slides.find((x) => x.id === s.id)?.axis.law);
+  for (const s of doc.slides) if (!motionOf(doc, s.id)) closes(s.axis.law, `L'attuatore ${s.name}`, [s.point], false, (d) => d.slides.find((x) => x.id === s.id)?.axis);
   for (const m of whole.motors) if (!m.belt && isIdle(whole, m) && !motorMates(whole, m.id).length) warn(`Il motore ${m.name ?? ""} è sull'albero ${shaftOf(whole, m.shaft)?.name ?? ""}, che non porta niente: caletta un'asta o una camma.`, [m.pivot], { label: `Togli il motore ${m.name ?? ""}`.trim(), apply: (d) => { d.motors = d.motors.filter((x) => x.id !== m.id); prune(d); } });
   for (const s of whole.slides) if (isIdle(whole, s)) warn(`L'attuatore ${s.name} muove un corsoio vuoto: collegagli un'asta o un cilindro.`, [s.point], { label: `Togli l'attuatore ${s.name}`, apply: (d) => { d.slides = d.slides.filter((x) => x.id !== s.id); prune(d); } });
   // il comando di un albero trascinato è quello del suo motore, e si controlla una volta sola
   for (const [m] of motorGroups(whole) as [MMotor][]) {
     const name = pointOf(doc, m.pivot)!.name;
     if (motionOf(doc, m.id)) continue;
-    if (m.law) closes(m.law, `Il motore in ${name}`, [m.pivot], true, (d) => d.motors.find((x) => x.id === m.id)?.law);
+    if (m.law) closes(m.law, `Il motore in ${name}`, [m.pivot], true, (d) => d.motors.find((x) => x.id === m.id));
     else if (m.swing) {
       if (!m.swing.angle) err(`Il motore in ${name} ha corsa zero.`, [m.pivot]);
       if (!(m.swing.program.out > 0 && m.swing.program.back > 0)) err(`Il motore in ${name} ha un tempo di andata o di ritorno nullo.`, [m.pivot]);
@@ -116,8 +120,8 @@ export function analyse(whole: MechDoc): Analysis {
     if (L < 1e-6) err(`${driverName(doc, c.id)} ha lunghezza nulla.`, [c.id]);
     if (motionOf(doc, c.id)) continue;
     if (c.axis) {
-      closes(c.axis.law, `L'attuatore ${c.name}`, [c.id], false, (d) => d.cylinders.find((x) => x.id === c.id)?.axis?.law);
-      if (L >= 1e-6 && c.axis.law.some((s) => L + s.to <= 0)) err(`L'attuatore ${c.name} dovrebbe accorciarsi più della sua lunghezza.`, [c.id]);
+      closes(c.axis.law, `L'attuatore ${c.name}`, [c.id], false, (d) => d.cylinders.find((x) => x.id === c.id)?.axis);
+      if (L >= 1e-6 && L + lawRange(c.axis.law, "time")[0] <= 0) err(`L'attuatore ${c.name} dovrebbe accorciarsi più della sua lunghezza.`, [c.id]);
       continue;
     }
     if (!(c.stroke > 0)) err(`Il cilindro ${c.name} ha corsa zero.`, [c.id]);

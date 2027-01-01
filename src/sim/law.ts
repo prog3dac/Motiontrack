@@ -3,7 +3,7 @@
  * Un tratto normale parte e arriva fermo. Accanto a uno a velocità costante con i raccordi adiacenti parte, o arriva, già a quella velocità.
  */
 import type { MCamStep, MotionStep, Profile } from "../model/doc";
-import { profile } from "./drive";
+import { integrals, profile } from "../model/profiles";
 
 export type LawStep = MCamStep | MotionStep;
 /** `loop` camma che gira: comincia da dove finisce. `line` camma lineare: parte da zero e in fondo resta ferma. `time` movimento a posizioni: parte da zero e si ripete */
@@ -20,11 +20,15 @@ const val = (s: LawStep, c: Axis) => (c === "to" ? s.to : ("y" in s && s.y) || 0
 /** posizione all'inizio del tratto */
 export const startOf = (law: LawStep[], i: number, c: Axis, mode: LawMode) => (i ? val(law[i - 1]!, c) : mode === "loop" ? val(law[law.length - 1]!, c) : 0);
 const rise = (law: LawStep[], i: number, c: Axis, mode: LawMode) => val(law[i]!, c) - startOf(law, i, c, mode);
-export const isStill = (law: LawStep[], i: number, mode: LawMode) => !rise(law, i, "to", mode) && !rise(law, i, "y", mode);
+/** velocità e accelerazioni agli estremi di un tratto ricavato da un metodo */
+const runOf = (s: LawStep) => ("run" in s ? s.run : undefined);
+/** il tratto può andare oltre le posizioni ai suoi estremi, o muoversi anche se sono uguali */
+export const roams = (law: LawStep[], i: number, mode: LawMode) => !!runOf(law[i]!) || isBlend(law, i, mode);
+export const isStill = (law: LawStep[], i: number, mode: LawMode) => !rise(law, i, "to", mode) && !rise(law, i, "y", mode) && !runOf(law[i]!)?.some((v) => v);
 /** lunghezza percorsa */
 export const travel = (law: LawStep[], i: number, mode: LawMode) => Math.hypot(rise(law, i, "to", mode), rise(law, i, "y", mode));
 /** tratto a velocità costante che si muove */
-export const isConst = (law: LawStep[], i: number, mode: LawMode) => law[i]!.profile === "const" && !isStill(law, i, mode);
+export const isConst = (law: LawStep[], i: number, mode: LawMode) => law[i]!.profile === "const" && !runOf(law[i]!) && !isStill(law, i, mode);
 /** tratto accanto: -1 prima, 1 dopo; null se non c'è */
 function beside(law: LawStep[], i: number, d: -1 | 1, mode: LawMode): number | null {
   const n = law.length, j = i + d;
@@ -46,7 +50,7 @@ function given(law: LawStep[], i: number, d: -1 | 1, c: Axis, mode: LawMode): nu
   return j === null || !law[j]!.join || !isConst(law, j, mode) ? null : (rise(law, j, c, mode) / spanOf(law[j]!)) * peakOf(law, j, mode);
 }
 /** il tratto fa da raccordo a uno a velocità costante: la sua legge non conta */
-export const isBlend = (law: LawStep[], i: number, mode: LawMode) => law[i]!.profile !== "const" && !isStill(law, i, mode) && (given(law, i, -1, "to", mode) !== null || given(law, i, 1, "to", mode) !== null);
+export const isBlend = (law: LawStep[], i: number, mode: LawMode) => law[i]!.profile !== "const" && !runOf(law[i]!) && !isStill(law, i, mode) && (given(law, i, -1, "to", mode) !== null || given(law, i, 1, "to", mode) !== null);
 
 /** velocità costante con raccordi: la velocità sale come mezza cosinusoide in `a` e scende in `b`, parti del tratto */
 function eased(x: number, a: number, b: number): [number, number, number] {
@@ -56,9 +60,25 @@ function eased(x: number, a: number, b: number): [number, number, number] {
   return [V * (x - a / 2), V, 0];
 }
 
+/**
+ * Legge `p` tra due velocità diverse da zero, con corsa `h` in un tempo `w`. Alla velocità, che passa da v0 a v1 con la stessa legge,
+ * si somma quanto manca per arrivare alla corsa voluta: con gli estremi fermi è la legge di sempre.
+ */
+function between(p: Profile, x: number, h: number, w: number, v0: number, v1: number): [number, number, number] {
+  const [s, v, a] = profile(p, x), d = v1 - v0, k = h - ((v0 + v1) * w) / 2;
+  return [v0 * w * x + d * w * integrals(p, x)[0] + k * s, v0 + d * s + (k * v) / w, (d * v) / w + (k * a) / (w * w)];
+}
+/** l'accelerazione passa da a0 a a1 con la legge `p`, partendo dalla velocità v0 */
+function easing(p: Profile, x: number, w: number, v0: number, a0: number, a1: number): [number, number, number] {
+  const [s] = profile(p, x), [P, Q] = integrals(p, x), d = a1 - a0;
+  return [v0 * w * x + w * w * ((a0 * x * x) / 2 + d * Q), v0 + w * (a0 * x + d * P), a0 + d * s];
+}
+
 /** posizione, velocità e accelerazione del tratto `i` alla frazione `x`, rispetto alla sua unità di durata */
 export function stretch(law: LawStep[], i: number, x: number, c: Axis, mode: LawMode): [number, number, number] {
   const s = law[i]!, w = spanOf(s), from = startOf(law, i, c, mode), h = val(s, c) - from;
+  const r = c === "to" ? runOf(s) : undefined;
+  if (r) { const [p, v, a] = r[2] || r[3] ? easing(s.profile, x, w, r[0], r[2], r[3]) : between(s.profile, x, h, w, r[0], r[1]); return [from + p, v, a]; }
   if (isBlend(law, i, mode)) {
     // polinomio di quinto grado con le velocità date ai due estremi e accelerazione nulla
     const v0 = (given(law, i, -1, c, mode) ?? 0) * w, v1 = (given(law, i, 1, c, mode) ?? 0) * w, A = 10 * h - 6 * v0 - 4 * v1, B = -15 * h + 8 * v0 + 7 * v1, C = 6 * h - 3 * (v0 + v1);
@@ -82,7 +102,7 @@ export function lawValue(law: LawStep[], u: number, c: Axis, mode: LawMode): [nu
 }
 
 /** la velocità cambia di colpo da qualche parte */
-export const hasKinks = (law: LawStep[], mode: LawMode) => law.some((s, i) => s.profile === "const" && (isStill(law, i, mode) || ([-1, 1] as const).some((d) => {
+export const hasKinks = (law: LawStep[], mode: LawMode) => law.some((s, i) => s.profile === "const" && !runOf(s) && (isStill(law, i, mode) || ([-1, 1] as const).some((d) => {
   if (own(law, i, d, mode)) return !s.ease;
   return law[beside(law, i, d, mode)!]!.profile === "const";
 })));
@@ -95,7 +115,7 @@ export function fineSpan(law: LawStep[], i: number, mode: LawMode): number {
 export function lawRange(law: LawStep[], mode: LawMode, c: Axis = "to"): [number, number] {
   let lo = Math.min(...law.map((s) => val(s, c))), hi = Math.max(...law.map((s) => val(s, c)));
   if (mode !== "loop") { lo = Math.min(0, lo); hi = Math.max(0, hi); }
-  law.forEach((_, i) => { if (isBlend(law, i, mode)) for (let k = 1; k < 60; k++) { const [p] = stretch(law, i, k / 60, c, mode); lo = Math.min(lo, p); hi = Math.max(hi, p); } });
+  law.forEach((_, i) => { if (roams(law, i, mode)) for (let k = 1; k < 60; k++) { const [p] = stretch(law, i, k / 60, c, mode); lo = Math.min(lo, p); hi = Math.max(hi, p); } });
   return [lo, hi];
 }
 

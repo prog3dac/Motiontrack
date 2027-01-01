@@ -178,7 +178,7 @@ export function fixDrive(doc: MechDoc, c: Cycle, motion: string): Fixed | string
     });
     const law = w.law.map((x, i): MotionStep => ({ time: x.time, to: ends[i]!, profile: x.profile, ...rampsOf(x) }));
     const m = out.motors.find((x) => x.id === id), y = out.cylinders.find((x) => x.id === id), z = out.slides.find((x) => x.id === id);
-    if (m) m.law = law; else if (z) z.axis.law = law; else if (y?.axis) y.axis.law = law;
+    if (m) { m.law = law; delete m.plan; } else if (z) { z.axis.law = law; delete z.axis.plan; } else if (y?.axis) { y.axis.law = law; delete y.axis.plan; }
     else {
       const p = asProgram(law);
       if (!p) return `${driverName(doc, id)} è pneumatico e ha solo due posizioni: questo movimento ne chiede di più. Usa un attuatore lineare.`;

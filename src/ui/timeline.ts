@@ -1,6 +1,6 @@
 /** Finestra dei tratti: le leggi di camme e movimenti sullo stesso asse, da modificare trascinando nodi e tratti. */
 import type { MechDoc } from "../model/doc";
-import { type Axis, type Draft, dropNode, endOf, isBlend, isLocked, isStill, lawSpan, lift, liftGroup, shiftEnd, shiftStep, split, startOf } from "../sim/law";
+import { type Axis, type Draft, dropNode, endOf, isBlend, isLocked, isStill, lawSpan, lift, liftGroup, roams, shiftEnd, shiftStep, split, startOf } from "../sim/law";
 import { groupLanes, type Lane, type LaneGroup, lanesOf, lawPoint, pace, pieces, spots } from "../sim/lanes";
 import { ticks } from "./graph";
 import { fmt } from "./render";
@@ -174,7 +174,7 @@ export class Timeline {
     };
     const span = (l: Lane, c: Axis): [number, number] => {
       let lo = Math.min(0, ...l.law.map((q) => (c === "to" ? q.to : ("y" in q && q.y) || 0))), hi = Math.max(0, ...l.law.map((q) => (c === "to" ? q.to : ("y" in q && q.y) || 0)));
-      if (l.smooth || l.law.some((_, i) => isBlend(l.law, i, l.mode))) for (let i = 0; i <= 120; i++) { const v = l.value((lawSpan(l.law) * i) / 120.001, c)[0]; lo = Math.min(lo, v); hi = Math.max(hi, v); }
+      if (l.smooth || l.law.some((_, i) => roams(l.law, i, l.mode))) for (let i = 0; i <= 120; i++) { const v = l.value((lawSpan(l.law) * i) / 120.001, c)[0]; lo = Math.min(lo, v); hi = Math.max(hi, v); }
       const h = Math.max(1, hi - lo);
       return [lo - h * (lo < 0 ? 0.2 : 0.12), hi + h * 0.32];
     };
