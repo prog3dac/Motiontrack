@@ -1,4 +1,5 @@
 /** Esportazioni: SVG, DXF, CSV, relazione e video. Lo stato e le funzioni del resto dell'app arrivano da `ctx`. */
+import { passSpeed } from "../../sim/law";
 import { $, el, PROFILES, show } from "./shared";
 import { record, videoExt, videoKind } from "../video";
 import { download } from "../storage";
@@ -61,16 +62,18 @@ export function exportTools(ctx: Ctx) {
     const loads = ctx.shown(ctx.doc.points).flatMap((p): [string, string][] => { const l = loadOf(ctx.doc, p.id); return l ? [[`Punto ${p.name}`, [(l.fx || l.fy) && `X ${show(l.fx)}, Y ${show(l.fy)} N`, l.resist && `resistenza ${show(l.resist)} N`, l.mass && `${show(l.mass)} kg`].filter(Boolean).join("; ")]] : []; });
     const mass = ctx.shown(ctx.doc.links).flatMap((l): [string, string][] => { const m = bodyMass(ctx.doc, l); return m ? [[ctx.linkTitle(l), `${show(m)} kg`]] : []; });
     // le leggi si scrivono qui: nel pannello del meccanismo ci sono solo i pulsanti per aprirle
-    const law = (steps: { to: number; y?: number; profile: Profile }[], size: (i: number) => string, unit: string): [string, string][] => steps.map((s, i) => {
+    const law = (steps: { to: number; y?: number; profile: Profile; run?: MotionStep["run"] }[], size: (i: number) => string, unit: string, speeds: (i: number) => number, per: string): [string, string][] => steps.map((s, i) => {
       const was = i ? steps[i - 1]! : { to: 0, y: 0 }, still = s.to === was.to && (s.y ?? 0) === (was.y ?? 0);
-      return [`${i + 1}. ${size(i)}`, still ? "Sosta" : `a ${s.y === undefined ? show(s.to) : `X ${show(s.to)}, Y ${show(s.y)}`} ${unit}, ${PROFILES.find(([v]) => v === s.profile)![1].toLowerCase()}`];
+      const r = s.run, name = PROFILES.find(([v]) => v === s.profile)![1].toLowerCase();
+      if (r) return [`${i + 1}. ${size(i)}`, r.some((v) => v) ? `${s.profile !== "const" ? `raccordo, ${name}` : r[0] === r[1] ? "velocità costante" : "rampa"}, da ${show(r[0], 2)} a ${show(r[1], 2)} ${unit}/s, fino a ${show(s.to)} ${unit}` : "Sosta"];
+      return [`${i + 1}. ${size(i)}`, still ? "Sosta" : `a ${s.y === undefined ? show(s.to) : `X ${show(s.to)}, Y ${show(s.y)}`} ${unit}, ${PROFILES.find(([v]) => v === s.profile)![1].toLowerCase()}${speeds(i) ? `, senza fermarsi: ${show(speeds(i), 2)} ${per}` : ""}`];
     });
-    const timed = (title: string, steps: MotionStep[], unit: string): Node[] => (steps.length ? [ctx.h3(`Legge di ${title}`), ctx.table(law(steps, (i) => `${show(steps[i]!.time)} s`, unit))] : []);
+    const timed = (title: string, steps: MotionStep[], unit: string): Node[] => (steps.length ? [ctx.h3(`Legge di ${title}`), ctx.table(law(steps, (i) => `${show(steps[i]!.time)} s`, unit, (i) => passSpeed(steps, i, "time"), `${unit}/s`))] : []);
     const extra: Node[] = [
       ...ctx.shown(ctx.doc.motors).flatMap((m) => (m.law && !m.follow && !m.belt && !motionOf(ctx.doc, m.id) ? timed(driverName(ctx.doc, m.id), m.law, "°") : [])),
       ...ctx.shown(ctx.doc.cylinders).flatMap((c) => { if (motionOf(ctx.doc, c.id)) return []; if (c.axis) return timed(driverName(ctx.doc, c.id), c.axis.law, "mm"); const p = c.program;
         return [ctx.h3(`Legge di ${driverName(ctx.doc, c.id)}`), ctx.table([["Attesa", p.delay], ["Andata", p.out], ["Sosta", p.hold], ["Ritorno", p.back], ["Sosta finale", p.rest]].map(([a, v]): [string, string] => [String(a), `${show(Number(v))} s`])), ctx.table([["Legge di moto", PROFILES.find(([v]) => v === p.profile)![1]]])]; }),
-      ...ctx.shown(ctx.doc.cams).flatMap((c) => (c.curve || motionOf(ctx.doc, c.id) ? [] : [ctx.h3(`Legge della camma ${c.name}`), ctx.table(law(c.law, (i) => `${show(c.law[i]!.deg)}${c.linear ? " mm" : "°"}`, camMotion(ctx.doc, c)?.type !== "slide" && !c.mm ? "°" : "mm"))])),
+      ...ctx.shown(ctx.doc.cams).flatMap((c) => (c.curve || motionOf(ctx.doc, c.id) ? [] : [ctx.h3(`Legge della camma ${c.name}`), ctx.table(law(c.law, (i) => `${show(c.law[i]!.deg)}${c.linear ? " mm" : "°"}`, camMotion(ctx.doc, c)?.type !== "slide" && !c.mm ? "°" : "mm", (i) => passSpeed(c.law, i, c.linear ? "line" : "loop"), `${camMotion(ctx.doc, c)?.type !== "slide" && !c.mm ? "°" : "mm"}/${c.linear ? "mm" : "°"}`))])),
       ...ctx.shown(ctx.doc.belts).flatMap((b) => [ctx.h3(b.module ? `Ruote di ${b.name}, modulo ${show(b.module)} mm` : `Pulegge di ${b.name}`), ctx.table(b.wheels.map((w): [string, string] => [`In ${pointOf(ctx.doc, w.point)!.name}`, w.z ? `${w.z} denti${w.ring ? ", corona interna" : ""}` : `Ø ${show(w.d)} mm${w.idle ? ", folle" : ""}`]))]),
       ...ctx.shown(ctx.doc.springs).flatMap((r) => [ctx.h3(ctx.springTitle(r)), ctx.table([["Tipo", { push: "Compressione", pull: "Trazione", gas: "A gas", damp: "Smorzatore" }[r.type]], ...SPRING_KEYS[r.type].map((x): [string, string] => { const [sign, name, unit] = ctx.springData()[x]; return [`${sign} ${name}`, `${show(r[x] ?? 0)} ${unit}`]; })])]),
       ...ctx.shown(ctx.doc.torsions).flatMap((t) => [ctx.h3(`Molla ${t.name}`), ctx.table(TORSION_KEYS.map((x): [string, string] => { const [sign, name, unit] = ctx.torsionData[x]; return [`${sign} ${name}`, `${show(t[x])} ${unit}`]; }))]),

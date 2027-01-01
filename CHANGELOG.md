@@ -3,6 +3,25 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.60.0 · 2027-01-01
+
+- **Velocità nei nodi** per le leggi a posizioni, comprese quelle delle camme: tra due tratti che proseguono nello stesso verso scegli se fermarti o passare, con una velocità **Automatica** o **Scritta**. Ogni legge di moto si adatta alle velocità ai suoi estremi.
+- **Raccorda tutti i nodi** lo fa in un colpo solo. Soste e inversioni restano ferme, e in una traiettoria si passa solo lungo la stessa retta.
+- Aggiungendo un nodo, con il doppio clic o con **Aggiungi tratto**, il moto non si ferma più lì.
+- **Fissa** tiene anche le velocità nei nodi. I file già salvati non cambiano.
+
+## 0.59.0 · 2027-01-01
+
+- **Posizionamento**, nuovo metodo per motori, attuatori e movimenti voluti: scrivi gli arrivi, le soste e i limiti di velocità e accelerazione, e l'app calcola il tempo più breve con il raccordo scelto.
+- Per ogni spostamento si legge quanto dura e se raggiunge la velocità limite. Un attuatore con i limiti dell'asse già scritti parte da quelli.
+
+## 0.58.0 · 2027-01-01
+
+- **Profilo di velocità**, nuovo metodo per motori, attuatori e movimenti voluti di corsoi e leve: scrivi tratti a velocità costante, rampe e raccordi. La velocità a fine tratto è sempre quella con cui parte il successivo, e le posizioni si ricavano.
+- **Rampa**: dai l'accelerazione o la durata. I **raccordi** accanto portano l'accelerazione a regime senza scatti, con la legge di moto che scegli.
+- **Chiude il ciclo**: un tratto costante adatta la sua durata per ottenere la corsa totale, per esempio un giro.
+- I file già salvati non cambiano. Nella finestra Tratti questi profili si vedono soltanto: si modificano dal pannello.
+
 ## 0.57.0 · 2026-12-31
 
 - **Controllo degli urti**: nel pannello di un elemento, o di più elementi scelti insieme, scrivi il **Piano** in cui lavora. Quelli sullo stesso piano si controllano tra loro lungo tutto il ciclo.

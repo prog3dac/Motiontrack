@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.57.0**.
+Aggiornato alla versione **0.60.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola deformazioni, e non controlla se le aste si urtano.
@@ -654,6 +654,47 @@ che è la partenza. Una riga che non cambia posizione è una sosta. L'ultima pos
 I **limiti dell'asse** sono facoltativi: corsa utile, velocità, accelerazione e spinta. Se il movimento li supera un avviso dice quale, di quanto e quando.
 La spinta si controlla solo se ci sono dei carichi.
 
+## Metodi per la legge di moto
+
+La legge di un motore, di un attuatore o di un movimento voluto si può scrivere in modi diversi. Si sceglie in **Moto** per un motore e in **Metodo** per gli altri. Una traiettoria ha solo il metodo a posizioni.
+
+| Metodo | Quando serve | Che cosa si scrive |
+|---|---|---|
+| A posizioni | Contano i punti da raggiungere e i tempi | Tempo, posizione e legge di ogni tratto |
+| Profilo di velocità | Contano le velocità di lavoro | Tratti a velocità costante, rampe e raccordi |
+| Posizionamento | Contano i limiti del motore, o dell'asse | Arrivi, soste, velocità e accelerazione massime |
+
+Passando a un altro metodo si parte da una legge proposta. Tornando a posizioni restano tempi, posizioni e velocità a fine tratto; dove c'era una rampa il moto cambia un po'. Annulla riporta la legge di prima.
+
+### Profilo di velocità
+
+La velocità a fine tratto è sempre quella con cui parte il successivo, anche dall'ultimo al primo.
+
+| Tratto | Si scrive | Si ricava |
+|---|---|---|
+| Velocità costante | Velocità con il segno, e durata oppure spazio. Con velocità 0 è una sosta | L'altro dei due |
+| Rampa | Accelerazione, senza segno, oppure durata | L'altra delle due, per arrivare alla velocità del prossimo tratto costante |
+| Raccordo | Durata e legge di moto | Velocità e accelerazione ai suoi estremi |
+
+- Tra due tratti costanti di velocità diversa ci vuole un raccordo, oppure una rampa con al massimo un raccordo prima e uno dopo.
+- Tra due tratti costanti il raccordo regola la **velocità**. Accanto a una rampa regola l'**accelerazione**, che passa da zero a quella della rampa: senza, c'è uno scatto di accelerazione.
+- Un raccordo accanto a una rampa le toglie metà della sua durata. Se non resta spazio la modifica non si fa, e si legge quanto possono durare i raccordi.
+- **Aggiungi tratto costante** ne mette uno in fondo, già unito agli altri. Togliendo un tratto costante va via anche quello che lo univa al successivo.
+- **Chiude il ciclo** sceglie il tratto costante che adatta la sua durata per ottenere la **Corsa totale**: 0, o giri interi per una rotazione. Senza, la posizione finale è quella che viene, e un avviso dice se il ciclo non si chiude.
+- Motori in g/min e °/s², corsoi e attuatori in mm/s e m/s², leve in °/s e °/s².
+- Se il movimento ricava una camma, il ciclo dura un giro: le velocità cambiano in proporzione, e il pannello dice di quanto.
+- Nella finestra **Tratti** il profilo si vede, ma si modifica dal pannello.
+
+### Posizionamento
+
+Ogni spostamento parte e arriva fermo, come nei comandi di posizionamento di un asse elettrico. Si scrivono l'arrivo e la sosta che segue; il tempo si ricava.
+
+- **Velocità limite** e **Accelerazione limite** non si superano mai. Se lo spazio è poco la velocità limite non si raggiunge, e accanto allo spostamento si legge a quale arriva.
+- **Raccordo dell'accelerazione** è il tempo in cui l'accelerazione sale al massimo o torna a zero, quattro volte per spostamento. Il tempo ottenuto è il più breve con quel raccordo: accorciandolo il moto è più rapido, e più brusco. Con 0 l'accelerazione cambia di colpo.
+- Un raccordo lungo rallenta molto gli spostamenti brevi: durano almeno quattro raccordi.
+- Un attuatore con velocità e accelerazione scritte nei **Limiti dell'asse** parte da quei valori. Dopo sono dati separati.
+- L'ultimo arrivo deve essere 0, o giri interi per una rotazione.
+
 ## Movimento voluto
 
 Di solito l'azionamento muove quello che sta a valle. Qui si fa il contrario: si scrive il movimento di un corsoio o di una leva e Motiontrack ricava l'azionamento. Le misure delle aste non cambiano.
@@ -671,7 +712,7 @@ Ogni azionamento segue un solo movimento; dal suo pannello, **Comandato da** pas
 | Camma a disco | Il profilo esatto. Il motore gira a velocità costante |
 | Cilindro pneumatico | Solo corsa e tempi, con lo scarto massimo dal movimento voluto. Se le posizioni sono più di due serve un attuatore |
 
-**Fissa** trasforma il risultato in una legge propria e toglie il movimento voluto. Tiene le posizioni a fine tratto e i tempi; lo scarto indicato dice quanto cambia nel mezzo.
+**Fissa** trasforma il risultato in una legge propria e toglie il movimento voluto. Tiene posizioni e velocità a fine tratto e i tempi; lo scarto indicato dice quanto cambia nel mezzo.
 
 Un movimento non sempre ha un azionamento che lo produce:
 
@@ -701,7 +742,7 @@ Un punto libero nel piano ha bisogno di **due azionamenti**. Il meccanismo deve 
 
 | Percorso | Come si muove il punto |
 |---|---|
-| Tratti dritti | In linea retta da una posizione all'altra, con la legge scelta. Si ferma in ognuna; ripetere una posizione è una sosta |
+| Tratti dritti | In linea retta da una posizione all'altra, con la legge scelta. Si ferma in ognuna, tranne dove due tratti sono sulla stessa retta e si sceglie di passare; ripetere una posizione è una sosta |
 | Curva continua | Passa per tutte le posizioni senza fermarsi, con velocità e accelerazione senza salti. Tra una e l'altra può uscire un po' dal poligono: guarda la linea magenta |
 
 - Con due motori o attuatori servono assi controllati e coordinati tra loro. Con due camme basta un motore a giri costanti, ma il percorso è fissato nei profili.
@@ -765,6 +806,23 @@ Casi da conoscere:
 - Una sosta deve restare ferma e non può raccordare: da quel lato il raccordo sta dentro il tratto. **Separa i raccordi in tratti** ne fa tratti da trascinare.
 - Un tratto accanto troppo lungo, con poca corsa o che torna indietro va oltre le posizioni scritte, e un avviso dice di quanto. **Adatta i tratti accanto** ne corregge la durata, quando basta.
 - In una traiettoria i raccordi nei tratti accanto piegano il percorso vicino agli angoli: un avviso dice di quanti mm.
+
+### Velocità nei nodi
+
+Di solito un tratto parte e arriva fermo. Dove due tratti proseguono nello stesso verso si può passare dal nodo senza fermarsi: sotto la tabella, in **Velocità nei nodi**, c'è una scelta per ognuno.
+
+| Scelta | Nel nodo |
+|---|---|
+| Ferma | Ci si ferma. È così nei file salvati con le versioni prima della 0.60.0 |
+| Automatica | Si passa a una velocità ricavata da quelle medie dei due tratti. Il moto non torna mai indietro |
+| Scritta | Si passa alla velocità che scrivi, senza segno. Se è troppo alta per la corsa di un tratto, un avviso dice di quanto si va oltre le posizioni |
+
+- **Raccorda tutti i nodi** mette su Automatica quelli fermi. Un nodo aggiunto con il doppio clic, o con **Aggiungi tratto**, nasce già così.
+- Una sosta e un'inversione restano ferme, quindi non compaiono nell'elenco. Accanto a un tratto a velocità costante decidono i suoi raccordi.
+- In una traiettoria si passa solo tra tratti sulla stessa retta, e la velocità è sempre automatica: negli spigoli il punto si ferma.
+- Cambiando un tratto cambia anche il moto dei due vicini, perché la velocità nel nodo è in comune.
+- Se la posizione intermedia non serve, un tratto unico è migliore: con la cicloidale e due tratti uguali l'accelerazione massima è 6,28 fermandosi, 4,30 passando, 3,14 con un tratto solo.
+- Armonica e trapezia si raccordano in velocità, ma i loro scatti di accelerazione restano.
 
 ## Carichi e forze
 

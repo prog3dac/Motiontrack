@@ -53,6 +53,41 @@ Un vicino fermo, o a velocità costante con i raccordi dentro, non raccorda.
 Il polinomio può superare le posizioni ai suoi estremi: l'alzata massima di una camma ne tiene conto. Se la corsa è h e la velocità da raggiungere è V, **Adatta i tratti accanto** usa la durata 2h/V.
 In una traiettoria X e Y hanno velocità agli estremi diverse, quindi il raccordo non è una retta; lo scostamento indicato è la distanza massima dalla retta.
 
+### Velocità nei nodi
+
+Un tratto di corsa h e durata T, che parte a v₀ e arriva a v₁, usa la sua legge p due volte, per cambiare la velocità e per completare la corsa:
+v(t) = v₀ + (v₁ − v₀)·p(x) + (k/T)·p′(x), con k = h − (v₀ + v₁)·T/2 e x = t/T.
+La posizione è s₀ + v₀·t + (v₁ − v₀)·T·P(x) + k·p(x), dove P è l'integrale di p. Con v₀ = v₁ = 0 è la legge di sempre. Finché v₀ e v₁ non superano il doppio di h/T la velocità non cambia segno.
+
+La velocità automatica è la media armonica delle velocità medie dei due tratti, 2·m₁·m₂/(m₁ + m₂): è sempre sotto il doppio della più bassa. Due tratti di una traiettoria sono sulla stessa retta se le direzioni differiscono meno di 2°.
+Accanto a un tratto a velocità costante resta il polinomio di quinto grado descritto sopra, con la velocità del nodo dall'altra parte.
+
+### Profilo di velocità
+
+Con x = t/T, p(x) la legge scelta, P e Q i suoi integrali primo e secondo da 0 a x:
+
+| Tratto | Velocità | Spazio |
+|---|---|---|
+| Velocità costante | v | v·T |
+| Rampa | v₀ + (v₁ − v₀)·x | (v₀ + v₁)·T/2 |
+| Raccordo tra velocità costanti | v₀ + (v₁ − v₀)·p(x) | (v₀ + v₁)·T/2, perché le leggi sono simmetriche |
+| Raccordo accanto a una rampa | v₀ + T·[a₀·x + (a₁ − a₀)·P(x)], con accelerazione a₀ + (a₁ − a₀)·p(x) | v₀·T + T²·[a₀/2 + (a₁ − a₀)·Q(1)] |
+
+P e Q si calcolano con la formula di Gauss a 8 punti su ogni pezzo della legge, con errore trascurabile.
+
+Una rampa con accelerazione A tra le velocità V₀ e V₁, con raccordi lunghi T₁ e T₂, dura |V₁ − V₀|/A − (T₁ + T₂)/2: ogni raccordo cambia la velocità di A·T/2. Se si scrive la durata D, A = (V₁ − V₀)/(D + (T₁ + T₂)/2).
+Il tratto che chiude il ciclo dura (corsa totale − spazio degli altri tratti)/v.
+
+### Posizionamento
+
+Con velocità limite V, accelerazione limite A e raccordo b, l'avviamento dura V/A + b e percorre V·(V/A + b)/2; la frenata è uguale. Uno spostamento h dura quindi h/V + V/A + b.
+
+- Se h < V·(V/A + b) la velocità raggiunta è V' = A·[√(b² + 4h/A) − b]/2.
+- Se V' < A·b la rampa sparisce e l'accelerazione massima resta sotto A: V' = h/(2b), e lo spostamento dura 4b.
+- Se è il limite V a essere sotto A·b, l'accelerazione massima è V/b.
+
+Rampe e raccordi sono gli stessi del profilo di velocità.
+
 **Tratti in fase.** Le leggi stanno sullo stesso asse se c'è un tempo multiplo di tutti i loro periodi, con al massimo 12 ripetizioni della più breve. Una camma parte dal punto della legge della posizione disegnata.
 
 ## Posizioni

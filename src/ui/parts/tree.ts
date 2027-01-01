@@ -1,4 +1,5 @@
 /** Gerarchia: chi è collegato a chi. Lo stato e le funzioni del resto dell'app arrivano da `ctx`. */
+import { methodText } from "./plans";
 import { $, el, show } from "./shared";
 import type { Pt } from "../render";
 import { type MenuGroups, type MenuItem, openMenu } from "../menu";
@@ -42,7 +43,7 @@ export function treeView(ctx: Ctx) {
     if (n.kind === "support" || n.kind === "point") return [ctx.pointTitle(pointOf(ctx.doc, n.id)!), ""];
     if (n.kind === "slider") return [ctx.pointTitle(pointOf(ctx.doc, n.id)!), n.ref ? "" : "guida fissa"];
     if (n.kind === "shaft") return [shaftOf(ctx.doc, n.id)!.name, shaftMotion(n.id)];
-    if (n.kind === "motor") { const m = ctx.doc.motors.find((x) => x.id === n.id)!, lead = leadOf(ctx.doc, m); return [`Motore ${m.name}`, lead ? `segue ${lead.name}` : m.law ? "a posizioni" : m.swing ? "avanti e indietro" : `${show(Math.abs(m.rpm))} g/min`]; }
+    if (n.kind === "motor") { const m = ctx.doc.motors.find((x) => x.id === n.id)!, lead = leadOf(ctx.doc, m); return [`Motore ${m.name}`, lead ? `segue ${lead.name}` : m.law ? methodText(m) : m.swing ? "avanti e indietro" : `${show(Math.abs(m.rpm))} g/min`]; }
     if (n.kind === "slide") return [`Attuatore ${ctx.doc.slides.find((s) => s.id === n.id)!.name}`, ""];
     if (n.kind === "wheel") { const b = beltOf(ctx.doc, n.id)!, w = b.wheels.find((x) => x.point === n.at)!; return [`${w.idle ? (b.module ? "Ruota folle" : "Tenditore") : b.module ? "Ruota" : "Puleggia"} di ${b.name}`, b.module ? `${w.z} denti` : `Ø ${show(w.d)}`]; }
     return [upper(ctx.nameOf(n.id)), joint];

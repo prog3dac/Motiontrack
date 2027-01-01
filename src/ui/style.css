@@ -283,6 +283,25 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
 .cam-law input { text-align: right; }
 .cam-law button { padding: 2px 6px; border-color: transparent; background: none; color: var(--muted); }
 .cam-law .invalid { border-color: var(--error); }
+/* profilo di velocità: un riquadro per tratto */
+.plan { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-bottom: 8px; font-size: 12.5px; }
+.plan-step { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 4px; padding: 6px 6px 6px 8px; border: 1px solid var(--border); border-left-width: 3px; border-radius: 6px; }
+.plan-step.hold { border-left-color: var(--accent); }
+.plan-step.ramp { border-left-color: var(--sel); }
+.plan-n { padding-top: 5px; color: var(--muted); }
+.plan-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; min-width: 0; }
+.plan-row { display: flex; gap: 5px; align-items: center; }
+.plan-row > select { flex: 1 1 0; min-width: 0; padding: 4px 5px; }
+.plan-row > button { padding: 2px 6px; border-color: transparent; background: none; color: var(--muted); }
+.plan-row > button.link { color: var(--accent); }
+.plan-cell { flex: 1.2 1 0; min-width: 0; display: flex; gap: 4px; align-items: center; color: var(--muted); }
+.plan-cell .step { flex: 1; min-width: 0; }
+.plan-cell input { width: 100%; min-width: 0; padding: 4px 18px 4px 5px; text-align: right; color: var(--text); }
+.plan-cell .invalid { border-color: var(--error); }
+.plan-body p { margin: 0; color: var(--muted); font-size: 12px; }
+.plan-key { display: flex; gap: 14px; margin: 2px 0 8px; font-size: 12px; }
+.plan-key .first { color: var(--accent); }
+.plan-key .second { color: var(--sel); }
 
 /* livelli */
 .m-unseen { opacity: .2; pointer-events: none; }

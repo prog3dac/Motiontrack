@@ -1,5 +1,6 @@
 /** Pannelli di motori e alberi. Lo stato e le funzioni del resto dell'app arrivano da `ctx`. */
 import { el, PROFILES, show } from "./shared";
+import { METHODS, methodText, unitsOf } from "./plans";
 import { listing } from "../menu";
 import { programTime } from "../../sim/drive";
 import { linkAngle, withPose } from "../../sim/cycle";
@@ -8,7 +9,7 @@ import { torsionOf } from "../../model/torsion";
 import { coaxialShafts, isRoller, joinShaft, linksOn, motorAt, motorOn, renameShaft, shaftOf, splitShaft } from "../../model/shafts";
 import { flipShaft, followers, joinMotor, leadOf, linkBar, motorGroups, motorNamed, sameCommand, splitMotor } from "../../model/motors";
 import { jointsOf } from "../../model/joints";
-import { camOf, cylinderOf, defaultProgram, defaultSteps, dist, driverName, isCamBody, linkOf, type MBelt, type MLink, type MMotor, motionOf, motorMates, type MPoint, type MShaft, pointOf, type Profile, type Program, removeItems, springNoun, springOf } from "../../model/doc";
+import { camOf, cylinderOf, defaultProgram, dist, driverName, isCamBody, linkOf, type MBelt, type MLink, type MMotor, motionOf, motorMates, type MPoint, type MShaft, pointOf, type Profile, type Program, removeItems, springNoun, springOf } from "../../model/doc";
 import { type ChainStep, chainTo, isLoose, isMoved, shaftInfos } from "../../model/chain";
 import { beltOf, rootMotor } from "../../model/belts";
 import type { Ctx } from "./ctx";
@@ -31,7 +32,7 @@ export function motorPanels(ctx: Ctx) {
   const shaftName = (m: MMotor, d = ctx.doc): string => onShaft(m.shaft, d);
   const shaftList = (g: MMotor[]) => g.map((m) => shaftName(m) + (m.belt ? ` (con ${beltOf(ctx.doc, m.belt)?.name ?? "la trasmissione"})` : "")).join(", ");
   const turnText = (rpm: number) => `${show(Math.abs(rpm))} g/min ${rpm < 0 ? "orario" : "antiorario"}`;
-  const motorText = (m: MMotor) => `${m.name}: ${m.law ? "a posizioni" : m.swing ? `avanti e indietro, ${show(m.swing.angle)}°` : turnText(m.rpm)}, muove ${shaftList([m, ...motorMates(ctx.doc, m.id)])}`;
+  const motorText = (m: MMotor) => `${m.name}: ${m.law ? methodText(m) : m.swing ? `avanti e indietro, ${show(m.swing.angle)}°` : turnText(m.rpm)}, muove ${shaftList([m, ...motorMates(ctx.doc, m.id)])}`;
   /** dà ai motori il comando di `to` e dice che cosa è cambiato; false se non si può */
   function toMotor(ids: string[], to: string): boolean {
     const was = structuredClone(ctx.doc), find = (id: string, d = ctx.doc) => d.motors.find((x) => x.id === id)!;
@@ -149,18 +150,19 @@ export function motorPanels(ctx: Ctx) {
   });
   /** moto di un albero mosso da una trasmissione: si cambia dal motore o dai diametri */
   function drivenFields(m: MMotor): Node[] {
-    const b = beltOf(ctx.doc, m.belt!)!, r = rootMotor(ctx.doc, m), how = m.law ? `a posizioni, ${show(Math.abs(m.ratio!))} volte quelle del motore` : m.swing ? `avanti e indietro, ${show(m.swing.angle)}°` : turnText(m.rpm);
+    const b = beltOf(ctx.doc, m.belt!)!, r = rootMotor(ctx.doc, m), how = m.law ? `${methodText(m)}, ${show(Math.abs(m.ratio!))} volte il moto del motore` : m.swing ? `avanti e indietro, ${show(m.swing.angle)}°` : turnText(m.rpm);
     return [ctx.note(`Mosso dalla trasmissione ${b.name} con il motore ${r.name}, che è su ${shaftName(r)}: ${how}.`), ctx.button(`Apri la trasmissione ${b.name}…`, () => { ctx.sel = new Set([b.id]); ctx.refresh(); }, "link")];
   }
   /** casella «Mossa da un motore»: un albero trascinato non ne può avere uno suo */
   const motorCheck = (shaft: string | undefined, m: MMotor | undefined, label = "Mossa da un motore"): Node[] => (m?.belt || !shaft ? [] : [ctx.check(label, !!m, (v) => ctx.edit(() => { if (v) ctx.putMotor(shaft); else ctx.dropMotor(shaft); }))]);
   function commandFields(m: MMotor, get: () => MMotor): Node[] {
-    const kind = ctx.choice("Moto", m.law ? "law" : m.swing ? "swing" : "turn", [["turn", "Rotazione continua"], ["swing", "Avanti e indietro"], ["law", "A posizioni"]], (v) => {
+    const kind = ctx.choice("Moto", m.law ? m.plan?.type ?? "law" : m.swing ? "swing" : "turn", [["turn", "Rotazione continua"], ["swing", "Avanti e indietro"], ...METHODS], (v) => {
       const g = get();
-      if (v === "law") { g.law = defaultSteps(60 * (Math.sign(g.rpm) || 1)); return; }
-      delete g.law;
+      if (METHODS.some(([k]) => k === v)) return ctx.setMethod(g, v, g.rpm || 30);
+      delete g.law; delete g.plan;
       if (v === "swing") g.swing = { angle: 60 * (Math.sign(g.rpm) || 1), program: defaultProgram() }; else { delete g.swing; g.rpm ||= 30; }
     });
+    if (m.law && m.plan) return [...ctx.sourceField(m.id), kind, ...ctx.planFields(get, unitsOf("°", true), `motore ${m.name ?? ""}`)];
     if (m.law) return [...ctx.sourceField(m.id), kind, ...ctx.stepTable(m.id, m.law, "°", () => get().law!, `motore in ${pointOf(ctx.doc, m.pivot)!.name}`)];
     if (m.swing) return [...ctx.sourceField(m.id), kind, ctx.field("Corsa", m.swing.angle, "°", (n) => { get().swing!.angle = n; }, (n) => n !== 0 && Math.abs(n) <= 3600), ...programFields(m.swing.program, () => get().swing!.program)];
     return [...ctx.sourceField(m.id), kind,

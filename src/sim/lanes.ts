@@ -35,6 +35,8 @@ export interface Lane {
 }
 export interface LaneGroup { lanes: Lane[]; /** lunghezza dell'asse */ span: number; unit: "s" | "°" | "mm" }
 
+/** una legge ricavata da velocità e accelerazioni: i nodi non si trascinano */
+const PLANNED = "Si ricava dal metodo scelto nel pannello: velocità e tempi si cambiano lì";
 /** ripetizioni oltre le quali un ciclo comune non si legge più */
 const MOST = 12;
 /** durata di un giro della camma, s; null se il suo albero non gira a velocità costante */
@@ -68,19 +70,19 @@ export function lanesOf(whole: MechDoc, shown: (id: string) => boolean = () => t
   for (const w of doc.motions) {
     if (!shown(targetId(w.on)) || !w.law.length) continue;
     const path = w.on.type === "path", cam = doc.cams.find((c) => c.id === w.driver), T = lawTime(w.law), rules = path && w.smooth ? targetLaw(w) : null;
-    out.push({ id: w.id, kind: "motion", name: targetName(doc, w.on), unit: w.on.type === "turn" ? "°" : "mm", target: targetId(w.on), law: w.law, mode: "time", axes: path ? ["to", "y"] : ["to"], path, smooth: !!rules, period: cam ? camPeriod(doc, cam) ?? T : T, phase: 0,
+    out.push({ id: w.id, kind: "motion", name: targetName(doc, w.on), unit: w.on.type === "turn" ? "°" : "mm", target: targetId(w.on), law: w.law, ...(w.plan ? { fixed: PLANNED } : {}), mode: "time", axes: path ? ["to", "y"] : ["to"], path, smooth: !!rules, period: cam ? camPeriod(doc, cam) ?? T : T, phase: 0,
       value: (u, c) => { if (!rules) return lawValue(w.law, u, c, "time"); const m = rules[c === "y" ? 1 : 0]!(u); return [m.s, m.v, m.a]; } });
   }
   for (const m of doc.motors) {
     if (m.belt || leadOf(doc, m) || motionOf(doc, m.id) || !shown(m.id)) continue;
     const base = { id: m.id, kind: "motor" as const, name: driverName(doc, m.id), unit: "°" as const, target: m.link || m.pivot };
-    if (m.law) timed({ ...base, law: m.law }); else if (m.swing) timed({ ...base, law: programSteps(m.swing.program, m.swing.angle), fixed: "Va avanti e indietro: tempi e corsa si cambiano dal pannello, oppure scegli il moto «A posizioni»" });
+    if (m.law) timed({ ...base, law: m.law, ...(m.plan ? { fixed: PLANNED } : {}) }); else if (m.swing) timed({ ...base, law: programSteps(m.swing.program, m.swing.angle), fixed: "Va avanti e indietro: tempi e corsa si cambiano dal pannello, oppure scegli il moto «A posizioni»" });
   }
-  for (const s of doc.slides) if (!motionOf(doc, s.id) && shown(s.point)) timed({ id: s.id, kind: "slide", name: s.name, unit: "mm", target: s.point, law: s.axis.law });
+  for (const s of doc.slides) if (!motionOf(doc, s.id) && shown(s.point)) timed({ id: s.id, kind: "slide", name: s.name, unit: "mm", target: s.point, law: s.axis.law, ...(s.axis.plan ? { fixed: PLANNED } : {}) });
   for (const c of doc.cylinders) {
     if (motionOf(doc, c.id) || !shown(c.id)) continue;
     const base = { id: c.id, kind: "cylinder" as const, name: c.name, unit: "mm" as const, target: c.id };
-    timed(c.axis ? { ...base, law: c.axis.law } : { ...base, law: programSteps(c.program, c.from === "in" ? c.stroke : -c.stroke), fixed: "Cilindro pneumatico: ha solo corsa e tempi, che si cambiano dal pannello" });
+    timed(c.axis ? { ...base, law: c.axis.law, ...(c.axis.plan ? { fixed: PLANNED } : {}) } : { ...base, law: programSteps(c.program, c.from === "in" ? c.stroke : -c.stroke), fixed: "Cilindro pneumatico: ha solo corsa e tempi, che si cambiano dal pannello" });
   }
   // prima quelle che si modificano
   return out.sort((a, b) => Number(!!a.fixed) - Number(!!b.fixed));

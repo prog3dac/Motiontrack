@@ -7,10 +7,11 @@ import { netSource } from "../model/chain";
 import type { Issue } from "./analysis";
 import { type CamMotion, camMotion, camReport, pressLimit } from "./cam";
 import { camSteps } from "./camlaw";
+import { passSpeed } from "./law";
 import { COARSE, coarseness, computeCycle, type Cycle, linkValue, sampleAt, type Sample, unwrap, withBase } from "./cycle";
 import { isSteady, lawTime, targetLaw } from "./drive";
 import type { Forces } from "./forces";
-import { buildSystem, type DriverType, Factor, jacobian, solvePosition, type System } from "./system";
+import { buildSystem, type DriverType, Factor, jacobian, solveMotion, solvePosition, type System } from "./system";
 
 /** posizione di un azionamento dalla partenza, velocità e accelerazione lungo il ciclo: gradi per i motori, mm per gli altri */
 export interface DriveSeries { id: string; type: DriverType; pos: number[]; vel: number[]; acc: number[] }
@@ -168,17 +169,20 @@ export function fixDrive(doc: MechDoc, c: Cycle, motion: string): Fixed | string
   function settle(id: string): string | null {
     const series = driveSeries(doc, c, id);
     let t = 0;
+    const speeds: number[] = [];
     const ends = w.law.map((x) => {
       t += x.time;
       const k = sampleAt(c, Math.min(t, c.period * (1 - 1e-12))), q = solvePosition(s, k.q, t) ?? k.q, f = k.t / c.period;
+      const m = solveMotion(s, q, t);
+      speeds.push(m.singular ? 0 : driveSeries(doc, { ...c, samples: [c.samples[0]!, { ...k, q, v: m.v, a: m.a }] }, id).vel[1]!);
       // il giro intero si legge dalla serie, la posizione precisa dalle coordinate
       const near = series.pos[Math.round(f * (series.pos.length - 1))]!, one = driveSeries(doc, { ...c, samples: [c.samples[0]!, { ...k, q }] }, id).pos[1]!;
       const exact = series.type === "motor" ? one + 360 * Math.round((near - one) / 360) : one;
       return Math.round(exact * 1e4) / 1e4 || 0;
     });
-    const law = w.law.map((x, i): MotionStep => ({ time: x.time, to: ends[i]!, profile: x.profile, ...rampsOf(x) }));
+    const law = w.law.map((x, i): MotionStep => ({ time: x.time, to: ends[i]!, ...shapeOf(x), ...passAt(w.law, i, Math.abs(speeds[i]!)) }));
     const m = out.motors.find((x) => x.id === id), y = out.cylinders.find((x) => x.id === id), z = out.slides.find((x) => x.id === id);
-    if (m) m.law = law; else if (z) z.axis.law = law; else if (y?.axis) y.axis.law = law;
+    if (m) { m.law = law; delete m.plan; } else if (z) { z.axis.law = law; delete z.axis.plan; } else if (y?.axis) { y.axis.law = law; delete y.axis.plan; }
     else {
       const p = asProgram(law);
       if (!p) return `${driverName(doc, id)} è pneumatico e ha solo due posizioni: questo movimento ne chiede di più. Usa un attuatore lineare.`;
@@ -188,6 +192,10 @@ export function fixDrive(doc: MechDoc, c: Cycle, motion: string): Fixed | string
     return null;
   }
 }
+/** legge e raccordi di un tratto da rifare a posizioni; un tratto ricavato da un metodo diventa una corsa normale */
+const shapeOf = (s: MotionStep) => ({ profile: s.run && s.profile === "const" ? "cycloidal" as const : s.profile, ...(s.run ? {} : rampsOf(s)) });
+/** dove il movimento voluto passa senza fermarsi passa anche l'azionamento, alla sua velocità */
+const passAt = (law: MotionStep[], i: number, speed: number) => ((law[i]!.run ? law[i]!.run![1] : passSpeed(law, i, "time")) && speed > 1e-6 ? { pass: speed } : {});
 const unitOf = (w: MMotion) => (w.on.type === "turn" ? "°" : " mm");
 /** scarto massimo tra il moto di un meccanismo e un movimento voluto */
 function gapOf(doc: MechDoc, c: Cycle, w: MMotion, law: MotionStep[]): { value: number; t: number } {
@@ -204,10 +212,10 @@ function fixCams(doc: MechDoc, w: MMotion): Fixed | string {
     if (!m) return "La camma non si può ricavare: il motivo è negli avvisi in alto.";
     const k = out.cams.find((x) => x.id === c.id)!, steps = m.law.steps;
     let at = 0;
-    const ends = steps.map((s) => { at += s; return m.law.at(at - 1e-6)[0]; }), low = Math.min(...ends), last = ends[ends.length - 1]!;
+    const nodes = steps.map((s) => { at += s; return m.law.at(at - 1e-6); }), speeds = nodes.map((x) => (x[1] * Math.PI) / 180), ends = nodes.map((x) => x[0]), low = Math.min(...ends), last = ends[ends.length - 1]!;
     k.phase = 0;
     const unit = c.mm ? m.unit : 1;
-    k.law = steps.map((deg, i) => ({ deg, to: Math.max(0, Math.round((Math.abs(ends[i]! - last) < 1e-5 ? last - low : ends[i]! - low) * unit * 1e4) / 1e4), profile: w.law[i]!.profile, ...rampsOf(w.law[i]!) }));
+    k.law = steps.map((deg, i) => ({ deg, to: Math.max(0, Math.round((Math.abs(ends[i]! - last) < 1e-5 ? last - low : ends[i]! - low) * unit * 1e4) / 1e4), ...shapeOf(w.law[i]!), ...passAt(w.law, i, Math.abs(speeds[i]!) * unit) }));
   }
   out.motions = out.motions.filter((x) => x.id !== w.id);
   const g = computeCycle(out);
