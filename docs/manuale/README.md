@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.58.0**.
+Aggiornato alla versione **0.59.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola deformazioni, e non controlla se le aste si urtano.
@@ -662,6 +662,7 @@ La legge di un motore, di un attuatore o di un movimento voluto si può scrivere
 |---|---|---|
 | A posizioni | Contano i punti da raggiungere e i tempi | Tempo, posizione e legge di ogni tratto |
 | Profilo di velocità | Contano le velocità di lavoro | Tratti a velocità costante, rampe e raccordi |
+| Posizionamento | Contano i limiti del motore, o dell'asse | Arrivi, soste, velocità e accelerazione massime |
 
 Passando a un altro metodo si parte da una legge proposta. Tornando a posizioni restano tempi e posizioni a fine tratto, ma nel mezzo il moto cambia. Annulla riporta la legge di prima.
 
@@ -683,6 +684,16 @@ La velocità a fine tratto è sempre quella con cui parte il successivo, anche d
 - Motori in g/min e °/s², corsoi e attuatori in mm/s e m/s², leve in °/s e °/s².
 - Se il movimento ricava una camma, il ciclo dura un giro: le velocità cambiano in proporzione, e il pannello dice di quanto.
 - Nella finestra **Tratti** il profilo si vede, ma si modifica dal pannello.
+
+### Posizionamento
+
+Ogni spostamento parte e arriva fermo, come nei comandi di posizionamento di un asse elettrico. Si scrivono l'arrivo e la sosta che segue; il tempo si ricava.
+
+- **Velocità limite** e **Accelerazione limite** non si superano mai. Se lo spazio è poco la velocità limite non si raggiunge, e accanto allo spostamento si legge a quale arriva.
+- **Raccordo dell'accelerazione** è il tempo in cui l'accelerazione sale al massimo o torna a zero, quattro volte per spostamento. Il tempo ottenuto è il più breve con quel raccordo: accorciandolo il moto è più rapido, e più brusco. Con 0 l'accelerazione cambia di colpo.
+- Un raccordo lungo rallenta molto gli spostamenti brevi: durano almeno quattro raccordi.
+- Un attuatore con velocità e accelerazione scritte nei **Limiti dell'asse** parte da quei valori. Dopo sono dati separati.
+- L'ultimo arrivo deve essere 0, o giri interi per una rotazione.
 
 ## Movimento voluto
 

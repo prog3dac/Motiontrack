@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type MechDoc, type MotionStep } from "../src/model/doc";
-import { closed, compile, defaultSpeed, flipLaw, type PlanStep, readPlan, scalePlan, type SpeedPlan, toPositions } from "../src/model/plan";
+import { closed, compile, defaultSpeed, flipLaw, type MovePlan, type Plan, type PlanStep, readPlan, scalePlan, type SpeedPlan, toPositions } from "../src/model/plan";
 import { integrals } from "../src/model/profiles";
 import { joinMotor } from "../src/model/motors";
 import { EXAMPLES } from "../src/examples";
@@ -128,5 +128,32 @@ describe("profilo di velocità nel meccanismo", () => {
     axis.plan = defaultSpeed(40); axis.law = law(axis.plan);
     const c = computeCycle(d)!, k = c.index.get(point)! * 2, o = c.samples[0]!.q;
     expect(Math.max(...c.samples.map((p) => Math.hypot(p.q[k]! - o[k]!, p.q[k + 1]! - o[k + 1]!)))).toBeCloseTo(40, 1);
+  });
+});
+
+describe("posizionamento", () => {
+  const move = (h: number, x: Partial<MovePlan> = {}): MovePlan => ({ type: "move", moves: [{ to: h, hold: 0.2 }, { to: 0, hold: 0 }], speed: 200, acc: 1000, blend: 0.05, profile: "cycloidal", ...x });
+  const run = (p: MovePlan) => compile(p) as MotionStep[], peak = (l: MotionStep[], k: "v" | "a") => Math.max(...Array.from({ length: 20000 }, (_, i) => Math.abs(runLaw(l, (lawTime(l) * i) / 20000)[k])));
+  it("lungo: raggiunge i limiti, nel tempo h/V + V/A + raccordo", () => {
+    const l = run(move(100));
+    expect(lawTime(l)).toBeCloseTo(2 * (100 / 200 + 200 / 1000 + 0.05) + 0.2, 9);
+    expect(peak(l, "v")).toBeCloseTo(200, 6); expect(peak(l, "a")).toBeCloseTo(1000, 6);
+    smooth(l, true);
+  });
+  it("corto o lento: resta nei limiti e arriva comunque", () => {
+    for (const p of [move(20), move(2), move(-0.5), move(100, { speed: 20 }), move(3, { speed: 20 }), move(30, { blend: 0 }), move(30, { profile: "modtrap" }), move(40, { acc: 5000, blend: 0.3 })]) {
+      const l = run(p), ends = l.map((s) => s.to);
+      expect(ends.some((x) => Math.abs(x - p.moves[0]!.to) < 1e-6)).toBe(true); expect(ends.at(-1)).toBe(0);
+      expect(peak(l, "v")).toBeLessThanOrEqual(p.speed * (1 + 1e-9)); expect(peak(l, "a")).toBeLessThanOrEqual(p.acc * (1 + 1e-9));
+      smooth(l, !!p.blend);
+    }
+  });
+  it("si rilegge, si gira, torna a posizioni e si chiude", () => {
+    const p = move(100), x: { plan: Plan; law: MotionStep[] } = { plan: p, law: run(p) };
+    expect(readPlan(JSON.parse(JSON.stringify(p)))).toEqual(p);
+    expect(readPlan({ ...p, speed: 0 })).toBeUndefined(); expect(readPlan({ ...p, moves: [{ to: 0, hold: 1 }] })).toBeUndefined();
+    flipLaw(x); expect((compile(x.plan) as MotionStep[]).map((s) => s.to)).toEqual(x.law.map((s) => s.to));
+    expect(toPositions(run(p), p).map((s) => s.to)).toEqual([100, 100, 0]);
+    expect(closed({ ...p, moves: [{ to: 50, hold: 1 }] }, 0)!.moves).toEqual([{ to: 50, hold: 1 }, { to: 0, hold: 1 }]);
   });
 });

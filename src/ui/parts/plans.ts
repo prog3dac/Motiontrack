@@ -2,14 +2,14 @@
 import { el, parseNum, PROFILES, show } from "./shared";
 import { stepOf, withSteps } from "../steps";
 import { lawTime, runLaw } from "../../sim/drive";
-import { defaultSteps, type MotionStep, type Profile } from "../../model/doc";
-import { closed, compile, defaultSpeed, type HoldStep, MAX_PLAN, type Plan, type Planned, type PlanStep, type SpeedPlan, toPositions } from "../../model/plan";
+import { defaultSteps, type MAxis, type MotionStep, type Profile } from "../../model/doc";
+import { closed, compile, defaultMove, defaultSpeed, type HoldStep, MAX_MOVES, MAX_PLAN, moveParts, type MovePlan, type Plan, type Planned, type PlanStep, type SpeedPlan, toPositions } from "../../model/plan";
 import type { Ctx } from "./ctx";
 
 /** unità in cui si scrivono velocità e accelerazioni: `k` è quanto vale una in unità al secondo */
 export interface PlanUnits { unit: "mm" | "°"; speed: [string, number]; acc: [string, number] }
 export const unitsOf = (unit: "mm" | "°", motor = false): PlanUnits => ({ unit, speed: motor ? ["g/min", 6] : [`${unit}/s`, 1], acc: unit === "mm" ? ["m/s²", 1000] : ["°/s²", 1] });
-export const METHODS: [string, string][] = [["law", "A posizioni"], ["speed", "Profilo di velocità"]];
+export const METHODS: [string, string][] = [["law", "A posizioni"], ["speed", "Profilo di velocità"], ["move", "Posizionamento"]];
 
 /** come è scritta una legge, in una riga */
 export const methodText = (x: Planned) => (x.plan ? METHODS.find(([k]) => k === x.plan!.type)![1].toLowerCase() : "a posizioni");
@@ -21,14 +21,16 @@ export function planPanels(ctx: Ctx) {
   function setMethod(x: Planned, v: string, rpm?: number) {
     const was = x.law, most = was?.reduce((a, s) => (Math.abs(s.to) > Math.abs(a) ? s.to : a), 0) || 40;
     if (v === "law") {
-      if (x.plan && was && was.length > MAX_PLAN) { ctx.toast(`Questa legge ha ${was.length} tratti e a posizioni ce ne stanno ${MAX_PLAN}: accorciala prima di cambiare metodo`); return false; }
-      const from = !!x.plan;
+      if (x.plan?.type === "speed" && was && was.length > MAX_PLAN) { ctx.toast(`Questa legge ha ${was.length} tratti e a posizioni ce ne stanno ${MAX_PLAN}: accorciala prima di cambiare metodo`); return false; }
+      const from = x.plan;
       delete x.plan;
-      x.law = from && was ? toPositions(was) : defaultSteps(60 * (Math.sign(rpm ?? 1) || 1));
+      x.law = from && was ? toPositions(was, from) : defaultSteps(60 * (Math.sign(rpm ?? 1) || 1));
       if (from) ctx.toast("Restano tempi e posizioni a fine tratto; tra un nodo e l'altro il moto cambia. Ctrl+Z torna al metodo di prima");
       return;
     }
-    x.plan = defaultSpeed(most, rpm === undefined ? undefined : 6 * rpm);
+    // un attuatore con i limiti di catalogo parte da quelli
+    const axis = x as Partial<MAxis>, turn = rpm === undefined ? undefined : 6 * rpm;
+    x.plan = v === "move" ? defaultMove(most, turn, axis.speed, axis.accel && axis.accel * 1000) : defaultSpeed(most, turn);
     x.law = compile(x.plan) as MotionStep[];
     if (was) ctx.toast("Il nuovo metodo parte da una legge proposta. Ctrl+Z torna a quella di prima");
   }
@@ -69,9 +71,27 @@ export function planPanels(ctx: Ctx) {
   function planFields(get: () => Planned, u: PlanUnits, what: string, cam = 0): Node[] {
     const { plan, law } = get() as { plan: Plan; law: MotionStep[] }, edit = (fn: (p: Plan) => boolean | void) => change(get, u, fn), T = lawTime(law), end = law[law.length - 1]!.to;
     const top = Math.max(...law.flatMap((s) => [Math.abs(s.run![0]), Math.abs(s.run![1])])), acc = Math.max(...Array.from({ length: 2001 }, (_, i) => Math.abs(runLaw(law, (T * i) / 2001).a)));
-    return [planChart(law, u), ...speedTable(plan, law, edit, u, what),
+    return [planChart(law, u), ...(plan.type === "move" ? moveTable(plan, edit as (fn: (p: MovePlan) => boolean | void) => void, u, what) : speedTable(plan, law, edit as (fn: (p: SpeedPlan) => boolean | void) => void, u, what)),
       ctx.table([["Durata del ciclo", `${show(T)} s`], ["Posizione finale", `${show(end, 2)}${deg(u)}`], ["Velocità massima del profilo", `${show(top / u.speed[1], 1)} ${u.speed[0]}`], ["Accelerazione massima del profilo", `${show(acc / u.acc[1], 2)} ${u.acc[0]}`]]),
       ...(cam && Math.abs(cam / T - 1) > 1e-6 ? [ctx.note(`Il ciclo dura un giro della camma, ${show(cam)} s invece di ${show(T)}: velocità × ${show(T / cam, 2)}.`)] : [])];
+  }
+  function moveTable(plan: MovePlan, edit: (fn: (p: MovePlan) => boolean | void) => void, u: PlanUnits, what: string): Node[] {
+    const [su, sk] = u.speed, [au, ak] = u.acc, parts = moveParts(plan), name = (t: string, i: number) => `${t} ${i + 1}: ${what}`;
+    const limit = (label: string, value: number, unit: string, apply: (p: MovePlan, n: number) => void, test = (n: number) => n > 0) => ctx.field(label, value, unit, (n) => { edit((p) => apply(p, n)); return false; }, test, label, (fn) => { fn(); });
+    const rows = plan.moves.map((m, i) => {
+      const from = i ? plan.moves[i - 1]!.to : 0, part = parts[i]!, top = Math.max(0, ...part.map((s) => Math.max(Math.abs(s.run![0]), Math.abs(s.run![1])))), time = part.reduce((a, s) => a + s.time, 0) - m.hold;
+      const rm = ctx.button("×", () => edit((p) => { p.moves.splice(i, 1); }));
+      rm.title = "Togli lo spostamento"; rm.setAttribute("aria-label", name("Togli lo spostamento", i)); rm.disabled = plan.moves.length < 2;
+      return el("div", { className: "plan-step hold" }, el("span", { className: "plan-n", textContent: String(i + 1) }), el("div", { className: "plan-body" },
+        el("div", { className: "plan-row" }, el("span", { textContent: "a" }), cell(m.to, name("Arrivo dello spostamento", i), u.unit, Number.isFinite, (n) => edit((p) => { p.moves[i]!.to = n; })), el("span", { textContent: "sosta" }), cell(m.hold, name("Sosta dopo lo spostamento", i), "s", (n) => n >= 0 && n <= 3600, (n) => edit((p) => { p.moves[i]!.hold = n; })), rm),
+        el("p", { textContent: m.to === from ? "resta fermo" : `in ${show(time)} s · ${top < plan.speed * (1 - 1e-6) ? `arriva solo a ${show(top / sk, 1)} ${su}: lo spazio è poco` : `raggiunge ${show(top / sk, 1)} ${su}`}` })));
+    });
+    const add = ctx.button("Aggiungi spostamento", () => edit((p) => { const n = p.moves.length, last = p.moves[n - 1]!, before = n > 1 ? p.moves[n - 2]!.to : 0; p.moves.splice(n - 1, 0, { to: ctx.tidy((before + last.to) / 2), hold: last.hold }); }));
+    add.disabled = plan.moves.length >= MAX_MOVES;
+    return [limit("Velocità limite", plan.speed / sk, su, (p, n) => { p.speed = n * sk; }), limit("Accelerazione limite", plan.acc / ak, au, (p, n) => { p.acc = n * ak; }),
+      limit("Raccordo dell'accelerazione", plan.blend, "s", (p, n) => { p.blend = n; }, (n) => n >= 0 && n <= 10), ctx.choice("Legge del raccordo", plan.profile, PROFILES.filter(([k]) => k !== "const"), (k) => { edit((p) => { p.profile = k as Profile; }); return false; }, (fn) => { fn(); }),
+      el("div", { className: "plan" }, ...rows), el("div", { className: "actions" }, add),
+      ctx.note(`Ogni spostamento parte e arriva fermo, nel tempo più breve che i limiti permettono con quel raccordo. ${plan.blend ? "" : "Senza raccordo l'accelerazione cambia di colpo. "}L'ultimo arrivo deve essere 0${u.unit === "°" ? " o un numero intero di giri" : ""}, perché il ciclo si ripeta.`)];
   }
   function speedTable(plan: SpeedPlan, law: MotionStep[], edit: (fn: (p: SpeedPlan) => boolean | void) => void, u: PlanUnits, what: string): Node[] {
     const [su, sk] = u.speed, [au, ak] = u.acc, full = plan.steps.length >= MAX_PLAN, out: Node[] = [];

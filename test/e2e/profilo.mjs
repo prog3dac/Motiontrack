@@ -66,6 +66,22 @@ assert.equal((await motor()).plan.type, "speed");
 await page.keyboard.press("d"); await page.waitForSelector("#laws:not([hidden])");
 await shot("profilo-tratti");
 
+await page.keyboard.press("d");
+
+// posizionamento: i limiti decidono il tempo
+await page.getByLabel("Moto", { exact: true }).selectOption("move");
+await set("Velocità limite", 60); await set("Accelerazione limite", 1800); await set("Raccordo dell'accelerazione", 0.1);
+const time = (l) => l.reduce((a, s) => a + s.time, 0);
+m = await motor(); near(time(m.law), 360 / 360 + 360 / 1800 + 0.1 + 0.5);
+assert.match(await props(), /raggiunge 60 g\/min/);
+await page.getByRole("button", { name: "Aggiungi spostamento" }).click();
+await set("Arrivo dello spostamento 1", 10);
+m = await motor(); assert.deepEqual(m.plan.moves.map((x) => x.to), [10, 360]); assert.match(await props(), /arriva solo a/);
+await set("Arrivo dello spostamento 2", 300);
+await page.click("#status"); await page.locator("#issues .remedy", { hasText: "Aggiungi uno spostamento a 360°" }).click();
+assert.deepEqual((await motor()).plan.moves.map((x) => x.to), [10, 300, 360]); await page.click("#issues-panel header button");
+await shot("posizionamento");
+
 assert.deepEqual(errors, []);
 await browser.close();
 console.log("profilo ok");

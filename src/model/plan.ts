@@ -20,14 +20,51 @@ export interface SpeedPlan {
   total: number;
   close?: number;
 }
-export type Plan = SpeedPlan;
+/** posizionamento: spostamenti da fermo a fermo nel tempo più breve consentito dai limiti */
+export interface MovePlan {
+  type: "move";
+  /** posizione di arrivo, misurata da quella disegnata, e sosta che segue */
+  moves: { to: number; hold: number }[];
+  /** limiti di velocità e accelerazione, al secondo */
+  speed: number;
+  acc: number;
+  /** durata di ogni raccordo dell'accelerazione, s; 0 senza */
+  blend: number;
+  profile: Profile;
+}
+export type Plan = SpeedPlan | MovePlan;
 
 export const MAX_PLAN = 36;
+export const MAX_MOVES = 12;
 const text = (v: number, n = 3) => String(Math.round(v * 10 ** n) / 10 ** n).replace(".", ",").replace("-", "−");
 
 /** tratti della legge, o perché non si può ricavare. `unit` e `speed` servono solo per scrivere il motivo */
 export function compile(p: Plan, unit = "", speed = (v: number) => `${text(v)} ${unit}/s`): MotionStep[] | string {
-  return speedLaw(p, unit, speed);
+  if (p.type === "speed") return speedLaw(p, unit, speed);
+  const law = moveParts(p).flat();
+  return law.some((s) => s.run!.some((v) => v)) ? placed(law, p.moves[p.moves.length - 1]!.to) : "Serve almeno uno spostamento: scrivi una posizione diversa da quella di partenza";
+}
+
+/** tratti di ogni spostamento, con la sua sosta. Le posizioni si scrivono dopo */
+export function moveParts(p: MovePlan): MotionStep[][] {
+  let from = 0;
+  return p.moves.map(({ to, hold }) => {
+    const h = Math.abs(to - from), sign = Math.sign(to - from), b = p.blend, out: MotionStep[] = [];
+    from = to;
+    const add = (time: number, profile: Profile, ...r: [number, number, number, number]) => { if (time > 1e-9) out.push({ time, to: 0, profile, run: r.map((v) => sign * v || 0) as [number, number, number, number] }); };
+    if (h > 1e-9) {
+      // avviandosi fino a V si percorre V·(V/A + b)/2, e altrettanto frenando; se V è bassa i raccordi non arrivano ad A
+      const reach = (V: number) => (V >= p.acc * b ? V / p.acc + b : 2 * b);
+      let V = p.speed;
+      if (V * reach(V) > h) { V = (p.acc * (Math.sqrt(b * b + (4 * h) / p.acc) - b)) / 2; if (V < p.acc * b) V = h / (2 * b); }
+      const A = b ? Math.min(p.acc, V / b) : p.acc, ramp = V / A - b, v = (A * b) / 2;
+      add(b, p.profile, 0, v, 0, A); add(ramp, "const", v, V - v, 0, 0); add(b, p.profile, V - v, V, A, 0);
+      add((h - V * reach(V)) / V, "const", V, V, 0, 0);
+      add(b, p.profile, V, V - v, 0, -A); add(ramp, "const", V - v, v, 0, 0); add(b, p.profile, v, 0, -A, 0);
+    }
+    if (hold > 0) out.push({ time: hold, to: 0, profile: "const", run: [0, 0, 0, 0] });
+    return out;
+  });
 }
 
 function speedLaw(p: SpeedPlan, unit: string, speed: (v: number) => string): MotionStep[] | string {
@@ -90,6 +127,7 @@ function travelled(s: MotionStep): number {
 /** la stessa legge con le posizioni moltiplicate per `k`, anche negativo */
 export const scaleStep = <S extends { to: number; run?: [number, number, number, number] }>(s: S, k: number): S => ({ ...s, to: k * s.to || 0, ...(s.run ? { run: s.run.map((v) => k * v || 0) as [number, number, number, number] } : {}) });
 export function scalePlan(p: Plan, k: number): Plan {
+  if (p.type === "move") return { ...p, moves: p.moves.map((m) => ({ ...m, to: k * m.to || 0 })), speed: Math.abs(k) * p.speed, acc: Math.abs(k) * p.acc };
   return { ...p, total: k * p.total || 0, steps: p.steps.map((s): PlanStep => s.kind === "hold" ? { ...s, v: k * s.v || 0, ...(s.dist === undefined ? {} : { dist: k * s.dist }) } : s.kind === "ramp" && s.acc !== undefined ? { ...s, acc: Math.abs(k) * s.acc } : { ...s }) };
 }
 /** la stessa legge percorsa in un tempo `k` volte più lungo */
@@ -115,15 +153,27 @@ export function defaultSpeed(h: number, v?: number): SpeedPlan {
   return { type: "speed", steps: [hold(0, { time: 0.3 }), blend(0.2), hold(V, { time: 0.6 }), blend(0.2), hold(0, { time: 0.3 }), blend(0.2), hold(-V, { time: 0.6 }), blend(0.2)], close: 6, total: 0 };
 }
 
+/** posizionamento di partenza, con i limiti dati. `turn` è la velocità di un motore: un giro; altrimenti andata e ritorno di `h` */
+export function defaultMove(h: number, turn?: number, speed?: number, acc?: number): MovePlan {
+  const V = speed ?? (turn !== undefined ? Math.abs(turn) : round(Math.abs(h) / 0.8));
+  return { type: "move", moves: turn !== undefined ? [{ to: 360 * (Math.sign(turn) || 1), hold: 0.5 }] : [{ to: h, hold: 0.3 }, { to: 0, hold: 0.3 }], speed: V, acc: acc ?? round(V / 0.15), blend: 0.05, profile: "cycloidal" };
+}
+
 /** metodo letto da un file: se non è valido si lascia stare e valgono i tratti */
 export function readPlan(raw: unknown): Plan | undefined {
-  const r = raw as Partial<SpeedPlan> | null, num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v), pos = (v: unknown): v is number => num(v) && v > 0;
+  const r = raw as Partial<SpeedPlan> | null, q = raw as Partial<MovePlan> | null, num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v), pos = (v: unknown): v is number => num(v) && v > 0;
+  const law = (v: unknown): Profile => PROFILE_IDS.find((k) => k === v && k !== "const") ?? "cycloidal";
+  if (q && q.type === "move") {
+    if (!Array.isArray(q.moves) || !q.moves.length || q.moves.length > MAX_MOVES || !pos(q.speed) || !pos(q.acc) || !q.moves.every((m) => m && num(m.to) && num(m.hold) && m.hold >= 0)) return undefined;
+    const p: MovePlan = { type: "move", moves: q.moves.map((m) => ({ to: m.to, hold: m.hold })), speed: q.speed, acc: q.acc, blend: pos(q.blend) ? q.blend : 0, profile: law(q.profile) };
+    return typeof compile(p) === "string" ? undefined : p;
+  }
   if (!r || typeof r !== "object" || r.type !== "speed" || !Array.isArray(r.steps) || !r.steps.length || r.steps.length > MAX_PLAN) return undefined;
   const steps = r.steps.map((x): PlanStep | null => {
     const s = (x ?? {}) as { kind?: unknown; v?: unknown; time?: unknown; dist?: unknown; acc?: unknown; profile?: unknown };
     if (s.kind === "hold" && num(s.v)) return pos(s.time) ? { kind: "hold", v: s.v, time: s.time } : num(s.dist) && s.dist ? { kind: "hold", v: s.v, dist: s.dist } : null;
     if (s.kind === "ramp") return pos(s.acc) ? { kind: "ramp", acc: s.acc } : pos(s.time) ? { kind: "ramp", time: s.time } : null;
-    if (s.kind === "blend" && pos(s.time)) return { kind: "blend", time: s.time, profile: PROFILE_IDS.find((k) => k === s.profile && k !== "const") ?? "cycloidal" };
+    if (s.kind === "blend" && pos(s.time)) return { kind: "blend", time: s.time, profile: law(s.profile) };
     return null;
   });
   if (steps.some((s) => !s)) return undefined;
@@ -140,14 +190,26 @@ export function relaw(x: Planned): boolean {
   x.law = law;
   return true;
 }
-/** lo stesso metodo con il ciclo chiuso su `total` da un tratto costante che si muove: il più lungo che ci riesce. null se nessuno può */
-export function closed(p: Plan, total: number): Plan | null {
+/** lo stesso metodo con il ciclo chiuso su `total`: con uno spostamento in più, o con il tratto costante più lungo che ci riesce. null se nessuno può */
+export function closed<P extends Plan>(p: P, total: number): P | null {
+  if (p.type === "move") return p.moves.length < MAX_MOVES ? { ...p, moves: [...p.moves, { to: total, hold: p.moves[p.moves.length - 1]!.hold }] } : null;
   const law = compile(p);
   if (typeof law === "string") return null;
   const can = p.steps.flatMap((s, i) => (s.kind === "hold" && s.v && typeof compile({ ...p, close: i, total }) !== "string" ? [i] : []));
   return can.length ? { ...p, total, close: can.reduce((a, b) => (law[b]!.time > law[a]!.time ? b : a)) } : null;
 }
 /** toglie il metodo e tiene tempi e posizioni a fine tratto, da modificare a mano */
-export function toPositions(law: MotionStep[]): MotionStep[] {
+export function toPositions(law: MotionStep[], p?: Plan): MotionStep[] {
+  if (p?.type === "move") {
+    // ogni spostamento è un tratto solo, e la sua sosta un altro
+    let at = 0;
+    return moveParts(p).flatMap((part, i) => {
+      const { to, hold } = p.moves[i]!, time = part.reduce((a, s) => a + s.time, 0) - hold, out: MotionStep[] = [];
+      if (to !== at) out.push({ time: round(time, 6), to, profile: p.profile });
+      if (hold) out.push({ time: hold, to, profile: p.profile });
+      at = to;
+      return out;
+    });
+  }
   return law.slice(0, MAX_PLAN).map((s) => ({ time: round(s.time, 6), to: Math.round(s.to * 1e4) / 1e4 || 0, profile: s.profile === "const" ? "cycloidal" : s.profile }));
 }

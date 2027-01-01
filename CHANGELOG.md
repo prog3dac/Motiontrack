@@ -3,6 +3,11 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.59.0 · 2027-01-01
+
+- **Posizionamento**, nuovo metodo per motori, attuatori e movimenti voluti: scrivi gli arrivi, le soste e i limiti di velocità e accelerazione, e l'app calcola il tempo più breve con il raccordo scelto.
+- Per ogni spostamento si legge quanto dura e se raggiunge la velocità limite. Un attuatore con i limiti dell'asse già scritti parte da quelli.
+
 ## 0.58.0 · 2027-01-01
 
 - **Profilo di velocità**, nuovo metodo per motori, attuatori e movimenti voluti di corsoi e leve: scrivi tratti a velocità costante, rampe e raccordi. La velocità a fine tratto è sempre quella con cui parte il successivo, e le posizioni si ricavano.

@@ -69,6 +69,16 @@ P e Q si calcolano con la formula di Gauss a 8 punti su ogni pezzo della legge, 
 Una rampa con accelerazione A tra le velocità V₀ e V₁, con raccordi lunghi T₁ e T₂, dura |V₁ − V₀|/A − (T₁ + T₂)/2: ogni raccordo cambia la velocità di A·T/2. Se si scrive la durata D, A = (V₁ − V₀)/(D + (T₁ + T₂)/2).
 Il tratto che chiude il ciclo dura (corsa totale − spazio degli altri tratti)/v.
 
+### Posizionamento
+
+Con velocità limite V, accelerazione limite A e raccordo b, l'avviamento dura V/A + b e percorre V·(V/A + b)/2; la frenata è uguale. Uno spostamento h dura quindi h/V + V/A + b.
+
+- Se h < V·(V/A + b) la velocità raggiunta è V' = A·[√(b² + 4h/A) − b]/2.
+- Se V' < A·b la rampa sparisce e l'accelerazione massima resta sotto A: V' = h/(2b), e lo spostamento dura 4b.
+- Se è il limite V a essere sotto A·b, l'accelerazione massima è V/b.
+
+Rampe e raccordi sono gli stessi del profilo di velocità.
+
 **Tratti in fase.** Le leggi stanno sullo stesso asse se c'è un tempo multiplo di tutti i loro periodi, con al massimo 12 ripetizioni della più breve. Una camma parte dal punto della legge della posizione disegnata.
 
 ## Posizioni
