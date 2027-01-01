@@ -189,8 +189,8 @@ export interface Parts {
   fixedOf: (m: MMotion) => Fixed | string;
   driveRows: (d: DriveSeries) => [string, string][];
   // --- plans.ts
-  planFields: (get: () => Planned, u: PlanUnits, what: string, cam?: number) => Node[];
-  methodFields: (get: () => Planned, unit: "mm" | "°", what: string, table: () => Node[], cam?: number) => Node[];
+  planFields: (id: string, get: () => Planned, u: PlanUnits, what: string, cam?: number) => Node[];
+  methodFields: (id: string, get: () => Planned, unit: "mm" | "°", what: string, table: () => Node[], cam?: number) => Node[];
   setMethod: (x: Planned, v: string, rpm?: number) => boolean | void;
   // --- springs.ts
   ownFriction: (id: string) => Node[];

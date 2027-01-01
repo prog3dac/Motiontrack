@@ -504,6 +504,9 @@ dialog.dialog::backdrop { background: color-mix(in srgb, var(--text) 35%, transp
 .tl-hit[data-pick], [data-pick] { cursor: pointer; }
 svg[data-fixed] .tl-hit[data-kind] { cursor: default; }
 .tl-node { cursor: move; }
+.tl-node.tl-side { cursor: ew-resize; }
+.tl-hit.tl-up { cursor: ns-resize; }
+.tl-limit { stroke: var(--sel); stroke-width: 1.6; stroke-dasharray: 8 4; }
 .tl-node circle { fill: var(--panel); stroke: var(--c); stroke-width: 2; }
 .tl-node circle.area { fill: transparent; stroke: none; }
 .tl-node.locked circle:not(.area) { fill: var(--muted); }

@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.60.0**.
+Aggiornato alla versione **0.61.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola deformazioni, e non controlla se le aste si urtano.
@@ -679,11 +679,11 @@ La velocità a fine tratto è sempre quella con cui parte il successivo, anche d
 - Tra due tratti costanti di velocità diversa ci vuole un raccordo, oppure una rampa con al massimo un raccordo prima e uno dopo.
 - Tra due tratti costanti il raccordo regola la **velocità**. Accanto a una rampa regola l'**accelerazione**, che passa da zero a quella della rampa: senza, c'è uno scatto di accelerazione.
 - Un raccordo accanto a una rampa le toglie metà della sua durata. Se non resta spazio la modifica non si fa, e si legge quanto possono durare i raccordi.
-- **Aggiungi tratto costante** ne mette uno in fondo, già unito agli altri. Togliendo un tratto costante va via anche quello che lo univa al successivo.
+- **Aggiungi tratto costante** ne mette uno in fondo, già unito agli altri. Togliendo un tratto costante va via anche quello che lo univa al successivo, o al precedente se vanno alla stessa velocità.
 - **Chiude il ciclo** sceglie il tratto costante che adatta la sua durata per ottenere la **Corsa totale**: 0, o giri interi per una rotazione. Senza, la posizione finale è quella che viene, e un avviso dice se il ciclo non si chiude.
 - Motori in g/min e °/s², corsoi e attuatori in mm/s e m/s², leve in °/s e °/s².
 - Se il movimento ricava una camma, il ciclo dura un giro: le velocità cambiano in proporzione, e il pannello dice di quanto.
-- Nella finestra **Tratti** il profilo si vede, ma si modifica dal pannello.
+- Si modifica anche trascinando: vedi [Trascinare un metodo nella finestra Tratti](#trascinare-un-metodo-nella-finestra-tratti).
 
 ### Posizionamento
 
@@ -694,6 +694,25 @@ Ogni spostamento parte e arriva fermo, come nei comandi di posizionamento di un 
 - Un raccordo lungo rallenta molto gli spostamenti brevi: durano almeno quattro raccordi.
 - Un attuatore con velocità e accelerazione scritte nei **Limiti dell'asse** parte da quei valori. Dopo sono dati separati.
 - L'ultimo arrivo deve essere 0, o giri interi per una rotazione.
+
+### Trascinare un metodo nella finestra Tratti
+
+Per un profilo o un posizionamento la riga **Velocità** c'è sempre, sotto la posizione. Per un motore è in g/min, come nel pannello.
+
+| Si trascina | Che cosa cambia |
+|---|---|
+| Un tratto costante nella riga Velocità, in su o in giù | La sua velocità. Con **Aggancia** si ferma sullo zero e sulle velocità degli altri tratti |
+| Il nodo alla fine di un tratto, di lato | La durata del tratto. Se è scritto con lo spazio o l'accelerazione, cambia quel valore |
+| L'arrivo di uno spostamento, in su o in giù | La posizione. L'ultimo si aggancia a 0, o al giro intero |
+| Il nodo alla fine di una sosta, di lato | La durata della sosta |
+| La linea tratteggiata | La velocità limite. Si nasconde quando è molto più alta della velocità raggiunta |
+
+- Nel **Ciclogramma** si trascina il bordo destro dei blocchi.
+- Il **doppio clic** divide un tratto costante in due alla stessa velocità, uniti da un raccordo: il moto non cambia finché non ne sposti uno. In un posizionamento aggiunge un arrivo.
+- Le **frecce** cambiano durata e velocità, o sosta e arrivo, della parte scelta; **Maiusc** dà passi dieci volte più grandi, **Alt** più piccoli. **Canc** la toglie.
+- Il nodo grigio è del tratto che chiude il ciclo: la sua durata si ricava. Gli altri tratti lo accorciano o lo allungano, e così un nodo che viene dopo non segue sempre il puntatore.
+- Mentre trascini l'asse del tempo resta fermo e si adatta al rilascio. Una modifica impossibile lascia l'ultima valida e dice perché.
+- Accelerazione limite, raccordo di un posizionamento e leggi di moto si scrivono nel pannello.
 
 ## Movimento voluto
 
@@ -752,7 +771,7 @@ Un punto libero nel piano ha bisogno di **due azionamenti**. Il meccanismo deve 
 
 ## Tratti: le leggi in fase
 
-**Tratti** (tasto D), o **Modifica nel grafico…** in un pannello, apre una finestra con le leggi di camme, movimenti voluti, traiettorie, motori a posizioni e attuatori. Si usa in Disegno.
+**Tratti** (tasto D), o **Modifica nel grafico…** in un pannello, apre una finestra con le leggi di camme, movimenti voluti, traiettorie, motori e attuatori. Si usa in Disegno. Profili di velocità e posizionamenti hanno gesti loro: vedi [Trascinare un metodo](#trascinare-un-metodo-nella-finestra-tratti).
 
 La finestra si sposta trascinandola per la barra in alto e si ridimensiona da bordi e angoli. Il doppio clic sulla barra, o **⤢**, la fa riempire e poi tornare com'era. Posto e misura restano su questo computer.
 Aprendola il disegno si riadatta nello spazio che lascia libero, se è abbastanza.

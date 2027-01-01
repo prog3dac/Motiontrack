@@ -35,14 +35,14 @@ import { nearestInSlot } from "../model/slots";
 import { skeletonExtent, type Snap, snapTo } from "../model/skeleton";
 import { alignShafts, joinShaft, linksOn, motorOn, shaftOf } from "../model/shafts";
 import { refuse } from "../model/rules";
-import { flipLaw } from "../model/plan";
+import { compile, flipLaw, type Plan, type Planned } from "../model/plan";
 import { leadOf, nameMotors, syncMotors } from "../model/motors";
 import { layerIds, layersOf, layerTints, ownersOf, settleLayers, visibleIds } from "../model/layers";
 import { filterKinds, type Kind, KINDS, newKinds } from "../model/kinds";
 import type { Joint } from "../model/joints";
 import { orbit } from "../model/gears";
 import { toDxf } from "../model/dxf";
-import { camOf, type CamType, cylinderFoot, cylinderOf, dist, driverIds, emptyDoc, guideLink, guideOf, hasOutline, hasRod, holdCylinders, isCamBody, linkOf, linksAt, type MBelt, type MCam, type MCylinder, type MechDoc, mergedInto, mergeDoc, mergePoints, type MGuide, mirrorSketch, type MLink, motionOf, type MPoint, type MSpring, newId, pointOf, prune, putInSlot, reframeSketch, slideAt, slotEnds, slotOf, slotsOf, springNoun, springOf, springsAt, targetName, tuneSprings, usedPoints } from "../model/doc";
+import { camOf, type CamType, cylinderFoot, cylinderOf, dist, driverIds, emptyDoc, guideLink, guideOf, hasOutline, hasRod, holdCylinders, isCamBody, linkOf, linksAt, type MBelt, type MCam, type MCylinder, type MechDoc, mergedInto, mergeDoc, mergePoints, type MGuide, mirrorSketch, type MLink, motionOf, type MPoint, type MotionStep, type MSpring, newId, pointOf, prune, putInSlot, reframeSketch, slideAt, slotEnds, slotOf, slotsOf, springNoun, springOf, springsAt, targetName, tuneSprings, usedPoints } from "../model/doc";
 import { alignBelts, beltOf, rootMotor } from "../model/belts";
 import { EXAMPLES } from "../examples";
 import readmeText from "../../docs/manuale/README.md?raw";
@@ -51,7 +51,7 @@ import type { Ctx, Own, Parts } from "./parts/ctx";
 import { hitTools } from "./parts/hit";
 import { fieldTools } from "./parts/fields";
 import { motorPanels } from "./parts/motors";
-import { planPanels } from "./parts/plans";
+import { planPanels, unitsOf } from "./parts/plans";
 import { pointPanels } from "./parts/points";
 import { motionPanels } from "./parts/motions";
 import { springPanels } from "./parts/springs";
@@ -1053,6 +1053,18 @@ export function start() {
     const law = doc.motions.find((m) => m.id === id)?.law ?? doc.motors.find((m) => m.id === id)?.law ?? doc.slides.find((s) => s.id === id)?.axis.law ?? cylinderOf(doc, id)?.axis?.law;
     return !!law && fn({ law, mode: "time", keep, shift: () => {} }) !== false;
   }
+  /** modifica il metodo da cui si ricava una legge; torna perché non si può */
+  function changePlan(id: string, fn: (p: Plan, law: MotionStep[]) => string | void): string | null {
+    const x: Planned | undefined = doc.motions.find((m) => m.id === id) ?? doc.motors.find((m) => m.id === id) ?? doc.slides.find((s) => s.id === id)?.axis ?? cylinderOf(doc, id)?.axis;
+    if (!x?.plan || !x.law) return "Questa legge non si modifica qui";
+    const why = fn(x.plan, x.law);
+    if (why) return why;
+    const motor = doc.motors.some((m) => m.id === id), unit = motor || doc.motions.find((m) => m.id === id)?.on.type === "turn" ? "°" : "mm", u = unitsOf(unit, motor);
+    const law = compile(x.plan, unit, (v) => `${show(v / u.speed[1], 2)} ${u.speed[0]}`);
+    if (typeof law === "string") return law;
+    x.law = law;
+    return null;
+  }
   const timeline = new Timeline($("#laws"), {
     doc: () => doc, seen: sees, picked: () => sel, can: () => !!cycle, toast,
     color: (l) => (l.kind === "motion" ? "var(--given)" : colorOf(l.id)),
@@ -1065,6 +1077,15 @@ export function start() {
       if (changeLaw(l.id, fn)) lawDrag.good = JSON.stringify(doc); else doc = JSON.parse(lawDrag.good) as MechDoc;
       recomputeSoon();
     },
+    livePlan: (l, fn) => {
+      if (!lawDrag) return null;
+      doc = JSON.parse(lawDrag.before) as MechDoc;
+      const why = changePlan(l.id, fn);
+      if (why === null) lawDrag.good = JSON.stringify(doc); else doc = JSON.parse(lawDrag.good) as MechDoc;
+      recomputeSoon();
+      return why;
+    },
+    applyPlan: (l, fn) => edit(() => { const why = changePlan(l.id, fn); if (why) { toast(why); return false; } }),
     end: (keep) => {
       const { before } = lawDrag!;
       lawDrag = null;

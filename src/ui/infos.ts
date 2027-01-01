@@ -161,7 +161,7 @@ const RULES: Rule[] = [
   ["field", /^Velocità nel nodo /, "Velocità nel passaggio da un tratto all'altro, senza segno: il verso è quello del moto. In una camma vale ai giri attuali del motore."],
   ["button", /^Raccorda tutti i nodi$/, "Nei nodi fermi tra due tratti che proseguono nello stesso verso si passa alla velocità automatica. Le soste e le inversioni restano ferme."],
   ["field", /^Raccordo interno/, "Parte del tratto usata per avviarsi, e altrettanta per fermarsi, dove il raccordo sta dentro. Da 0 a 50%: con 0 c'è un urto."],
-  ["button", /^Modifica nel grafico/, "Apre la finestra dei tratti: le leggi di camme e movimenti in fase, da modificare trascinando."],
+  ["button", /^Modifica nel grafico/, "Apre la finestra dei tratti: le leggi di camme, motori e movimenti in fase, da modificare trascinando."],
   ["button", /^Adatta i tratti accanto$/, "Dà ai raccordi la durata che porta alla velocità del tratto senza superare le posizioni scritte."],
   ["button", /^Separa i raccordi in tratti$/, "I raccordi interni diventano tratti a sé, da trascinare e modificare come gli altri. Il moto cambia pochissimo."],
   ["choice", /^Metodo$/, "Da che cosa si parte per scrivere la legge: posizioni e tempi, oppure velocità e accelerazioni."],
