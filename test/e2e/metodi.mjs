@@ -76,6 +76,19 @@ await shot("posizionamento-trascinato");
 for (const v of ["Sovrapposte", "Ciclogramma"]) { await page.getByRole("button", { name: v, exact: true }).click(); await shot(v); }
 m = await motor(); await pull("#laws .tl-edge", 40, 0, { key: "Alt" }); assert.ok((await motor()).plan.moves[0].hold > m.plan.moves[0].hold);
 
+// --- due motori in fase: cambiando la durata di uno non hanno più un ciclo comune, ma il grafico sta fermo fino al rilascio ---
+const two = structuredClone(doc), law = first.law, plan = first.plan;
+two.name = "Due"; two.points.push({ id: "p3", name: "C", x: 200, y: 0, kind: "ground", trace: false }, { id: "p4", name: "D", x: 260, y: 0, kind: "free", trace: false });
+two.links.push({ id: "l2", name: "2", points: ["p3", "p4"], shaft: "s2" }); two.shafts.push({ id: "s2", name: "AL2", at: "p3" });
+two.motors = [{ ...two.motors[0], law, plan }, { id: "m2", name: "M2", shaft: "s2", pivot: "p3", link: "l2", rpm: 30, law, plan }];
+await page.setInputFiles("#file-input", { name: "due.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(two)) });
+await page.waitForFunction(() => /"Due"/.test(localStorage.getItem("motiontrack.draft") ?? ""));
+await page.getByRole("button", { name: "Corsie", exact: true }).click(); await page.setViewportSize({ width: 1100, height: 1000 });
+assert.equal(await page.locator("#laws [data-k=group]").count(), 0);
+const top0 = (await page.locator("#laws .tl-body").boundingBox()).y, v0 = (await motor()).plan.steps[4].v;
+await pull(line(4), 0, 30, { hold: async () => near((await page.locator("#laws .tl-body").boundingBox()).y, top0) });
+assert.ok((await motor()).plan.steps[4].v < v0 - 30); assert.equal(await page.locator("#laws [data-k=group]").count(), 1);
+
 assert.deepEqual(errors, []);
 await browser.close();
 console.log("metodi ok");

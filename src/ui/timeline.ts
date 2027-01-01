@@ -121,7 +121,8 @@ export class Timeline {
     const l = this.active();
     if (l) this.step = Math.min(this.step, l.law.length - 1);
     if (this.group?.unit !== "s") { this.playing = false; if (this.time) { this.time = 0; host.peek(null); } } else if (this.time >= this.group.span) this.time = 0;
-    this.drawBar();
+    // l'elenco delle curve in fase può comparire e allungare la barra: sotto il puntatore il grafico deve restare fermo
+    if (!(k && k.kind !== "ruler" && k.part)) this.drawBar();
     this.drawChart();
   }
   private active() { return this.group?.lanes.find((l) => l.id === this.lane); }
