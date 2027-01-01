@@ -3,6 +3,13 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.60.0 · 2027-01-01
+
+- **Velocità nei nodi** per le leggi a posizioni, comprese quelle delle camme: tra due tratti che proseguono nello stesso verso scegli se fermarti o passare, con una velocità **Automatica** o **Scritta**. Ogni legge di moto si adatta alle velocità ai suoi estremi.
+- **Raccorda tutti i nodi** lo fa in un colpo solo. Soste e inversioni restano ferme, e in una traiettoria si passa solo lungo la stessa retta.
+- Aggiungendo un nodo, con il doppio clic o con **Aggiungi tratto**, il moto non si ferma più lì.
+- **Fissa** tiene anche le velocità nei nodi. I file già salvati non cambiano.
+
 ## 0.59.0 · 2027-01-01
 
 - **Posizionamento**, nuovo metodo per motori, attuatori e movimenti voluti: scrivi gli arrivi, le soste e i limiti di velocità e accelerazione, e l'app calcola il tempo più breve con il raccordo scelto.

@@ -3,7 +3,7 @@ import { el, parseNum, PROFILES, show } from "./shared";
 import { stepOf, withSteps } from "../steps";
 import { fmt, type Pt } from "../render";
 import { extremes } from "../../sim/results";
-import { canFit, constSpeed, detach, type Draft, fitBlends, innerSides, isBlend, isConst, isLocked, type LawMode, type LawStep, liftGroup, setProfile, setSpeed, type SpeedBy, speedRange, troubles } from "../../sim/law";
+import { canFit, canPass, passSpeed, constSpeed, detach, type Draft, fitBlends, innerSides, isBlend, isConst, isLocked, type LawMode, type LawStep, liftGroup, setProfile, setSpeed, type SpeedBy, speedRange, troubles } from "../../sim/law";
 import { camPeriod } from "../../sim/lanes";
 import { driveSeries, type DriveSeries, fixDrive, type Fixed } from "../../sim/inverse";
 import { lawTime, runLaw, targetLaw } from "../../sim/drive";
@@ -48,7 +48,7 @@ export function motionPanels(ctx: Ctx) {
       // a metà strada del movimento più lungo
       const l = get(), from = (i: number) => (i ? l[i - 1]!.to : 0), up = (i: number) => (i ? l[i - 1]!.y ?? 0 : 0), run = (j: number) => Math.hypot(l[j]!.to - from(j), (l[j]!.y ?? 0) - up(j)), i = l.reduce((b, _s, j) => (run(j) > run(b) ? j : b), 0), s = l[i]!;
       s.time /= 2;
-      l.splice(i, 0, { ...s, to: ctx.tidy((from(i) + s.to) / 2), ...(path ? { y: ctx.tidy((up(i) + (s.y ?? 0)) / 2) } : {}) });
+      l.splice(i, 0, { ...s, to: ctx.tidy((from(i) + s.to) / 2), ...(path ? { y: ctx.tidy((up(i) + (s.y ?? 0)) / 2) } : {}), ...(s.profile === "const" ? {} : { pass: "auto" }) });
     }));
     add.disabled = law.length >= 36;
     return [chart.firstElementChild!, ctx.lawsButton(id), grid, el("div", { className: "actions" }, add), ...(path?.smooth ? [] : constFields(law, "time", { unit, rate: cam ? wantedRate(id, T) : 1, per: "s", keep: cam, path: !!path, change: (fn) => ctx.changeLaw(id, fn, cam) })), ctx.note(`${cam ? "Un giro della camma, 360°: allungando un tratto si accorcia il successivo. La durata la dà il motore" : `Ciclo di ${show(T)} s`}. Le posizioni si misurano da quella disegnata, che è la partenza: l'ultima deve essere ${path ? "0, 0" : "0"}${unit === "°" ? " o un numero intero di giri" : ""}. ${path?.smooth ? "Il punto passa per le posizioni senza fermarsi, quindi non ci sono soste." : "Un tratto che lascia uguale la posizione è una sosta."}`)];
@@ -85,8 +85,16 @@ export function motionPanels(ctx: Ctx) {
       const more = [...(canFit(law, i, mode) ? [ctx.button("Adatta i tratti accanto", () => ctx.edit(() => o.change((d) => fitBlends(d, i))))] : []), ...(inside.length ? [ctx.button("Separa i raccordi in tratti", () => ctx.edit(() => o.change((d) => detach(d, i))))] : [])];
       if (more.length) out.push(el("div", { className: "actions" }, ...more));
     });
+    const nodes = law.flatMap((_, i) => (canPass(law, i, mode) ? [i] : []));
+    if (nodes.length) out.push(el("h3", { textContent: "Velocità nei nodi" }));
+    for (const i of nodes) {
+      const p = law[i]!.pass, auto = passSpeed(law, i, mode, "auto"), set = (x: "auto" | number | undefined) => o.change((d) => { if (x === undefined) delete d.law[i]!.pass; else d.law[i]!.pass = x; });
+      out.push(ctx.choice(`Nodo ${i + 1}`, typeof p === "number" ? "own" : p ?? "", [["", "Ferma"], ["auto", `Automatica, ${v(auto)}`], ...(o.path ? [] : [["own", "Scritta"] as [string, string]])], (w) => set(w === "own" ? Math.round(auto * o.rate * 100) / 100 / o.rate : w === "auto" ? "auto" : undefined)));
+      if (typeof p === "number") out.push(ctx.field(`Velocità nel nodo ${i + 1}`, p * o.rate, unit, (n) => set(n / o.rate), (n) => n > 0));
+    }
+    if (nodes.some((i) => !law[i]!.pass)) out.push(el("div", { className: "actions" }, ctx.button("Raccorda tutti i nodi", () => ctx.edit(() => o.change((d) => { for (const i of nodes) d.law[i]!.pass ??= "auto"; })))));
     for (const t of troubles(law, mode, o.path)) out.push(el("p", { className: "limit-note", textContent: t.kind === "jump" ? `Tra i tratti ${t.step + 1} e ${t.next + 1} la velocità salta di ${v(t.by)}: metti un tratto in mezzo.`
-      : t.kind === "bend" ? `Il tratto ${t.step + 1} fa da raccordo: il percorso si piega e si scosta dalla retta di ${fmt(t.by, 1)} mm.` : `Il tratto ${t.step + 1} fa da raccordo e va oltre le posizioni scritte di ${fmt(t.by, 2)} ${o.unit}. Accorcialo o dagli più corsa.` }));
+      : t.kind === "bend" ? `Il tratto ${t.step + 1} fa da raccordo: il percorso si piega e si scosta dalla retta di ${fmt(t.by, 1)} mm.` : t.kind === "fast" ? `Nel tratto ${t.step + 1} la velocità nei nodi è troppo alta per la sua corsa: va oltre le posizioni scritte di ${fmt(t.by, 2)} ${o.unit}. Abbassala o scegli «Automatica».` : `Il tratto ${t.step + 1} fa da raccordo e va oltre le posizioni scritte di ${fmt(t.by, 2)} ${o.unit}. Accorcialo o dagli più corsa.` }));
     return out;
   }
   /** da che cosa dipende un azionamento: dalla sua legge o da un movimento voluto. La scelta compare quando c'è un movimento */

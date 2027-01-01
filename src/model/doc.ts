@@ -152,11 +152,14 @@ export interface Ramps {
   /** dove può, il raccordo lo fa il tratto accanto, che parte o arriva già a quella velocità */
   join?: true;
 }
+/** velocità nel nodo a fine tratto: senza, lì ci si ferma. `auto` viene dai due tratti, un numero è la velocità senza segno per unità di durata della legge. Conta solo tra due tratti che proseguono nello stesso verso */
+export interface Passing { pass?: "auto" | number }
+export const passOf = (s: { pass?: unknown }, plane = false): Passing => s.pass === "auto" ? { pass: "auto" } : !plane && typeof s.pass === "number" && Number.isFinite(s.pass) && s.pass > 0 ? { pass: s.pass } : {};
 /** solo i raccordi di un tratto, per copiarli in una legge nuova */
 export const rampsOf = (s: { ease?: unknown; join?: unknown; profile?: unknown }): Ramps => s.profile !== "const" ? {} : ({ ...(typeof s.ease === "number" && s.ease > 0 ? { ease: Math.min(0.5, s.ease) } : {}), ...(s.join === true ? { join: true as const } : {}) });
 
 /** tratto di un movimento a posizioni: in `time` secondi si arriva a `to`, misurato dalla posizione disegnata. Se ci si era già è una sosta */
-export interface MotionStep extends Ramps { time: number; to: number; profile: Profile; /** tratto ricavato da un metodo (vedi `plan.ts`): velocità all'inizio e alla fine, accelerazione all'inizio e alla fine, al secondo */ run?: [number, number, number, number]; /** solo nelle traiettorie: `to` è lo spostamento in X e questo quello in Y, mm */ y?: number }
+export interface MotionStep extends Ramps, Passing { time: number; to: number; profile: Profile; /** tratto ricavato da un metodo (vedi `plan.ts`): velocità all'inizio e alla fine, accelerazione all'inizio e alla fine, al secondo */ run?: [number, number, number, number]; /** solo nelle traiettorie: `to` è lo spostamento in X e questo quello in Y, mm */ y?: number }
 
 /** asse elettrico: va in qualsiasi posizione. I limiti sono facoltativi e servono solo per gli avvisi */
 export interface MAxis {
@@ -307,7 +310,7 @@ export interface MCylinder {
 /** tratto della legge di una camma: in `deg` gradi (mm per una camma lineare) l'alzata arriva a `to`. Se era già a quel valore è una sosta */
 /** alzata per punti: gradi di camma, alzata (mm o gradi) e sue derivate rispetto alla rotazione in radianti */
 export interface CamCurve { u: number[]; s: number[]; v: number[]; a: number[]; /** gradi di ogni tratto */ steps: number[]; kinks: boolean }
-export interface MCamStep extends Ramps { deg: number; to: number; profile: Profile }
+export interface MCamStep extends Ramps, Passing { deg: number; to: number; profile: Profile }
 
 /**
  * Come la camma tocca il cedente: rullo sul profilo esterno, rullo in una gola, nervatura chiusa
@@ -1025,7 +1028,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
       profile: PROFILE_IDS.find((x) => x === q.profile) ?? z.profile };
   };
   const steps = (v: unknown, to: number, plane = false): MotionStep[] => {
-    const l = arr<MotionStep>(v).filter((s) => num(s.time) && s.time > 0 && num(s.to)).slice(0, 36).map((s) => ({ time: s.time, to: s.to, ...(plane ? { y: num(s.y) ? s.y : 0 } : {}), profile: PROFILE_IDS.find((x) => x === s.profile) ?? "cycloidal", ...rampsOf(s) }));
+    const l = arr<MotionStep>(v).filter((s) => num(s.time) && s.time > 0 && num(s.to)).slice(0, 36).map((s) => ({ time: s.time, to: s.to, ...(plane ? { y: num(s.y) ? s.y : 0 } : {}), profile: PROFILE_IDS.find((x) => x === s.profile) ?? "cycloidal", ...rampsOf(s), ...passOf(s, plane) }));
     return l.length ? l : defaultSteps(to);
   };
   /** la legge si rifà dal suo metodo: se non è valido restano i tratti */
@@ -1062,7 +1065,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
     on: m.on.type !== "turn" ? { type: m.on.type, point: m.on.point } : { type: "turn", link: m.on.link, pivot: m.on.pivot }, ...(m.on.type === "path" ? { law: steps(m.law, 20, true) } : planned(m, 20)) }));
   d.cams = arr<MCam>(r.cams).filter((c) => typeof c.link === "string" && fresh(c.id)).map((c) => {
     const steps = arr<MCamStep>(c.law).filter((s) => num(s.deg) && s.deg > 0 && num(s.to) && s.to >= 0).slice(0, 36), sum = steps.reduce((a, s) => a + s.deg, 0);
-    const law = steps.map((s): MCamStep => ({ deg: c.linear === true || Math.abs(sum - 360) < 1e-6 ? s.deg : (s.deg * 360) / sum, to: s.to, profile: PROFILE_IDS.find((x) => x === s.profile) ?? "cycloidal", ...rampsOf(s) }));
+    const law = steps.map((s): MCamStep => ({ deg: c.linear === true || Math.abs(sum - 360) < 1e-6 ? s.deg : (s.deg * 360) / sum, to: s.to, profile: PROFILE_IDS.find((x) => x === s.profile) ?? "cycloidal", ...rampsOf(s), ...passOf(s) }));
     return { id: c.id, name: String(c.name ?? c.id), type: CAM_TYPES.find((x) => x === c.type) ?? "roller", ...(c.linear === true ? { linear: true } : {}),
       link: c.link, pivot: c.pivot, point: c.point, roller: num(c.roller) && c.roller >= 0 ? c.roller : 0, phase: num(c.phase) ? c.linear === true ? c.phase : ((c.phase % 360) + 360) % 360 : 0,
       law: law.length ? law : defaultLaw(10), ...(c.cw === true ? { cw: true } : {}), ...(num(c.base) && c.base > 0 ? { base: c.base } : {}), ...(num(c.base2) && c.base2 > 0 ? { base2: c.base2 } : {}), ...(num(c.rib) && c.rib > 0 ? { rib: c.rib } : {}), ...(c.mm === true ? { mm: true } : {}) };

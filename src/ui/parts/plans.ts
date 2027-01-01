@@ -25,7 +25,7 @@ export function planPanels(ctx: Ctx) {
       const from = x.plan;
       delete x.plan;
       x.law = from && was ? toPositions(was, from) : defaultSteps(60 * (Math.sign(rpm ?? 1) || 1));
-      if (from) ctx.toast("Restano tempi e posizioni a fine tratto; tra un nodo e l'altro il moto cambia. Ctrl+Z torna al metodo di prima");
+      if (from) ctx.toast("Restano tempi, posizioni e velocità a fine tratto; dove c'era una rampa il moto cambia un po'. Ctrl+Z torna al metodo di prima");
       return;
     }
     // un attuatore con i limiti di catalogo parte da quelli

@@ -125,13 +125,13 @@ function travelled(s: MotionStep): number {
 }
 
 /** la stessa legge con le posizioni moltiplicate per `k`, anche negativo */
-export const scaleStep = <S extends { to: number; run?: [number, number, number, number] }>(s: S, k: number): S => ({ ...s, to: k * s.to || 0, ...(s.run ? { run: s.run.map((v) => k * v || 0) as [number, number, number, number] } : {}) });
+export const scaleStep = <S extends { to: number; pass?: "auto" | number; run?: [number, number, number, number] }>(s: S, k: number): S => ({ ...s, to: k * s.to || 0, ...(typeof s.pass === "number" ? { pass: Math.abs(k) * s.pass } : {}), ...(s.run ? { run: s.run.map((v) => k * v || 0) as [number, number, number, number] } : {}) });
 export function scalePlan(p: Plan, k: number): Plan {
   if (p.type === "move") return { ...p, moves: p.moves.map((m) => ({ ...m, to: k * m.to || 0 })), speed: Math.abs(k) * p.speed, acc: Math.abs(k) * p.acc };
   return { ...p, total: k * p.total || 0, steps: p.steps.map((s): PlanStep => s.kind === "hold" ? { ...s, v: k * s.v || 0, ...(s.dist === undefined ? {} : { dist: k * s.dist }) } : s.kind === "ramp" && s.acc !== undefined ? { ...s, acc: Math.abs(k) * s.acc } : { ...s }) };
 }
 /** la stessa legge percorsa in un tempo `k` volte più lungo */
-export const stretchTime = (s: MotionStep, k: number): MotionStep => ({ ...s, time: s.time * k, ...(s.run ? { run: [s.run[0] / k, s.run[1] / k, s.run[2] / k ** 2, s.run[3] / k ** 2] as [number, number, number, number] } : {}) });
+export const stretchTime = (s: MotionStep, k: number): MotionStep => ({ ...s, time: s.time * k, ...(typeof s.pass === "number" ? { pass: s.pass / k } : {}), ...(s.run ? { run: [s.run[0] / k, s.run[1] / k, s.run[2] / k ** 2, s.run[3] / k ** 2] as [number, number, number, number] } : {}) });
 
 /** cambia segno a una legge e al suo metodo */
 export function flipLaw(x: { law?: MotionStep[]; plan?: Plan }): void {
@@ -198,7 +198,7 @@ export function closed<P extends Plan>(p: P, total: number): P | null {
   const can = p.steps.flatMap((s, i) => (s.kind === "hold" && s.v && typeof compile({ ...p, close: i, total }) !== "string" ? [i] : []));
   return can.length ? { ...p, total, close: can.reduce((a, b) => (law[b]!.time > law[a]!.time ? b : a)) } : null;
 }
-/** toglie il metodo e tiene tempi e posizioni a fine tratto, da modificare a mano */
+/** toglie il metodo e tiene tempi, posizioni e velocità a fine tratto, da modificare a mano. Una rampa diventa un raccordo */
 export function toPositions(law: MotionStep[], p?: Plan): MotionStep[] {
   if (p?.type === "move") {
     // ogni spostamento è un tratto solo, e la sua sosta un altro
@@ -211,5 +211,5 @@ export function toPositions(law: MotionStep[], p?: Plan): MotionStep[] {
       return out;
     });
   }
-  return law.slice(0, MAX_PLAN).map((s) => ({ time: round(s.time, 6), to: Math.round(s.to * 1e4) / 1e4 || 0, profile: s.profile === "const" ? "cycloidal" : s.profile }));
+  return law.slice(0, MAX_PLAN).map((s) => ({ time: round(s.time, 6), to: Math.round(s.to * 1e4) / 1e4 || 0, profile: s.profile === "const" ? "cycloidal" : s.profile, ...(s.run?.[1] ? { pass: round(Math.abs(s.run[1]), 9) } : {}) }));
 }

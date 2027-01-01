@@ -134,6 +134,7 @@ export function analyse(whole: MechDoc): Analysis {
   /** raccordi che portano oltre le posizioni scritte, e velocità che saltano */
   const blends = (law: LawStep[], mode: LawMode, what: string, unit: string, ids: string[]) => {
     for (const t of troubles(law, mode)) warn(t.kind === "jump" ? `I tratti ${t.step + 1} e ${t.next + 1} ${what} sono tutti e due a velocità costante, ma diversa: tra uno e l'altro c'è un urto. Metti un tratto in mezzo.`
+      : t.kind === "fast" ? `Nel tratto ${t.step + 1} ${what} la velocità nei nodi è troppo alta per la sua corsa: va oltre le posizioni scritte di ${t.by.toFixed(2).replace(".", ",")}${unit}. Abbassala o scegli «Automatica».`
       : `Il tratto ${t.step + 1} ${what} fa da raccordo e va oltre le posizioni scritte di ${t.by.toFixed(2).replace(".", ",")}${unit}. Accorcialo o dagli più corsa.`, ids);
   };
   for (const s of doc.slides) if (!motionOf(doc, s.id)) blends(s.axis.law, "time", `dell'attuatore ${s.name}`, " mm", [s.point]);

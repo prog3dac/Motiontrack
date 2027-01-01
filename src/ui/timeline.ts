@@ -1,6 +1,6 @@
 /** Finestra dei tratti: le leggi di camme e movimenti sullo stesso asse, da modificare trascinando nodi e tratti. */
 import type { MechDoc } from "../model/doc";
-import { type Axis, type Draft, dropNode, endOf, isBlend, isLocked, isStill, lawSpan, lift, liftGroup, roams, shiftEnd, shiftStep, split, startOf } from "../sim/law";
+import { type Axis, type Draft, dropNode, endOf, isLocked, isStill, lawSpan, lift, liftGroup, roams, shiftEnd, shiftStep, split, startOf } from "../sim/law";
 import { groupLanes, type Lane, type LaneGroup, lanesOf, lawPoint, pace, pieces, spots } from "../sim/lanes";
 import { ticks } from "./graph";
 import { fmt } from "./render";
@@ -250,7 +250,7 @@ export class Timeline {
     if (!show) return;
     const { law } = l, W = plan.clientWidth || 260, H = plan.clientHeight || 260, T = lawSpan(law), k0 = this.pull;
     const pt = (u: number): [number, number] => [l.value(u, "to")[0], l.value(u, "y")[0]];
-    const seg = (i: number) => { const b = endOf(law, i), a = i ? endOf(law, i - 1) : 0, e = T * 1e-7, n = l.smooth || isBlend(law, i, l.mode) ? 24 : 1; return Array.from({ length: n + 1 }, (_, j) => pt(a + e + ((b - a - 2 * e) * j) / n)); };
+    const seg = (i: number) => { const b = endOf(law, i), a = i ? endOf(law, i - 1) : 0, e = T * 1e-7, n = l.smooth || roams(law, i, l.mode) ? 24 : 1; return Array.from({ length: n + 1 }, (_, j) => pt(a + e + ((b - a - 2 * e) * j) / n)); };
     const segs = law.map((_, i) => seg(i)), all = segs.flat();
     // la scala resta ferma mentre si trascina
     if (!k0) {

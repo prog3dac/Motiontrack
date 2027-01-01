@@ -3,6 +3,7 @@ import { type CamView, el, parseNum, PROFILES, show } from "./shared";
 import { withSteps } from "../steps";
 import { fmt, type Pt } from "../render";
 import { listing, openMenu } from "../menu";
+import { scaleStep } from "../../model/plan";
 import { isBlend, setProfile } from "../../sim/law";
 import { camPeriod } from "../../sim/lanes";
 import { proposeBase } from "../../sim/inverse";
@@ -21,7 +22,7 @@ export function camPanels(ctx: Ctx) {
   function setLiftUnit(id: string, mm: boolean) {
     const c = camOf(ctx.doc, id)!, m = camMotion(ctx.doc, c);
     if (!m || !!c.mm === mm) return;
-    for (const s of c.law) s.to = Math.round((mm ? s.to * m.unit : s.to / m.unit) * 1e9) / 1e9;
+    c.law = c.law.map((s) => { const x = scaleStep(s, mm ? m.unit : 1 / m.unit); return { ...x, to: Math.round(x.to * 1e9) / 1e9 }; });
     if (mm) c.mm = true; else delete c.mm;
   }
   const CAM_NAMES: Record<CamType, string> = { roller: "Rullo", groove: "Rullo in gola", rib: "A nervatura", twin: "Coniugate" };
@@ -100,7 +101,7 @@ export function camPanels(ctx: Ctx) {
     if (!now) { ctx.toast("Qui questo cedente non si può costruire: sposta prima il rullo"); return false; }
     const from = c.mm ? 1 : was.unit;
     delete c.mm;
-    for (const s of c.law) s.to = Math.round((s.to * from * 10) / now.unit) / 10;
+    c.law = c.law.map((s) => { const x = scaleStep(s, from / now.unit); return { ...x, to: Math.round(x.to * 10) / 10 }; });
     const q = withBase(ctx.doc, id, was.base);
     if (!q || !ctx.place(q, "questo cedente")) return false;
     if (load) ctx.toast(`Il carico in ${end!.name} è passato al rullo ${Q.name}`);
@@ -149,7 +150,7 @@ export function camPanels(ctx: Ctx) {
       // si divide a metà il tratto più lungo
       const i = law.reduce((b, s, j) => (s.deg > law[b]!.deg ? j : b), 0), s = law[i]!, from = i ? law[i - 1]!.to : linear ? 0 : law[law.length - 1]!.to;
       s.deg /= 2;
-      law.splice(i, 0, { ...s, to: (from + s.to) / 2 });
+      law.splice(i, 0, { ...s, to: (from + s.to) / 2, ...(s.profile === "const" ? {} : { pass: "auto" }) });
     }));
     add.disabled = n >= 36;
     const T = camPeriod(ctx.doc, c), u = unit === "mm" ? "mm" : "°";

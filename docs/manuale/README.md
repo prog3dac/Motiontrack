@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.59.0**.
+Aggiornato alla versione **0.60.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola deformazioni, e non controlla se le aste si urtano.
@@ -664,7 +664,7 @@ La legge di un motore, di un attuatore o di un movimento voluto si può scrivere
 | Profilo di velocità | Contano le velocità di lavoro | Tratti a velocità costante, rampe e raccordi |
 | Posizionamento | Contano i limiti del motore, o dell'asse | Arrivi, soste, velocità e accelerazione massime |
 
-Passando a un altro metodo si parte da una legge proposta. Tornando a posizioni restano tempi e posizioni a fine tratto, ma nel mezzo il moto cambia. Annulla riporta la legge di prima.
+Passando a un altro metodo si parte da una legge proposta. Tornando a posizioni restano tempi, posizioni e velocità a fine tratto; dove c'era una rampa il moto cambia un po'. Annulla riporta la legge di prima.
 
 ### Profilo di velocità
 
@@ -712,7 +712,7 @@ Ogni azionamento segue un solo movimento; dal suo pannello, **Comandato da** pas
 | Camma a disco | Il profilo esatto. Il motore gira a velocità costante |
 | Cilindro pneumatico | Solo corsa e tempi, con lo scarto massimo dal movimento voluto. Se le posizioni sono più di due serve un attuatore |
 
-**Fissa** trasforma il risultato in una legge propria e toglie il movimento voluto. Tiene le posizioni a fine tratto e i tempi; lo scarto indicato dice quanto cambia nel mezzo.
+**Fissa** trasforma il risultato in una legge propria e toglie il movimento voluto. Tiene posizioni e velocità a fine tratto e i tempi; lo scarto indicato dice quanto cambia nel mezzo.
 
 Un movimento non sempre ha un azionamento che lo produce:
 
@@ -742,7 +742,7 @@ Un punto libero nel piano ha bisogno di **due azionamenti**. Il meccanismo deve 
 
 | Percorso | Come si muove il punto |
 |---|---|
-| Tratti dritti | In linea retta da una posizione all'altra, con la legge scelta. Si ferma in ognuna; ripetere una posizione è una sosta |
+| Tratti dritti | In linea retta da una posizione all'altra, con la legge scelta. Si ferma in ognuna, tranne dove due tratti sono sulla stessa retta e si sceglie di passare; ripetere una posizione è una sosta |
 | Curva continua | Passa per tutte le posizioni senza fermarsi, con velocità e accelerazione senza salti. Tra una e l'altra può uscire un po' dal poligono: guarda la linea magenta |
 
 - Con due motori o attuatori servono assi controllati e coordinati tra loro. Con due camme basta un motore a giri costanti, ma il percorso è fissato nei profili.
@@ -806,6 +806,23 @@ Casi da conoscere:
 - Una sosta deve restare ferma e non può raccordare: da quel lato il raccordo sta dentro il tratto. **Separa i raccordi in tratti** ne fa tratti da trascinare.
 - Un tratto accanto troppo lungo, con poca corsa o che torna indietro va oltre le posizioni scritte, e un avviso dice di quanto. **Adatta i tratti accanto** ne corregge la durata, quando basta.
 - In una traiettoria i raccordi nei tratti accanto piegano il percorso vicino agli angoli: un avviso dice di quanti mm.
+
+### Velocità nei nodi
+
+Di solito un tratto parte e arriva fermo. Dove due tratti proseguono nello stesso verso si può passare dal nodo senza fermarsi: sotto la tabella, in **Velocità nei nodi**, c'è una scelta per ognuno.
+
+| Scelta | Nel nodo |
+|---|---|
+| Ferma | Ci si ferma. È così nei file salvati con le versioni prima della 0.60.0 |
+| Automatica | Si passa a una velocità ricavata da quelle medie dei due tratti. Il moto non torna mai indietro |
+| Scritta | Si passa alla velocità che scrivi, senza segno. Se è troppo alta per la corsa di un tratto, un avviso dice di quanto si va oltre le posizioni |
+
+- **Raccorda tutti i nodi** mette su Automatica quelli fermi. Un nodo aggiunto con il doppio clic, o con **Aggiungi tratto**, nasce già così.
+- Una sosta e un'inversione restano ferme, quindi non compaiono nell'elenco. Accanto a un tratto a velocità costante decidono i suoi raccordi.
+- In una traiettoria si passa solo tra tratti sulla stessa retta, e la velocità è sempre automatica: negli spigoli il punto si ferma.
+- Cambiando un tratto cambia anche il moto dei due vicini, perché la velocità nel nodo è in comune.
+- Se la posizione intermedia non serve, un tratto unico è migliore: con la cicloidale e due tratti uguali l'accelerazione massima è 6,28 fermandosi, 4,30 passando, 3,14 con un tratto solo.
+- Armonica e trapezia si raccordano in velocità, ma i loro scatti di accelerazione restano.
 
 ## Carichi e forze
 

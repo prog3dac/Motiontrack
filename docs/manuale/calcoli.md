@@ -53,6 +53,15 @@ Un vicino fermo, o a velocità costante con i raccordi dentro, non raccorda.
 Il polinomio può superare le posizioni ai suoi estremi: l'alzata massima di una camma ne tiene conto. Se la corsa è h e la velocità da raggiungere è V, **Adatta i tratti accanto** usa la durata 2h/V.
 In una traiettoria X e Y hanno velocità agli estremi diverse, quindi il raccordo non è una retta; lo scostamento indicato è la distanza massima dalla retta.
 
+### Velocità nei nodi
+
+Un tratto di corsa h e durata T, che parte a v₀ e arriva a v₁, usa la sua legge p due volte, per cambiare la velocità e per completare la corsa:
+v(t) = v₀ + (v₁ − v₀)·p(x) + (k/T)·p′(x), con k = h − (v₀ + v₁)·T/2 e x = t/T.
+La posizione è s₀ + v₀·t + (v₁ − v₀)·T·P(x) + k·p(x), dove P è l'integrale di p. Con v₀ = v₁ = 0 è la legge di sempre. Finché v₀ e v₁ non superano il doppio di h/T la velocità non cambia segno.
+
+La velocità automatica è la media armonica delle velocità medie dei due tratti, 2·m₁·m₂/(m₁ + m₂): è sempre sotto il doppio della più bassa. Due tratti di una traiettoria sono sulla stessa retta se le direzioni differiscono meno di 2°.
+Accanto a un tratto a velocità costante resta il polinomio di quinto grado descritto sopra, con la velocità del nodo dall'altra parte.
+
 ### Profilo di velocità
 
 Con x = t/T, p(x) la legge scelta, P e Q i suoi integrali primo e secondo da 0 a x:

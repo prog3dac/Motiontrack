@@ -1,6 +1,6 @@
 /**
  * Leggi a tratti di camme e movimenti: posizione in ogni punto, raccordi della velocità costante e modifiche.
- * Un tratto normale parte e arriva fermo. Accanto a uno a velocità costante con i raccordi adiacenti parte, o arriva, già a quella velocità.
+ * Un tratto normale parte e arriva fermo, se nel nodo non si sceglie di passare (`pass`). Accanto a uno a velocità costante con i raccordi adiacenti parte, o arriva, già a quella velocità.
  */
 import type { MCamStep, MotionStep, Profile } from "../model/doc";
 import { integrals, profile } from "../model/profiles";
@@ -22,8 +22,36 @@ export const startOf = (law: LawStep[], i: number, c: Axis, mode: LawMode) => (i
 const rise = (law: LawStep[], i: number, c: Axis, mode: LawMode) => val(law[i]!, c) - startOf(law, i, c, mode);
 /** velocità e accelerazioni agli estremi di un tratto ricavato da un metodo */
 const runOf = (s: LawStep) => ("run" in s ? s.run : undefined);
+/** velocità nel nodo a fine tratto, per unità di durata: [lungo X o l'unica coordinata, lungo Y]. Zero se lì ci si ferma */
+function passing(law: LawStep[], i: number, mode: LawMode, want = law[i]!.pass): [number, number] {
+  const j = beside(law, i, 1, mode), e = j === null ? null : heading(law, i, j, mode);
+  if (!want || !e) return [0, 0];
+  // la media armonica delle due velocità medie non supera mai il doppio della più bassa: così nessuno dei due tratti torna indietro
+  const V = want === "auto" || "y" in law[i]! ? (2 * e.m[0] * e.m[1]) / (e.m[0] + e.m[1]) : want;
+  return [V * e.dir[0], V * e.dir[1]];
+}
+/** direzione comune a due tratti che proseguono nello stesso verso, e loro velocità medie; null se uno è fermo, è a velocità costante o c'è uno spigolo */
+function heading(law: LawStep[], i: number, j: number, mode: LawMode): { dir: [number, number]; m: [number, number] } | null {
+  if (i === j || [i, j].some((k) => law[k]!.profile === "const" || runOf(law[k]!) || isStill(law, k, mode))) return null;
+  const [a, b] = [i, j].map((k) => { const h = travel(law, k, mode); return { h, x: rise(law, k, "to", mode) / h, y: rise(law, k, "y", mode) / h }; }) as [{ h: number; x: number; y: number }, { h: number; x: number; y: number }];
+  // le posizioni si arrotondano: fino a 2° è la stessa retta
+  if (a.x * b.x + a.y * b.y < Math.cos((2 * Math.PI) / 180)) return null;
+  const n = Math.hypot(a.x + b.x, a.y + b.y);
+  return { dir: [(a.x + b.x) / n, (a.y + b.y) / n], m: [a.h / spanOf(law[i]!), b.h / spanOf(law[j]!)] };
+}
+/** in questo nodo si può passare senza fermarsi */
+export const canPass = (law: LawStep[], i: number, mode: LawMode) => { const j = beside(law, i, 1, mode); return j !== null && !!heading(law, i, j, mode); };
+/** velocità nel nodo a fine tratto, senza segno. Con `want` quella che avrebbe */
+export const passSpeed = (law: LawStep[], i: number, mode: LawMode, want = law[i]!.pass) => Math.hypot(...passing(law, i, mode, want));
+/** velocità all'inizio e alla fine del tratto, date dai nodi o dai tratti costanti accanto */
+function ends(law: LawStep[], i: number, c: Axis, mode: LawMode): [number, number] {
+  const k = c === "to" ? 0 : 1, j = beside(law, i, -1, mode);
+  return [given(law, i, -1, c, mode) ?? (j === null ? 0 : passing(law, j, mode)[k]), given(law, i, 1, c, mode) ?? passing(law, i, mode)[k]];
+}
+/** il tratto parte o arriva in movimento, da un nodo in cui si passa */
+const passes = (law: LawStep[], i: number, mode: LawMode) => { const j = beside(law, i, -1, mode); return (!!law[i]!.pass && !!passSpeed(law, i, mode)) || (j !== null && !!law[j]!.pass && !!passSpeed(law, j, mode)); };
 /** il tratto può andare oltre le posizioni ai suoi estremi, o muoversi anche se sono uguali */
-export const roams = (law: LawStep[], i: number, mode: LawMode) => !!runOf(law[i]!) || isBlend(law, i, mode);
+export const roams = (law: LawStep[], i: number, mode: LawMode) => !!runOf(law[i]!) || isBlend(law, i, mode) || passes(law, i, mode);
 export const isStill = (law: LawStep[], i: number, mode: LawMode) => !rise(law, i, "to", mode) && !rise(law, i, "y", mode) && !runOf(law[i]!)?.some((v) => v);
 /** lunghezza percorsa */
 export const travel = (law: LawStep[], i: number, mode: LawMode) => Math.hypot(rise(law, i, "to", mode), rise(law, i, "y", mode));
@@ -81,9 +109,10 @@ export function stretch(law: LawStep[], i: number, x: number, c: Axis, mode: Law
   if (r) { const [p, v, a] = r[2] || r[3] ? easing(s.profile, x, w, r[0], r[2], r[3]) : between(s.profile, x, h, w, r[0], r[1]); return [from + p, v, a]; }
   if (isBlend(law, i, mode)) {
     // polinomio di quinto grado con le velocità date ai due estremi e accelerazione nulla
-    const v0 = (given(law, i, -1, c, mode) ?? 0) * w, v1 = (given(law, i, 1, c, mode) ?? 0) * w, A = 10 * h - 6 * v0 - 4 * v1, B = -15 * h + 8 * v0 + 7 * v1, C = 6 * h - 3 * (v0 + v1);
+    const [a0, a1] = ends(law, i, c, mode), v0 = a0 * w, v1 = a1 * w, A = 10 * h - 6 * v0 - 4 * v1, B = -15 * h + 8 * v0 + 7 * v1, C = 6 * h - 3 * (v0 + v1);
     return [from + x * (v0 + x * x * (A + x * (B + x * C))), (v0 + x * x * (3 * A + x * (4 * B + x * 5 * C))) / w, (x * (6 * A + x * (12 * B + x * 20 * C))) / (w * w)];
   }
+  if (passes(law, i, mode)) { const [v0, v1] = ends(law, i, c, mode), [p, v, a] = between(s.profile, x, h, w, v0, v1); return [from + p, v, a]; }
   if (!h) return [from, 0, 0];
   const [p, v, a] = s.profile === "const" ? eased(x, inner(law, i, -1, mode), inner(law, i, 1, mode)) : profile(s.profile, x);
   return [from + h * p, (h * v) / w, (h * a) / (w * w)];
@@ -119,7 +148,7 @@ export function lawRange(law: LawStep[], mode: LawMode, c: Axis = "to"): [number
   return [lo, hi];
 }
 
-export type Trouble = { step: number } & ({ kind: "jump"; next: number; by: number } | { kind: "over"; by: number } | { kind: "bend"; by: number });
+export type Trouble = { step: number } & ({ kind: "jump"; next: number; by: number } | { kind: "over"; by: number } | { kind: "fast"; by: number } | { kind: "bend"; by: number });
 /** velocità che salta tra due tratti costanti (per unità di durata), alzata superata da un raccordo, percorso piegato in una traiettoria */
 export function troubles(law: LawStep[], mode: LawMode, path = false): Trouble[] {
   const out: Trouble[] = [];
@@ -129,14 +158,15 @@ export function troubles(law: LawStep[], mode: LawMode, path = false): Trouble[]
       const by = Math.hypot(...(["to", "y"] as const).map((c) => stretch(law, i, 1, c, mode)[1] - stretch(law, j, 0, c, mode)[1])), v = Math.hypot(...(["to", "y"] as const).map((c) => stretch(law, i, 1, c, mode)[1]));
       if (by > v * 0.002) out.push({ kind: "jump", step: i, next: j, by });
     }
-    if (!isBlend(law, i, mode)) return;
+    const blend = isBlend(law, i, mode);
+    if (!blend && !passes(law, i, mode)) return;
     const x0 = startOf(law, i, "to", mode), y0 = startOf(law, i, "y", mode), h = travel(law, i, mode);
     let by = 0;
     for (let k = 1; k < 60; k++) {
       const x = stretch(law, i, k / 60, "to", mode)[0], y = stretch(law, i, k / 60, "y", mode)[0];
       by = Math.max(by, path ? Math.abs((x - x0) * (val(s, "y") - y0) - (y - y0) * (s.to - x0)) / h : Math.max(Math.min(x0, s.to) - x, x - Math.max(x0, s.to)));
     }
-    if (by > 0.05) out.push({ kind: path ? "bend" : "over", step: i, by });
+    if (by > 0.05) out.push({ kind: path ? "bend" : blend ? "over" : "fast", step: i, by });
   });
   return out;
 }
@@ -196,6 +226,8 @@ export function split({ law, mode }: Draft, u: number, grain: number, path = fal
   if (cut < m || w - cut < m) return -1;
   const at = (c: Axis) => Math.round(stretch(law, i, cut / w, c, mode)[0] * 10) / 10 || 0, first = { ...s, to: at("to"), ...(path ? { y: at("y") } : {}) } as LawStep;
   setSpan(first, cut); setSpan(s, round(w - cut));
+  // il nodo nuovo non ferma il moto
+  if (s.profile !== "const") first.pass = "auto";
   law.splice(i, 0, first);
   return i;
 }
@@ -266,7 +298,7 @@ export function detach({ law, mode }: Draft, i: number): number {
   const s = law[i]!, sides = innerSides(law, i, mode), q = Math.min(0.4, s.ease || 0.15), a = sides.includes(-1) ? 1 : 0, b = sides.includes(1) ? 1 : 0;
   if (!sides.length || law.length + sides.length > 36) return i;
   const w = spanOf(s), V = 2 / (2 - q * (a + b)), x0 = startOf(law, i, "to", mode), y0 = startOf(law, i, "y", mode), out: LawStep[] = [];
-  const part = (span: number, x: number, p: Profile): LawStep => { const c = { ...s, to: round(x0 + (s.to - x0) * x), ...("y" in s ? { y: round(y0 + (val(s, "y") - y0) * x) } : {}) } as LawStep; delete c.ease; delete c.join; c.profile = p; setSpan(c, span); return c; };
+  const part = (span: number, x: number, p: Profile): LawStep => { const c = { ...s, to: round(x0 + (s.to - x0) * x), ...("y" in s ? { y: round(y0 + (val(s, "y") - y0) * x) } : {}) } as LawStep; delete c.ease; delete c.join; delete c.pass; c.profile = p; setSpan(c, span); return c; };
   const side = round(w * q), mid = part(round(w - side * (a + b)), b ? 1 - (V * q) / 2 : 1, "const");
   mid.ease = q; mid.join = true;
   if (a) out.push(part(side, (V * q) / 2, "poly5"));

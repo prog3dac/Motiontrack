@@ -82,6 +82,23 @@ await page.click("#status"); await page.locator("#issues .remedy", { hasText: "A
 assert.deepEqual((await motor()).plan.moves.map((x) => x.to), [10, 300, 360]); await page.click("#issues-panel header button");
 await shot("posizionamento");
 
+// camma: un tratto aggiunto non ferma il moto, e la velocità nel nodo si sceglie
+await page.getByLabel(/Esempi/).first().selectOption("camma");
+await page.waitForFunction(() => JSON.parse(localStorage.getItem("motiontrack.draft")).doc.cams.length === 1);
+await page.keyboard.press("Control+a");
+await page.locator("#canvas").click({ position: { x: 20, y: 20 } });
+await page.locator("#properties").getByText("Legge e misure…").first().click();
+await page.getByRole("button", { name: "Aggiungi tratto", exact: true }).click();
+const cam = async () => (await draft()).cams[0].law;
+let at = (await cam()).findIndex((s) => s.pass === "auto"); assert.ok(at >= 0);
+const nodo = page.getByLabel(`Nodo ${at + 1}`, { exact: true });
+await nodo.selectOption(""); assert.equal((await cam())[at].pass, undefined);
+await page.getByRole("button", { name: "Raccorda tutti i nodi" }).click(); assert.equal((await cam())[at].pass, "auto");
+await nodo.selectOption("own"); assert.equal(typeof (await cam())[at].pass, "number");
+await set(`Velocità nel nodo ${at + 1}`, 9000); assert.match(await props(), /troppo alta per la sua corsa/);
+await page.keyboard.press("Control+z");
+await nodo.scrollIntoViewIfNeeded(); await shot("nodi");
+
 assert.deepEqual(errors, []);
 await browser.close();
 console.log("profilo ok");
