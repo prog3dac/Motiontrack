@@ -168,7 +168,7 @@ export function motionPanels(ctx: Ctx) {
         ...(isDriving(m) && ctx.cycle ? fixFields(m) : []), remove("Togli traiettoria voluta")];
     }
     return [ctx.h3("Movimento voluto"), ctx.choice("Azionamento da ricavare", d, [["", "Nessuno (sospeso)"], ...sourceIds(ctx.doc).map((x): [string, string] => [x, driverName(ctx.doc, x)])], (v) => { releaseDriver(ctx.doc, v); get().driver = v; }),
-      ...ctx.methodFields(get, on.type === "slide" ? "mm" : "°", name, () => stepTable(m.id, m.law, on.type === "slide" ? "mm" : "°", () => get().law, name, aim, !!d && !!camOf(ctx.doc, d)), d && camOf(ctx.doc, d) ? camPeriod(ctx.doc, camOf(ctx.doc, d)!) ?? 0 : 0),
+      ...ctx.methodFields(m.id, get, on.type === "slide" ? "mm" : "°", name, () => stepTable(m.id, m.law, on.type === "slide" ? "mm" : "°", () => get().law, name, aim, !!d && !!camOf(ctx.doc, d)), d && camOf(ctx.doc, d) ? camPeriod(ctx.doc, camOf(ctx.doc, d)!) ?? 0 : 0),
       ...(d ? [ctx.h3(driverName(ctx.doc, d)), ...derivedFields(d).slice(1)] : []),
       remove("Togli movimento voluto")];
   }
@@ -191,7 +191,7 @@ export function motionPanels(ctx: Ctx) {
   }
   function slideFields(id: string): Node[] {
     const get = () => ctx.doc.slides.find((x) => x.id === id)!, s = get(), derived = !!motionOf(ctx.doc, id);
-    return [...(derived ? derivedFields(id) : [...sourceField(id), ...ctx.methodFields(() => get().axis, "mm", s.name, () => stepTable(s.id, s.axis.law, "mm", () => get().axis.law, s.name))]), ...limitFields(s.axis, () => get().axis),
+    return [...(derived ? derivedFields(id) : [...sourceField(id), ...ctx.methodFields(s.id, () => get().axis, "mm", s.name, () => stepTable(s.id, s.axis.law, "mm", () => get().axis.law, s.name))]), ...limitFields(s.axis, () => get().axis),
       el("div", { className: "actions" }, ctx.button("Togli attuatore", () => { ctx.meant = true; ctx.edit(() => { ctx.doc.slides = ctx.doc.slides.filter((x) => x.id !== id); prune(ctx.doc); }); }))];
   }
   /** posizione voluta scelta con un clic sul foglio */

@@ -4,6 +4,7 @@ import { stepOf, withSteps } from "../steps";
 import { lawTime, runLaw } from "../../sim/drive";
 import { defaultSteps, type MAxis, type MotionStep, type Profile } from "../../model/doc";
 import { closed, compile, defaultMove, defaultSpeed, type HoldStep, MAX_MOVES, MAX_PLAN, moveParts, type MovePlan, type Plan, type Planned, type PlanStep, type SpeedPlan, toPositions } from "../../model/plan";
+import { dropPart, setSpeed } from "../../model/planedit";
 import type { Ctx } from "./ctx";
 
 /** unità in cui si scrivono velocità e accelerazioni: `k` è quanto vale una in unità al secondo */
@@ -68,10 +69,10 @@ export function planPanels(ctx: Ctx) {
   const isTime = (v: number) => v > 0 && v <= 3600, other = (v: number) => Number.isFinite(v) && v !== 0;
 
   /** pannello di una legge scritta con un metodo diverso dalle posizioni */
-  function planFields(get: () => Planned, u: PlanUnits, what: string, cam = 0): Node[] {
+  function planFields(id: string, get: () => Planned, u: PlanUnits, what: string, cam = 0): Node[] {
     const { plan, law } = get() as { plan: Plan; law: MotionStep[] }, edit = (fn: (p: Plan) => boolean | void) => change(get, u, fn), T = lawTime(law), end = law[law.length - 1]!.to;
     const top = Math.max(...law.flatMap((s) => [Math.abs(s.run![0]), Math.abs(s.run![1])])), acc = Math.max(...Array.from({ length: 2001 }, (_, i) => Math.abs(runLaw(law, (T * i) / 2001).a)));
-    return [planChart(law, u), ...(plan.type === "move" ? moveTable(plan, edit as (fn: (p: MovePlan) => boolean | void) => void, u, what) : speedTable(plan, law, edit as (fn: (p: SpeedPlan) => boolean | void) => void, u, what)),
+    return [planChart(law, u), ctx.lawsButton(id), ...(plan.type === "move" ? moveTable(plan, edit as (fn: (p: MovePlan) => boolean | void) => void, u, what) : speedTable(plan, law, edit as (fn: (p: SpeedPlan) => boolean | void) => void, u, what)),
       ctx.table([["Durata del ciclo", `${show(T)} s`], ["Posizione finale", `${show(end, 2)}${deg(u)}`], ["Velocità massima del profilo", `${show(top / u.speed[1], 1)} ${u.speed[0]}`], ["Accelerazione massima del profilo", `${show(acc / u.acc[1], 2)} ${u.acc[0]}`]]),
       ...(cam && Math.abs(cam / T - 1) > 1e-6 ? [ctx.note(`Il ciclo dura un giro della camma, ${show(cam)} s invece di ${show(T)}: velocità × ${show(T / cam, 2)}.`)] : [])];
   }
@@ -100,25 +101,13 @@ export function planPanels(ctx: Ctx) {
     const insert = (p: SpeedPlan, at: number, ...s: PlanStep[]) => { p.steps.splice(at, 0, ...s); if (p.close !== undefined && p.close >= at) p.close += s.length; };
     plan.steps.forEach((s, i) => {
       const l = law[i]!, r = l.run!, own = (p: SpeedPlan) => p.steps[i]!;
-      const rm = ctx.button("×", () => edit((p) => {
-        if (i === p.close) { ctx.toast("Questo tratto chiude il ciclo: prima scegline un altro in «Chiude il ciclo»"); return false; }
-        // con un tratto costante va via anche quello che lo univa al successivo
-        let many = 1;
-        if (s.kind === "hold") while (i + many < p.steps.length && p.steps[i + many]!.kind !== "hold") many++;
-        p.steps.splice(i, many);
-        if (p.close !== undefined && p.close > i) p.close -= many;
-      }));
-      rm.title = s.kind === "hold" ? "Togli il tratto e il raccordo che lo segue" : "Togli il tratto"; rm.setAttribute("aria-label", name("Togli il tratto", i)); rm.disabled = plan.steps.length < 2;
+      const rm = ctx.button("×", () => edit((p) => { const why = dropPart(p, i); if (why) { ctx.toast(why); return false; } }));
+      rm.title = s.kind === "hold" ? "Togli il tratto e quello che lo unisce a uno accanto" : "Togli il tratto"; rm.setAttribute("aria-label", name("Togli il tratto", i)); rm.disabled = plan.steps.length < 2;
       const kind = pick(name("Tipo del tratto", i), s.kind, s.kind === "hold" ? [["hold", s.v ? "Velocità costante" : "Sosta"]] : [["ramp", "Rampa"], ["blend", "Raccordo"]], (k) => edit((p) => { p.steps[i] = k === "ramp" ? { kind: "ramp", time: l.time } : { kind: "blend", time: l.time, profile: "cycloidal" }; }));
       kind.disabled = s.kind === "hold";
       const cells: Node[] = [], facts: string[] = [];
       if (s.kind === "hold") {
-        cells.push(cell(s.v / sk, name("Velocità del tratto", i), su, Number.isFinite, (n) => edit((p) => {
-          const h = own(p) as HoldStep;
-          // una sosta ha solo la durata, e chi cambia verso percorre la corsa al contrario
-          if (!n && h.dist !== undefined) { delete h.dist; h.time = l.time; } else if (h.dist !== undefined && n * s.v < 0) h.dist = -h.dist;
-          h.v = n * sk;
-        })));
+        cells.push(cell(s.v / sk, name("Velocità del tratto", i), su, Number.isFinite, (n) => edit((p) => { setSpeed(p, law, i, n * sk); })));
         if (i === plan.close) facts.push(`chiude il ciclo in ${show(l.time)} s`);
         else {
           const far = s.dist !== undefined;
@@ -167,7 +156,7 @@ export function planPanels(ctx: Ctx) {
       ctx.note(`Ogni tratto parte alla velocità con cui finisce quello prima. Una rampa arriva alla velocità del tratto costante che segue; un raccordo accanto a una rampa porta l'accelerazione a regime senza scatti. ${u.unit === "°" ? "Perché il ciclo si ripeta la corsa totale deve essere 0 o un numero intero di giri, 360°." : "Perché il ciclo si ripeta la corsa totale deve essere 0."}`)];
   }
   /** scelta del metodo, poi la sua tabella. `table` è quella a posizioni */
-  const methodFields = (get: () => Planned, unit: "mm" | "°", what: string, table: () => Node[], cam = 0): Node[] => [
-    ctx.choice("Metodo", get().plan?.type ?? "law", METHODS, (v) => setMethod(get(), v)), ...(get().plan ? planFields(get, unitsOf(unit), what, cam) : table())];
+  const methodFields = (id: string, get: () => Planned, unit: "mm" | "°", what: string, table: () => Node[], cam = 0): Node[] => [
+    ctx.choice("Metodo", get().plan?.type ?? "law", METHODS, (v) => setMethod(get(), v)), ...(get().plan ? planFields(id, get, unitsOf(unit), what, cam) : table())];
   return { planFields, methodFields, setMethod };
 }

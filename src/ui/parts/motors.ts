@@ -162,7 +162,7 @@ export function motorPanels(ctx: Ctx) {
       delete g.law; delete g.plan;
       if (v === "swing") g.swing = { angle: 60 * (Math.sign(g.rpm) || 1), program: defaultProgram() }; else { delete g.swing; g.rpm ||= 30; }
     });
-    if (m.law && m.plan) return [...ctx.sourceField(m.id), kind, ...ctx.planFields(get, unitsOf("°", true), `motore ${m.name ?? ""}`)];
+    if (m.law && m.plan) return [...ctx.sourceField(m.id), kind, ...ctx.planFields(m.id, get, unitsOf("°", true), `motore ${m.name ?? ""}`)];
     if (m.law) return [...ctx.sourceField(m.id), kind, ...ctx.stepTable(m.id, m.law, "°", () => get().law!, `motore in ${pointOf(ctx.doc, m.pivot)!.name}`)];
     if (m.swing) return [...ctx.sourceField(m.id), kind, ctx.field("Corsa", m.swing.angle, "°", (n) => { get().swing!.angle = n; }, (n) => n !== 0 && Math.abs(n) <= 3600), ...programFields(m.swing.program, () => get().swing!.program)];
     return [...ctx.sourceField(m.id), kind,

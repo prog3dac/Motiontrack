@@ -50,7 +50,7 @@ export function linkPanels(ctx: Ctx) {
       }));
     out.push(ctx.button(full ? "Sblocca tutte le misure" : "Blocca tutte le misure", () => ctx.edit(() => lockCylinder(get(), !full)), "link"),
       ctx.note(c.length === undefined ? "Se sposti gli attacchi cambia la lunghezza." : cylinderFoot(ctx.doc, c) ? `La lunghezza è bloccata: trascinando ${name} gira, e il suo attacco lo segue.` : "La lunghezza è bloccata: se sposti un attacco si adattano le aste collegate, per quanto possono."));
-    out.push(...ctx.jointList(c.id), ctx.h3(derived || c.axis ? "Movimento" : "Ciclo"), ...(derived ? ctx.derivedFields(c.id) : [...ctx.sourceField(c.id), ...(c.axis ? ctx.methodFields(() => get().axis!, "mm", c.name, () => ctx.stepTable(c.id, c.axis!.law, "mm", () => get().axis!.law, c.name)) : ctx.programFields(c.program, () => get().program))]),
+    out.push(...ctx.jointList(c.id), ctx.h3(derived || c.axis ? "Movimento" : "Ciclo"), ...(derived ? ctx.derivedFields(c.id) : [...ctx.sourceField(c.id), ...(c.axis ? ctx.methodFields(c.id, () => get().axis!, "mm", c.name, () => ctx.stepTable(c.id, c.axis!.law, "mm", () => get().axis!.law, c.name)) : ctx.programFields(c.program, () => get().program))]),
       ...(c.axis ? ctx.limitFields(c.axis, () => get().axis!) : []),
       el("div", { className: "actions" }, ctx.button("Inverti attacchi", () => ctx.edit(() => { const g = get(); [g.a, g.b] = [g.b, g.a]; })), ctx.button("Elimina", () => ctx.runCommand("delete"), "danger")));
     return out;

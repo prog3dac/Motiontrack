@@ -3,6 +3,14 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.61.0 · 2027-01-01
+
+- **Profili di velocità e posizionamenti si trascinano** nella finestra **Tratti**. La riga della velocità compare da sola: lì alzi e abbassi i tratti costanti, e il nodo alla fine di ogni tratto ne cambia la durata.
+- Di un posizionamento trascini gli arrivi, la fine delle soste e la **velocità limite**, tratteggiata. L'ultimo arrivo si aggancia a dove il ciclo si chiude.
+- Il **doppio clic** divide un tratto costante senza cambiare il moto, oppure aggiunge un arrivo. **Canc** toglie, le frecce spostano di poco.
+- Se una modifica non è possibile resta l'ultima valida, e si legge perché.
+- Togliendo un tratto costante accanto a uno con la stessa velocità, va via l'unione tra i due e resta quella con il tratto successivo.
+
 ## 0.60.0 · 2027-01-01
 
 - **Velocità nei nodi** per le leggi a posizioni, comprese quelle delle camme: tra due tratti che proseguono nello stesso verso scegli se fermarti o passare, con una velocità **Automatica** o **Scritta**. Ogni legge di moto si adatta alle velocità ai suoi estremi.
