@@ -1,5 +1,6 @@
 /** Disegno del meccanismo in SVG. Coordinate in mm con Y verso il basso (−y del modello); i simboli hanno misura costante sullo schermo. */
 import { type MRef, type MLink, camMarks, corePoints, isDriving, linkOf, isCamBody, type MBelt, type MCam, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf, gasBody, hasRod, springForce, springState } from "../model/doc";
+import type { MScrew } from "../model/screw";
 import { arms, coil, deflection, torsionState, torsionTorque } from "../model/torsion";
 import { beltRatio, beltRun } from "../model/belts";
 import { leadOf } from "../model/motors";
@@ -108,6 +109,25 @@ function driveBox(x: number, y: number, k: number, turn: number, room = Infinity
     (w < 12 * k ? "" : `<text class="m-drive-name" transform="translate(${f(x + w / 2)} ${f(y + h / 2)}) rotate(${f(-turn)})" y="${f(3.9 * k)}" text-anchor="middle" font-size="${f(11 * k)}">M</text>`);
 }
 
+/** vite da x0 a x1 con l'asse in y: il profilo dei filetti, tondo a sfere e a spigoli trapezia. I filetti seguono la chiocciola in `at`, e l'inclinazione dice il verso */
+function threads(s: MScrew, x0: number, x1: number, at: number, y: number, r: number, k: number): string {
+  const P = 9 * k, low = r * 0.62, mod = (v: number) => ((v % P) + P) % P, lean = (s.left ? 1 : -1) * P / 2, tops: string[] = [];
+  // raggio della sagoma lungo la vite: cresta e fondo in un passo
+  const edge = (x: number) => { const u = mod(x) / P, d = Math.min(u, 1 - u) * 2; return low + (r - low) * (s.kind === "ball" ? Math.sqrt(Math.max(0, 1 - d * d)) : Math.max(0, Math.min(1, (0.7 - d) / 0.35))); };
+  const N = Math.min(1200, Math.ceil((x1 - x0) / (P / 12))), side = (up: number, off: number) => Array.from({ length: N + 1 }, (_, i) => { const x = x0 + ((x1 - x0) * i) / N; return `${f(x)} ${f(y + up * edge(x - at - off))}`; });
+  for (let x = x0 + mod(at - x0); x < x1; x += P) if (x + lean > x0 && x + lean < x1) tops.push(`M${f(x)} ${f(y + r)}L${f(x + lean)} ${f(y - r)}`);
+  return `<path class="m-screw" stroke-width="${f(k)}" stroke-linejoin="round" d="M${side(-1, lean).join("L")}L${side(1, 0).reverse().join("L")}Z"/><path class="m-thread" stroke-width="${f((s.kind === "ball" ? 2.4 : 1.6) * k)}" d="${tops.join("")}"/>`;
+}
+/** chiocciola con la flangia: con le sfere in vista, o con il filetto in sezione */
+function nutBox(s: MScrew, at: number, y: number, k: number): string {
+  const inside = s.kind === "ball" ? [-5, 0, 5].map((x) => `<circle class="m-ball" cx="${f(at + x * k)}" cy="${f(y)}" r="${f(1.9 * k)}"/>`).join("") : `<path stroke-width="${f(k)}" d="${[-6, -2, 2].map((x) => `M${f(at + x * k)} ${f(y + 5 * k)}l${f(4 * k)} ${f(-10 * k)}`).join("")}"/>`;
+  return `<rect class="m-carriage" stroke-width="${f(1.4 * k)}" x="${f(at - 9 * k)}" y="${f(y - 8 * k)}" width="${f(18 * k)}" height="${f(16 * k)}"/><rect class="m-bearing" x="${f(at - 12 * k)}" y="${f(y - 10 * k)}" width="${f(3 * k)}" height="${f(19 * k)}"/>${inside}`;
+}
+/** ruota dentata del riduttore a vite senza fine */
+function wormWheel(x: number, y: number, k: number): string {
+  return `<circle class="m-carriage" stroke-width="${f(1.4 * k)}" cx="${f(x)}" cy="${f(y)}" r="${f(6.5 * k)}"/><circle class="m-teeth" fill="none" stroke-width="${f(2.4 * k)}" stroke-dasharray="${f((Math.PI * 1.35) * k / 1.5)} ${f((Math.PI * 1.35) * k / 1.5)}" cx="${f(x)}" cy="${f(y)}" r="${f(7.6 * k)}"/><circle class="m-ball" cx="${f(x)}" cy="${f(y)}" r="${f(1.6 * k)}"/>`;
+}
+
 export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOptions): string {
   const { k } = o, sel = o.sel ?? new Set<string>();
   const out: string[] = [];
@@ -205,7 +225,7 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
       `<path class="m-edge" stroke-width="${f(5.6 * k)}"${ink} d="M${f(x)} 0H${f(L)}"/><path class="m-rod" stroke-width="${f(2.8 * k)}" d="M${f(x)} 0H${f(L)}"/>` +
       `<path class="m-edge" stroke-width="${f(4 * k)}" stroke-linecap="butt"${ink} d="M${f(x)} ${f(-h)}V${f(h)}"/>` +
       // un asse elettrico ha il motore di fianco alla camicia
-      `${c.axis ? driveBox(ear, -h - MOTOR.h * k, k, turn, end - ear) : ""}</g>`);
+      `${c.axis?.screw ? threads(c.axis.screw, ear + 2 * k, Math.max(ear + 2 * k, end - 2 * k), x, 0, 5 * k, k) : ""}${c.axis ? driveBox(ear, -h - MOTOR.h * k, k, turn, end - ear) : ""}</g>`);
     const m = (ear + end) / 2 / (L || 1), ux = -(b.y - a.y) / (L || 1), uy = (b.x - a.x) / (L || 1), up = uy < 0 ? -1 : 1, away = (c.axis ? 32 : 21) * k;
     tag(c.name, "elem", [{ x: a.x + (b.x - a.x) * m + ux * up * away, y: a.y + (b.y - a.y) * m + uy * up * away }]);
   }
@@ -274,14 +294,14 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
   for (const s of shown(doc.slides)) {
     const on = guideOf(doc, s.point)!.on, a = on.type === "ground" ? on.angle : 0, p0 = pointOf(doc, s.point)!, th = (a * Math.PI) / 180, q = pos(s.point), [t0, t1] = o.travel?.get(s.point) ?? [0, 0];
     const at = (q.x - p0.x) * Math.cos(th) + (q.y - p0.y) * Math.sin(th), lo = Math.min(t0, at) - 34 * k, hi = Math.max(t1, at) + 26 * k;
-    let screw = "";
-    const real = s.axis.screw, lean = real && !real.left ? -3 : 3;
-    // in una vite i filetti avanzano con la chiocciola, mentre gira
-    const from = real ? lo + 4 * k + ((((at - lo) % (5 * k)) + 5 * k) % (5 * k)) : lo + 3 * k;
-    for (let x = from; x < hi - 3 * k; x += 5 * k) screw += `M${f(x)} ${f(-14.5 * k)}l${f(lean * k)} ${f(-5 * k)}`;
-    if (real) for (const x of real.ends === "free" ? [lo] : [lo, hi]) screw += `M${f(x)} ${f(-9.5 * k)}V${f(-24.5 * k)}M${f(x - 3 * k)} ${f(-9.5 * k)}h${f(6 * k)}`;
-    out.push(`<g class="m-axis${sel.has(s.point) ? " sel" : ""}" transform="translate(${f(p0.x)} ${f(-p0.y)}) rotate(${f(-a)})"><path stroke-width="${f(k)}" d="M${f(lo)} ${f(-14.5 * k)}H${f(hi)}M${f(lo)} ${f(-19.5 * k)}H${f(hi)}${screw}"/>` +
-      `${driveBox(lo - MOTOR.w * k, (-17 - MOTOR.h / 2) * k, k, -a)}<rect class="m-carriage" stroke-width="${f(1.4 * k)}" x="${f(at - 8 * k)}" y="${f(-22 * k)}" width="${f(16 * k)}" height="${f(13 * k)}"/>${real ? `<path stroke-width="${f(k)}" d="M${f(at - 4 * k)} ${f(-22 * k)}v${f(13 * k)}M${f(at + 4 * k)} ${f(-22 * k)}v${f(13 * k)}"/>` : ""}</g>`);
+    const real = s.axis.screw, head = `<g class="m-axis${sel.has(s.point) ? " sel" : ""}" transform="translate(${f(p0.x)} ${f(-p0.y)}) rotate(${f(-a)})">`;
+    if (real) {
+      // il riduttore a vite senza fine sta tra il motore e la vite: una ruota dentata
+      const gear = real.gear === "worm" ? 18 * k : 0;
+      out.push(`${head}${threads(real, lo, hi, at, -17 * k, 5.5 * k, k)}${[lo, ...(real.ends === "free" ? [] : [hi])].map((x) => `<rect class="m-bearing" x="${f(x - 2.5 * k)}" y="${f(-26 * k)}" width="${f(5 * k)}" height="${f(17 * k)}"/>`).join("")}` +
+        `${gear ? wormWheel(lo - 2.5 * k - gear / 2, -17 * k, k) : ""}${driveBox(lo - 2.5 * k - gear - MOTOR.w * k, (-17 - MOTOR.h / 2) * k, k, -a)}${nutBox(real, at, -17 * k, k)}</g>`);
+    } else out.push(`${head}<path stroke-width="${f(k)}" d="M${f(lo)} ${f(-14.5 * k)}H${f(hi)}M${f(lo)} ${f(-19.5 * k)}H${f(hi)}"/>` +
+      `${driveBox(lo - MOTOR.w * k, (-17 - MOTOR.h / 2) * k, k, -a)}<rect class="m-carriage" stroke-width="${f(1.4 * k)}" x="${f(at - 8 * k)}" y="${f(-22 * k)}" width="${f(16 * k)}" height="${f(13 * k)}"/></g>`);
     tag(s.name, "elem", [{ x: p0.x + (lo - 8 * k) * Math.cos(th) - 34 * k * Math.sin(th), y: p0.y + (lo - 8 * k) * Math.sin(th) + 34 * k * Math.cos(th) }]);
   }
   // movimenti voluti: le posizioni da raggiungere, unite dalla corsa

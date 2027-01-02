@@ -123,6 +123,11 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; mar
 .m-drive { fill: var(--ink); stroke: var(--ink); }
 .m-drive-name { fill: var(--sheet); stroke: none; font-family: system-ui, sans-serif; font-weight: 700; pointer-events: none; }
 .m-carriage { fill: var(--sheet); stroke: var(--ink); }
+.m-screw { fill: var(--sheet); stroke: var(--ink); }
+.m-thread { fill: none; stroke: var(--ink); }
+.m-teeth { stroke: var(--ink); }
+.m-bearing, .m-ball { fill: var(--ink); stroke: none; }
+.m-axis.sel .m-screw, .m-axis.sel .m-thread, .m-axis.sel .m-teeth { stroke: var(--sel); }
 .m-axis.sel, .m-axis.sel .m-carriage { stroke: var(--sel); }
 .m-want { fill: none; stroke: var(--given); stroke-linecap: round; }
 .m-want .stop { fill: var(--sheet); }
