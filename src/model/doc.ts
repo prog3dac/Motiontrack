@@ -987,7 +987,7 @@ export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number, follo
   for (const r of src.springs) { const { id: _i, name: _n, a, b, ...rest } = r; Object.assign(addSpring(d, m(a), m(b), r.type), structuredClone(rest)); }
   for (const t of src.torsions) { const { id: _i, name: _n, at, a, b, ...rest } = t; Object.assign(addTorsion(d, m(at), a && lm.get(a)!, lm.get(b)!), structuredClone(rest)); }
   for (const s of src.slides) { const n = addSlide(d, m(s.point)); n.axis = structuredClone(s.axis); dm.set(s.id, n.id); }
-  for (const c of src.cams) dm.set(c.id, Object.assign(addCam(d, lm.get(c.link)!, m(c.pivot), m(c.point), c.roller, structuredClone(c.law)), { type: c.type, phase: c.phase, ...(c.cw ? { cw: true } : {}), ...(c.linear ? { linear: true } : {}), ...(c.base !== undefined ? { base: c.base } : {}), ...(c.base2 !== undefined ? { base2: c.base2 } : {}), ...(c.rib !== undefined ? { rib: c.rib } : {}), ...(c.mm ? { mm: true } : {}) }).id);
+  for (const c of src.cams) dm.set(c.id, Object.assign(addCam(d, lm.get(c.link)!, m(c.pivot), m(c.point), c.roller, structuredClone(c.law)), { type: c.type, phase: c.phase, ...(c.plan ? { plan: structuredClone(c.plan) } : {}), ...(c.cw ? { cw: true } : {}), ...(c.linear ? { linear: true } : {}), ...(c.base !== undefined ? { base: c.base } : {}), ...(c.base2 !== undefined ? { base2: c.base2 } : {}), ...(c.rib !== undefined ? { rib: c.rib } : {}), ...(c.mm ? { mm: true } : {}) }).id);
   for (const o of src.motions) d.motions.push({ id: newId(d, "w"), driver: dm.get(o.driver) ?? "", ...(o.second && dm.has(o.second) ? { second: dm.get(o.second)! } : {}), ...(o.smooth ? { smooth: true } : {}), ...(o.route ? { route: structuredClone(o.route) } : {}), on: o.on.type !== "turn" ? { type: o.on.type, point: m(o.on.point) } : { type: "turn", link: lm.get(o.on.link)!, pivot: m(o.on.pivot) }, law: structuredClone(o.law), ...(o.plan ? { plan: structuredClone(o.plan) } : {}) });
   for (const b of src.belts) {
     let k = 1;
@@ -1054,7 +1054,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
     return typeof law === "string" ? { law: steps(null, 20) } : { law, plan, route };
   };
   const tabled = (c: MCam, law: MCamStep[]): Pick<MCam, "law" | "plan"> => {
-    const plan = c.linear === true ? undefined : readTable(c.plan), own = plan?.deg && tableCam(plan);
+    const plan = readTable(c.plan), own = plan && (c.linear === true ? plan.line : plan.deg) && tableCam(plan);
     return plan && own && typeof own !== "string" ? { law: own, plan } : { law };
   };
   const axis = (v: unknown): MAxis => {

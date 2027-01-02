@@ -16,7 +16,7 @@ function bits(law: LawStep[], mode: LawMode): Bit[] {
       if (!a0 && a1 && s.profile === "cycloidal" && u && law[i + 1]!.profile === "const" && u[0] !== u[1] && w && z!.profile === "cycloidal" && Math.abs(w[2] - a1) < 1e-6 * Math.abs(a1) && !w[3] && Math.abs(spanOf(z!) - T) < 1e-9) {
         const all = 2 * T + spanOf(law[i + 1]!);
         r(all, "ramp", v0, w[1], z!.to - a, T / all); i += 2;
-      } else if (v0 === v1 && !a0 && !a1) c(T, v0); else r(T, own, v0, v1, h);
+      } else if (s.profile === "const" && v0 === v1 && !a0 && !a1) c(T, v0); else r(T, own, v0, v1, h);
     } else if (isStill(law, i, mode)) c(T, 0);
     else if (isConst(law, i, mode)) {
       let V = 0;
@@ -31,17 +31,17 @@ function bits(law: LawStep[], mode: LawMode): Bit[] {
   return out;
 }
 /** tabella con lo stesso moto, o perché non si può. Lo scarto ammesso è un millesimo della corsa */
-export function toTable(law: LawStep[], mode: "loop" | "time"): TablePlan | string {
+export function toTable(law: LawStep[], mode: LawMode): TablePlan | string {
   const B = bits(law, mode), total = law[law.length - 1]!.to, T = lawSpan(law);
   let last = B.length - 1, s = mode === "loop" ? total : 0;
   while (last > 0 && B[last]!.k === "c" && nil(B[last]!.v0)) last--;
   const rows = B.map((g, i): Row => {
     s += g.h;
-    if (g.k === "c") return nil(g.v0) ? rest(g.T) : hold(g.v0, g.T);
+    if (g.k === "c") return nil(g.v0) ? rest(g.T) : hold(g.v0, g.T, mode === "line" ? ["d", "v"] : undefined);
     const clean = Math.abs(g.h - ((g.v0 + g.v1) / 2) * g.T) < 1e-6 * (1 + Math.abs(g.h));
     return { k: "r", law: g.law, d: g.T, ...(g.law === "ramp" ? { q: g.q } : {}), ...(B[i + 1]?.k === "r" && !nil(g.v1) ? { ve: g.v1 } : {}), ...(i !== last && !clean ? { s: s } : {}) };
   });
-  const main = B.find((g) => g.k === "r")?.law ?? "cycloidal", d = readTable({ type: "table", rows, total, law: main, ...(mode === "loop" ? { deg: true } : {}) }), no = "Questa legge non ha una tabella equivalente: resta scritta com'è";
+  const main = B.find((g) => g.k === "r")?.law ?? "cycloidal", d = readTable({ type: "table", rows, total, law: main, ...(mode === "loop" ? { deg: true } : mode === "line" ? { line: true, ends: true } : {}) }), no = "Questa legge non ha una tabella equivalente: resta scritta com'è";
   if (!d) return no;
   const m = settleTable(d, envOf(d));
   let lo = Infinity, hi = -Infinity, gap = 0;

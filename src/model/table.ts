@@ -11,7 +11,7 @@ type Written = "v" | "d" | "h";
 export interface Row {
   /** s sosta, c velocità costante, r legge di moto: un raccordo tra due velocità, o un movimento se parte e arriva fermo */
   k: "s" | "c" | "r";
-  /** durata: secondi, o gradi in una camma */
+  /** durata: secondi, gradi in una camma, mm di corsa della piastra in una camma lineare */
   d: number;
   /** velocità di un tratto costante */
   v?: number;
@@ -28,12 +28,14 @@ export interface Row {
 export interface TablePlan {
   type: "table";
   rows: Row[];
-  /** posizione a fine ciclo. In una camma è anche quella di partenza */
+  /** posizione a fine ciclo. In una camma che gira è anche quella di partenza */
   total: number;
   /** legge proposta per i tratti nuovi */
   law: RowLaw;
   /** camma: le durate sono gradi, e il giro è di 360 */
   deg?: true;
+  /** camma lineare: le durate sono mm di corsa della piastra. Parte da zero, non si richiude e la lunghezza è libera */
+  line?: true;
   /** riferimento ai 360° della camma: il ciclo dura questo tempo, s, un giro del motore */
   turn?: number;
   /** si scrivono gli spazi invece degli arrivi */
@@ -53,6 +55,8 @@ export interface Env {
   unit: number;
   /** la corsa del ciclo può cambiare, a giri interi: un motore */
   turns?: boolean;
+  /** non è un ciclo: prima e dopo i tratti è tutto fermo, e l'ultimo arrivo è libero */
+  open?: boolean;
   /** il ciclo è un giro di un percorso chiuso */
   lap?: boolean;
   /** scrivono una velocità, una durata e una posizione nei messaggi */
@@ -125,10 +129,10 @@ function coef(law: RowLaw, q = 0): [number, number] {
  * la durata se è scritta la velocità, la velocità se è scritta la durata. Chi non può dice perché, lanciando il testo.
  */
 export function solve(R: Row[], e: Env): Solved {
-  const n = R.length, C = lastMove(R), { total, start, period, amax } = e, min = MIN * e.unit;
+  const n = R.length, C = lastMove(R), { total, start, period, amax, open } = e, min = MIN * e.unit;
   if (period) { const sum = R.reduce((a, x) => a + x.d, 0); R[n - 1]!.d += period - sum; if (!(R[n - 1]!.d >= min)) throw "I tratti superano i 360°: accorciane uno"; }
   const V = R.map((x) => (x.k === "c" ? x.v! : x.k === "r" && x.ve !== "auto" ? x.ve || 0 : 0)), TD: (number | undefined)[] = Array(n), by: ("v" | "a" | "h" | undefined)[] = Array(n);
-  const v0 = (i: number) => (R[i]!.k === "c" ? V[i]! : V[(i + n - 1) % n]!), v1 = (i: number): number => { const z = R[(i + 1) % n]!; return R[i]!.k === "c" || z.k === "r" ? V[i]! : z.k === "c" ? V[(i + 1) % n]! : 0; };
+  const v0 = (i: number) => (R[i]!.k === "c" ? V[i]! : open && !i ? 0 : V[(i + n - 1) % n]!), v1 = (i: number): number => { if (open && i === n - 1) return R[i]!.k === "c" ? V[i]! : 0; const z = R[(i + 1) % n]!; return R[i]!.k === "c" || z.k === "r" ? V[i]! : z.k === "c" ? V[(i + 1) % n]! : 0; };
   const anchor = (i: number) => (i === C ? total : R[i]!.s), absorbs = (i: number) => i >= 0 && R[i]!.k === "c" && (i === C || (!R[i]!.w!.includes("h") && i + 1 < n && R[i + 1]!.k === "r" && anchor(i + 1) !== undefined));
   /** chi cede il tempo, quando il ciclo ha una durata fissa */
   const payer = (i: number) => { for (let j = i + 1; j < n; j++) if (R[j]!.k === "s") return j; return n - 1; };
@@ -154,7 +158,7 @@ export function solve(R: Row[], e: Env): Solved {
             let co = 0, base = s;
             const p = i - 1;
             if (p >= 0 && R[p]!.k === "r" && anchor(p) === undefined && R[p]!.h === undefined && !link(p - 1) && !(own && x.s === undefined)) { co = T[p]! / 2; base = P[p]! + (v0(p) / 2) * T[p]!; }
-            if (i === n - 1 && n > 1 && R[0]!.k === "r" && !R.slice(0, i).some((_, q) => anchor(q) !== undefined)) { co += T[0]! / 2; base -= (V[i]! * T[0]!) / 2; }
+            if (!open && i === n - 1 && n > 1 && R[0]!.k === "r" && !R.slice(0, i).some((_, q) => anchor(q) !== undefined)) { co += T[0]! / 2; base -= (V[i]! * T[0]!) / 2; }
             set(i, (S - base - (v2 / 2) * T2) / (co + T[i]! + T2 / 2));
           }
         }
@@ -212,7 +216,13 @@ export function solve(R: Row[], e: Env): Solved {
 /** dove la velocità salterebbe nasce un raccordo */
 function mend(d: TablePlan, e: Env) {
   const R = d.rows, sp = (x: Row) => (x.k === "c" ? x.v! : 0);
-  for (let i = 0; i < R.length && R.length > 1; i++) {
+  // una legge che non si richiude parte e finisce da ferma
+  if (e.open) {
+    const end = R[R.length - 1]!, t = (x: Row) => Math.min(0.15 * e.unit, x.d / 4);
+    if (end.k === "c") R.push(blend(t(end), d.law));
+    if (R[0]!.k === "c") { R.unshift(blend(t(R[0]!), d.law)); e.sel++; }
+  }
+  for (let i = 0; i < R.length - (e.open ? 1 : 0) && R.length > 1; i++) {
     const a = R[i]!, b = R[(i + 1) % R.length]!;
     if (a.k === "r" || b.k === "r" || Math.abs(sp(a) - sp(b)) < 1e-7) continue;
     const z = a.k === "s" ? b : b.k === "s" ? a : a.d > b.d ? a : b, t = Math.min(0.15 * e.unit, z.d / 4);
@@ -269,6 +279,7 @@ export function setRowArrival(d: TablePlan, m: Solved, e: Env, i: number, to: nu
   const put = () => { delete x.s; delete x.h; if (rel) x.h = to; else x.s = to; };
   if (i === C) {
     if (Math.abs(S - e.total) < 1e-6) return;
+    if (e.open) { d.total = S; e.total = S; return; }
     if (!near(g.v1) && x.k === "r") throw "Questo raccordo chiude il ciclo: il suo arrivo si ricava";
     put();
     if (x.k === "c") { writes(x, "h"); const t = Math.min(0.2 * e.unit, x.d / 4); if (e.period) x.d -= t; R.splice(i + 1, 0, blend(t, d.law)); }
@@ -297,17 +308,20 @@ function trapeze(d: TablePlan, m: Solved, i: number): number {
   return i + 1;
 }
 export function setRowLaw(d: TablePlan, m: Solved, e: Env, i: number, w: RowLaw | "stop" | "const"): void {
-  const R = d.rows, x = R[i]!, g = m.seg[i]!;
+  const R = d.rows, x = R[i]!, g = m.seg[i]!, C = lastMove(R);
   if (w === "stop") {
     if (x.k === "s") return;
+    const old = [...R];
     R[i] = rest(x.d);
     const dead = (j: number) => { const z = R[j]; if (z?.k !== "r" || j === lastMove(R) || z.s !== undefined || z.h !== undefined) return false; const a = R[j - 1], b = R[j + 1]; return (!a || a.k === "s") && (!b || b.k === "s"); };
     if (x.k === "c") {
       if (dead(i + 1)) { if (e.period) R[i]!.d += R[i + 1]!.d; R.splice(i + 1, 1); }
       if (dead(i - 1)) { if (e.period) R[i]!.d += R[i - 1]!.d; R.splice(i - 1, 1); i--; }
     }
-    e.sel = i; reclose(d, e); mend(d, e); return;
+    e.sel = i; reclose(d, e, m, old); mend(d, e); return;
   }
+  // una sosta finale che si muove diventa l'ultimo movimento: quello di prima tiene il suo arrivo
+  if (x.k === "s" && i > C && R[C]?.k === "r") R[C]!.s = e.total;
   if (w === "const") {
     if (x.k === "c") return;
     if (x.k === "r" && !g.move) { const v = (g.v0 + g.v1) / 2; if (near(v)) throw "Qui la velocità media è zero: aggiungi prima un tratto"; R[i] = hold(v, x.d); e.sel = i; mend(d, e); return; }
@@ -347,16 +361,17 @@ export function splitRow(d: TablePlan, m: Solved, e: Env, i: number, t: number):
   d.rows.splice(i, 0, a); e.sel = i + 1;
 }
 export function removeRow(d: TablePlan, m: Solved, e: Env, i: number): void {
-  const R = d.rows, n = R.length, x = R[i]!, p = R[(i + n - 1) % n]!, z = R[(i + 1) % n]!, sp = (q: Row) => (q.k === "c" ? q.v! : 0);
+  const R = d.rows, n = R.length, x = R[i]!, p = R[(i + n - 1) % n]!, z = R[(i + 1) % n]!, old = [...R], sp = (q: Row) => (q.k === "c" ? q.v! : 0);
   if (n < 2) throw "Serve almeno un tratto";
   if (x.k === "c" && (R[i - 1]?.k === "r" || R[i + 1]?.k === "r")) { merge(d, m, i, (R[i - 1]?.k === "r" ? R[i - 1]! : R[i + 1]!).law!); e.sel = Math.max(0, i - 1); return; }
   if (x.k === "r" && p.k !== "r" && z.k !== "r" && Math.abs(sp(p) - sp(z)) > 1e-7) throw "Questo raccordo unisce due velocità diverse: togli il tratto costante accanto, e i suoi raccordi si uniscono";
   if (e.period) (i < n - 1 ? z : p).d += x.d;
-  R.splice(i, 1); e.sel = Math.max(0, i - 1); reclose(d, e); mend(d, e);
+  R.splice(i, 1); e.sel = Math.max(0, i - 1); reclose(d, e, m, old); mend(d, e);
 }
-/** tolto il ritorno di un motore che va avanti e indietro, il ciclo finisce di nuovo dove finiva l'andata */
-function reclose(d: TablePlan, e: Env) {
-  const v = d.rows[lastMove(d.rows)]?.s;
+/** tolto il ritorno di un motore che va avanti e indietro, il ciclo finisce di nuovo dove finiva l'andata. Una legge che non si richiude finisce dove arrivava l'ultimo movimento rimasto */
+function reclose(d: TablePlan, e: Env, m: Solved, old: Row[]) {
+  const last = d.rows[lastMove(d.rows)], v = last?.s, was = last ? old.indexOf(last) : -1;
+  if (e.open) { if (!last) d.total = e.total = 0; else if (was >= 0 && was < lastMove(old)) d.total = e.total = m.seg[was]!.s0 + m.seg[was]!.h; return; }
   if (v && e.turns && Math.abs(v - e.total) > 1e-6 && Math.abs(v / 360 - Math.round(v / 360)) < 1e-9) { d.total = v; e.total = v; }
 }
 /** la stessa tabella percorsa in un tempo `f` volte più lungo */
@@ -411,9 +426,9 @@ export function copyRows(d: TablePlan, m: Solved, e: Env, a: number, b: number, 
   const A = g[a]!.s0, B = g[b]!.s0 + g[b]!.h, D = back ? A - B : B - A, shut = C >= a && C <= b, still = near(D), end = B + D, out: Copied = { a, b, at: b + 1, n: b - a + 1 };
   let total = e.total;
   if (shut && !still) {
-    if (!e.turns) throw "Questo movimento chiude il ciclo: copia l'andata, oppure tutto il ciclo dal primo all'ultimo tratto";
-    if (Math.abs(end / 360 - Math.round(end / 360)) > 1e-6) throw `Così il motore si fermerebbe a ${e.p(end)}, che non è un giro intero: copia tutti i tratti del ciclo`;
-    out.total = total = Math.round(end / 360) * 360;
+    if (!e.turns && !e.open) throw "Questo movimento chiude il ciclo: copia l'andata, oppure tutto il ciclo dal primo all'ultimo tratto";
+    if (e.turns && Math.abs(end / 360 - Math.round(end / 360)) > 1e-6) throw `Così il motore si fermerebbe a ${e.p(end)}, che non è un giro intero: copia tutti i tratti del ciclo`;
+    out.total = total = e.turns ? Math.round(end / 360) * 360 : Math.abs(end) < 1e-9 ? 0 : end;
   }
   const half = !!e.period && !back && a === 0 && b === n - 1;
   // dove va, e il movimento di chiusura che diventa inutile
@@ -456,7 +471,7 @@ export function copyRows(d: TablePlan, m: Solved, e: Env, a: number, b: number, 
 export interface Piece { span: number; to: number; profile: Profile; run: [number, number, number, number]; /** riga da cui viene */ row: number }
 const plain: Omit<Env, "total" | "start" | "unit"> = { sel: 0, v: (v) => String(Math.round(v * 10) / 10).replace(".", ","), t: (t) => String(Math.round(t * 1000) / 1000).replace(".", ","), p: (p) => String(Math.round(p * 10) / 10).replace(".", ",") };
 /** ambiente di una tabella; `o` dà quello che il foglio sa in più */
-export const envOf = (d: TablePlan, o: Partial<Env> = {}): Env => ({ ...plain, total: d.total, start: d.deg ? d.total : 0, unit: d.deg ? 120 : 1, ...(d.deg ? { period: 360 } : d.turn ? { period: d.turn } : {}), ...(d.amax && !d.deg && !d.turn ? { amax: d.amax } : {}), ...o });
+export const envOf = (d: TablePlan, o: Partial<Env> = {}): Env => ({ ...plain, total: d.total, start: d.deg ? d.total : 0, unit: d.deg ? 120 : d.line ? 40 : 1, ...(d.line ? { open: true } : {}), ...(d.deg ? { period: 360 } : d.turn ? { period: d.turn } : {}), ...(d.amax && !d.deg && !d.line && !d.turn ? { amax: d.amax } : {}), ...o });
 /** tratti della legge. Una rampa dolce ne prende tre, e il doppio se parte e arriva ferma */
 export function pieces(m: Solved): Piece[] {
   const out: Piece[] = [];
@@ -483,7 +498,7 @@ export function pieces(m: Solved): Piece[] {
 export function tableLaw(d: TablePlan, o: Partial<Env> = {}): Piece[] | string {
   try { return pieces(settleTable(d, envOf(d, o))); } catch (x) { if (typeof x === "string") return x; throw x; }
 }
-/** tratti di camma di una tabella in gradi */
+/** tratti di camma di una tabella in gradi, o in mm di corsa per una lineare */
 export function tableCam(d: TablePlan, o: Partial<Env> = {}): MCamStep[] | string {
   const law = tableLaw(d, o), low = typeof law === "string" ? undefined : law.find((s) => s.to < -1e-6);
   return typeof law === "string" ? law : low ? `Nel tratto ${low.row + 1} l'alzata scende sotto zero` : law.map(({ span, to, profile, run }) => ({ deg: span, to: Math.max(0, to), profile, run }));
@@ -503,7 +518,7 @@ export function readTable(raw: unknown): TablePlan | undefined {
     return w.length === 2 ? { k: "c", v: s.v, d: s.d, w, ...(w.includes("h") ? arrive : {}) } : hold(s.v, s.d);
   });
   if (rows.some((x) => !x)) return undefined;
-  const d: TablePlan = { type: "table", rows: rows as Row[], total: r.total, law: law(r.law), ...(r.deg === true ? { deg: true } : pos(r.turn) ? { turn: r.turn } : {}), ...(r.space === true ? { space: true } : {}), ...(r.ends === true ? { ends: true } : {}), ...(pos(r.amax) ? { amax: r.amax } : {}) };
+  const d: TablePlan = { type: "table", rows: rows as Row[], total: r.total, law: law(r.law), ...(r.deg === true ? { deg: true } : r.line === true ? { line: true } : pos(r.turn) ? { turn: r.turn } : {}), ...(r.space === true ? { space: true } : {}), ...(r.ends === true ? { ends: true } : {}), ...(pos(r.amax) ? { amax: r.amax } : {}) };
   return typeof tableLaw(d) === "string" ? undefined : d;
 }
 /** la stessa tabella con le posizioni moltiplicate per `k`, anche negativo */

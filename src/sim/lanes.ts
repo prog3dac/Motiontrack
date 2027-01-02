@@ -114,6 +114,8 @@ export const pace = (g: LaneGroup, l: Lane) => (g.unit === "s" ? lawSpan(l.law) 
 export const lawPoint = (g: LaneGroup, l: Lane, t: number) => (g.unit === "s" ? l.phase : 0) + t * pace(g, l);
 /** punti dell'asse in cui cade il punto `u` della legge: uno per ripetizione */
 export function spots(g: LaneGroup, l: Lane, u: number): number[] {
+  // la legge di una camma lineare non si ripete
+  if (l.mode === "line") return [Math.max(0, Math.min(g.span, u))];
   const T = lawSpan(l.law), k = pace(g, l), out: number[] = [], e = g.span * 1e-9, first = u - (g.unit === "s" ? l.phase : 0);
   for (let n = Math.floor((-e * k - first) / T); ; n++) { const t = (first + n * T) / k; if (t > g.span + e) break; if (t >= -e) out.push(Math.max(0, Math.min(g.span, t))); }
   return out;
