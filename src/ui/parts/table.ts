@@ -1,12 +1,12 @@
-/** Tabella dei tratti nei pannelli: una riga per tratto, sempre tutte in vista; il resto sta nelle impostazioni. Lo stato e le funzioni del resto dell'app arrivano da `ctx`. */
+/** Tabella dei tratti, accanto al grafico nella finestra Tratti: una riga per tratto, sempre tutte in vista; il resto sta nelle impostazioni. Nel pannello a destra resta il riassunto. Lo stato e le funzioni del resto dell'app arrivano da `ctx`. */
 import { type CamView, el, parseNum, show } from "./shared";
-import type { PlanUnits } from "./plans";
+import { type PlanUnits, unitsOf } from "./plans";
 import { withSteps } from "../steps";
 import { compile, type Planned } from "../../model/plan";
-import { addRow, at, blend, type Copied, copyRows, type Env, envOf, freeArrival, inSeg, proposeCopy, removeRow, rest, type Row, type RowLaw, setRowArrival, setRowEnd, setRowLaw, setRowSpeed, setRowTime, setSpace, setTurn, settleTable, type Solved, splitRow, tableCam, type TablePlan } from "../../model/table";
-import { cylinderOf, type MAxis, type MCam } from "../../model/doc";
-import { camParts, pressLimit } from "../../sim/cam";
-import { camPeriod } from "../../sim/lanes";
+import { addRow, at, blend, type Copied, copyRows, type Env, envOf, freeArrival, inSeg, proposeCopy, removeRow, rest, type Row, type RowLaw, setRowArrival, setRowEnd, setRowLaw, setRowSpeed, setRowTime, setSpace, setTurn, settleTable, type Solved, tableCam, type TablePlan } from "../../model/table";
+import { camOf, cylinderOf, type MAxis, type MCam } from "../../model/doc";
+import { camMotion, camParts, pressLimit } from "../../sim/cam";
+import { camPeriod, type Lane } from "../../sim/lanes";
 import { camTurn } from "../../sim/turn";
 import type { Ctx } from "./ctx";
 
@@ -17,7 +17,7 @@ interface Sheet { id: string; plan: TablePlan; what: string; pos: string; mark: 
 
 export function tablePanels(ctx: Ctx) {
   const chosen = new Map<string, number>(), seen = new Map<string, Map<string, string>>();
-  let more = false, facts = true, accel = false, copy: { id: string; a: number; b: number; back: boolean } | null = null;
+  let more = false, facts = true, copy: { id: string; a: number; b: number; back: boolean } | null = null;
   /** ultima modifica: la curva e i valori di prima restano in vista finché non se ne fa un'altra */
   let last: { id: string; after: string; was: Solved; vals: Map<string, string>; mine: string; rows: number; form: string } | null = null;
   const form = (p: TablePlan) => `${p.space}${p.ends}${p.turn}`, near = (v: number) => Math.abs(v) < 1e-7;
@@ -38,24 +38,44 @@ export function tablePanels(ctx: Ctx) {
   function write(x: Planned, u: PlanUnits, e: () => Env) { const law = compile(x.plan!, u.unit, e().v); if (typeof law === "string") throw law; x.law = law; }
 
   /** tabella di un motore, di un attuatore o di un movimento voluto */
-  function tableFields(id: string, get: () => Planned, u: PlanUnits, what: string): Node[] {
+  function planSheet(id: string, get: () => Planned, u: PlanUnits, what: string): Sheet {
     const plan = get().plan as TablePlan, turn = plan.turn, own = ctx.doc.slides.find((s) => s.id === id)?.axis ?? cylinderOf(ctx.doc, id)?.axis;
     const s: Sheet = { id, plan, what, pos: u.unit, mark: u.unit === "°" ? "°" : " mm", vel: u.speed[0], acc: u.acc[0], kt: turn ? 360 / turn : 1, kv: 1 / u.speed[1], ka: 1 / u.acc[1], ks: 1, deg: !!turn, turns: u.unit === "°", ...(own ? { axis: own } : {}), ref: camTurn(ctx.doc),
       put: (fn) => { const x = get(); fn(x.plan as TablePlan); write(x, u, () => envFor(s)); } };
-    return panel(s);
+    return s;
   }
   /** tabella di una camma: sempre in gradi, il tempo si ricava dal suo motore */
-  function camPlan(c: MCam, m: CamView): Node[] {
+  function camSheet(c: MCam, m: CamView): Sheet {
     const T = camPeriod(ctx.doc, c), k = T ? 360 / T : 1, mm = m.type === "slide" || !!c.mm, pos = mm ? "mm" : "°";
-    const s: Sheet = { id: c.id, plan: c.plan!, what: c.name, pos, mark: mm ? " mm" : "°", vel: T ? `${pos}/s` : mm ? "mm/°" : "°/°", acc: T ? (mm ? "m/s²" : "°/s²") : mm ? "mm/°²" : "°/°²", kt: 1, kv: k, ka: (k * k) / (T && mm ? 1000 : 1), ks: T ? T / 360 : 0, deg: true, turns: false, cam: { c, m }, ref: null,
+    return { id: c.id, plan: c.plan!, what: c.name, pos, mark: mm ? " mm" : "°", vel: T ? `${pos}/s` : mm ? "mm/°" : "°/°", acc: T ? (mm ? "m/s²" : "°/s²") : mm ? "mm/°²" : "°/°²", kt: 1, kv: k, ka: (k * k) / (T && mm ? 1000 : 1), ks: T ? T / 360 : 0, deg: true, turns: false, cam: { c, m }, ref: null,
       put: (fn) => {
         let why: unknown = null;
         const done = ctx.camEdit(c.id, (x) => { try { fn(x.plan!); const law = tableCam(x.plan!); if (typeof law === "string") throw law; x.law = law; } catch (e) { why = e; return false; } });
         if (why !== null) throw why;
         if (!done) throw "";
       } };
-    return panel(s);
   }
+  /** tabella della corsia scelta nella finestra Tratti; niente se la legge è scritta in un altro modo */
+  function laneTable(l: Lane): Node[] | null {
+    if (l.fixed || l.plan?.type !== "table") return null;
+    const cam = camOf(ctx.doc, l.id), m = cam && camMotion(ctx.doc, cam);
+    if (cam) return m ? panel(camSheet(cam, m)) : null;
+    const get = (): Planned => ctx.doc.motions.find((x) => x.id === l.id) ?? ctx.doc.motors.find((x) => x.id === l.id) ?? ctx.doc.slides.find((x) => x.id === l.id)?.axis ?? cylinderOf(ctx.doc, l.id)!.axis!, motor = l.kind === "motor";
+    return panel(planSheet(l.id, get, unitsOf(l.unit, motor), l.name));
+  }
+  /** nel pannello a destra: la legge in piccolo e il pulsante che apre la tabella. Se è già aperta, solo dov'è */
+  function side(s: Sheet): Node[] {
+    const p = structuredClone(s.plan);
+    let m: Solved;
+    try { m = settleTable(p, envFor(s)); } catch (x) { return [ctx.note(String(x))]; }
+    const lo = Math.min(...m.seg.map((g) => Math.min(g.s0, g.s0 + g.h))), hi = Math.max(...m.seg.map((g) => Math.max(g.s0, g.s0 + g.h))), n = p.rows.length, open = ctx.button("Apri la tabella…", () => ctx.openLaws(s.id));
+    const box = el("div", { className: "tt tt-side" }, chart(s, m, (i) => { chosen.set(s.id, i); ctx.openLaws(s.id); }),
+      el("p", { className: "panel-note", textContent: `${n === 1 ? "Un tratto" : `${n} tratti`}, da ${show(lo, 1)} a ${show(hi, 1)}${s.mark}, in ${s.deg ? `360°${s.ks ? ` · ${show(m.T * s.ks)} s` : ""}` : `${show(m.T)} s`}.` }), el("div", { className: "actions" }, open), el("p", { className: "panel-note tt-here", textContent: "La tabella è nella finestra Tratti, accanto al grafico." }));
+    box.dataset.id = s.id;
+    return [box];
+  }
+  const tableFields = (id: string, get: () => Planned, u: PlanUnits, what: string): Node[] => side(planSheet(id, get, u, what));
+  const camPlan = (c: MCam, m: CamView): Node[] => side(camSheet(c, m));
 
   function panel(s: Sheet): Node[] {
     const p = structuredClone(s.plan), e = envFor(s);
@@ -65,9 +85,9 @@ export function tablePanels(ctx: Ctx) {
     chosen.set(s.id, sel);
     if (last && (last.id !== s.id || last.after !== JSON.stringify(s.plan))) last = null;
     if (copy && copy.id !== s.id) copy = null;
-    const body = el("div", { className: "tt" }), strip = factsOf(s, p, m), plot = chart(s, m, (i) => { pick(i); });
+    const body = el("div", { className: "tt" }), strip = factsOf(s, p, m);
     /** sceglie un tratto senza rifare il pannello, così il campo attivo resta */
-    const pick = (i: number, mine = true) => { if (mine && chosen.get(s.id) !== i) { chosen.set(s.id, i); ctx.markRow(s.id, i, true); } body.querySelectorAll<HTMLElement>(".tt-row").forEach((r) => r.classList.toggle("on", Number(r.dataset.row) === i)); plot.mark(i); strip.show(i); };
+    const pick = (i: number, mine = true) => { if (mine && chosen.get(s.id) !== i) { chosen.set(s.id, i); ctx.markRow(s.id, i, true); } body.querySelectorAll<HTMLElement>(".tt-row").forEach((r) => r.classList.toggle("on", Number(r.dataset.row) === i)); strip.show(i); };
     const grid = rows(s, p, m, pick);
     grid.addEventListener("pointerover", (x) => { const r = (x.target as Element).closest<HTMLElement>(".tt-row"); strip.show(r ? Number(r.dataset.row) : chosen.get(s.id)!); });
     grid.addEventListener("pointerleave", () => strip.show(chosen.get(s.id)!));
@@ -75,7 +95,7 @@ export function tablePanels(ctx: Ctx) {
     open.title = "Ripete uno o più tratti, uguali o al contrario"; open.setAttribute("aria-expanded", String(!!copy));
     const add = ctx.button("Aggiungi tratto", () => run(s, (d, q, v) => addRow(d, q, v, chosen.get(s.id)!)));
     add.title = "Dopo il tratto scelto";
-    body.append(plot.node, ctx.lawsButton(s.id), el("div", { className: "actions tt-bar" }, add, open), ...(copy ? [copyBox(s, p, m)] : []), grid, ...warnings(s, p, m), strip.node, settings(s, p, m));
+    body.append(el("h3", { textContent: s.cam ? `Camma ${s.what}` : s.axis ? `Attuatore ${s.what}` : s.what }), el("div", { className: "actions tt-bar" }, add, open), ...(copy ? [copyBox(s, p, m)] : []), grid, ...warnings(s, p, m), strip.node, settings(s, p, m));
     pick(sel, false);
     ctx.markRow(s.id, sel, false);
     return [body];
@@ -135,31 +155,24 @@ export function tablePanels(ctx: Ctx) {
     const all = () => [...document.querySelectorAll<HTMLInputElement>("[data-tt]")], key = x.dataset.tt!, [col] = key.split(" ")[1]!.split("-"), same = (k: HTMLInputElement) => !down || k.dataset.tt!.split(" ")[1]!.startsWith(`${col}-`);
     const list = all().filter(same), to = list[list.indexOf(x) + dir]?.dataset.tt, many = document.querySelectorAll(".tt-row").length;
     x.blur();
-    if (to) all().find((k) => k.dataset.tt === (document.querySelectorAll(".tt-row").length === many ? to : key))?.focus();
+    all().find((k) => k.dataset.tt === (to && document.querySelectorAll(".tt-row").length === many ? to : key))?.focus();
   }
 
   // --- grafico ---------------------------------------------------------------------------------
-  /** posizione, velocità e, se serve, accelerazione; tratteggiata la curva di prima dell'ultima modifica */
-  function chart(s: Sheet, m: Solved, pick: (i: number) => void) {
-    const N = 360, was = last?.was, T = Math.max(m.T, was?.T ?? 0), pts = Array.from({ length: N + 1 }, (_, i) => at(m, (m.T * i) / N)), old = was ? Array.from({ length: N + 1 }, (_, i) => at(was, (was.T * i) / N)) : null, heights = accel ? [78, 58, 46] : [78, 62], H = heights.reduce((a, b) => a + b + 6, -6);
+  /** posizione e velocità in piccolo, con i tratti numerati: un clic apre la tabella su quel tratto */
+  function chart(s: Sheet, m: Solved, pick: (i: number) => void): HTMLElement {
+    const N = 360, pts = Array.from({ length: N + 1 }, (_, i) => at(m, (m.T * i) / N)), heights = [60, 44], H = 110;
     let y0 = 0, body = "";
-    const X = (t: number) => ((t / T) * N).toFixed(2);
+    const X = (t: number) => ((t / m.T) * N).toFixed(2);
     heights.forEach((h, j) => {
-      const limit = j ? undefined : s.axis?.stroke, all = [...pts, ...(old ?? [])].map((q) => q[j as 0 | 1 | 2]), hi0 = Math.max(0, ...all), lo = Math.min(0, ...all), hi = limit && hi0 > 0 ? Math.max(hi0, limit) : hi0, y = (v: number) => (y0 + h - 2 - ((v - lo) / (hi - lo || 1)) * (h - 4)).toFixed(2), line = (q: typeof pts, W: number) => q.map((v, i) => `${i ? "L" : "M"}${X((W * i) / N)} ${y(v[j as 0 | 1 | 2])}`).join("");
-      body += `<line class="edge" x1="0" x2="${N}" y1="${y(0)}" y2="${y(0)}"/>${limit ? `<line class="tt-limit" x1="0" x2="${N}" y1="${y(limit)}" y2="${y(limit)}"/>` : ""}${old ? `<path class="tt-was" d="${line(old, was!.T)}"/>` : ""}<path class="curve ${["", "second", "third"][j]}" d="${line(pts, m.T)}"/>`;
+      const limit = j ? undefined : s.axis?.stroke, all = pts.map((q) => q[j as 0 | 1]), hi0 = Math.max(0, ...all), lo = Math.min(0, ...all), hi = limit && hi0 > 0 ? Math.max(hi0, limit) : hi0, y = (v: number) => (y0 + h - 2 - ((v - lo) / (hi - lo || 1)) * (h - 4)).toFixed(2);
+      body += `<line class="edge" x1="0" x2="${N}" y1="${y(0)}" y2="${y(0)}"/>${limit ? `<line class="tt-limit" x1="0" x2="${N}" y1="${y(limit)}" y2="${y(limit)}"/>` : ""}<path class="curve ${j ? "second" : ""}" d="${pts.map((q, i) => `${i ? "L" : "M"}${i} ${y(q[j as 0 | 1])}`).join("")}"/>`;
       y0 += h + 6;
     });
-    const node = el("div", { className: "tt-chart" }), bands = m.seg.map((g, i) => `<rect class="tt-band" data-i="${i}" x="${X(g.t0)}" width="${X(g.T)}" y="0" height="${H}"/>`).join(""), cam = s.cam ? `<line class="now" x1="${X(s.cam.c.phase)}" x2="${X(s.cam.c.phase)}" y1="0" y2="${H}"/>` : "";
-    node.innerHTML = `<div class="tt-strip"></div><svg class="cam-chart" style="height:${H}px" viewBox="0 0 ${N} ${H}" preserveAspectRatio="none" role="img" aria-label="Posizione e velocità lungo il ciclo">${bands}${body}${cam}</svg>`;
-    const strip = node.firstElementChild!, svg = node.lastElementChild as SVGSVGElement, key = el("p", { className: "plan-key" }), names = [["first", `posizione, ${s.pos}`], ["second", `velocità, ${s.vel}`], ...(accel ? [["third", `accelerazione, ${s.acc}`]] : [])], idle = () => key.replaceChildren(...names.map(([c, t]) => el("span", { className: c!, textContent: t! })), ...(old ? [el("span", { textContent: "- - prima" })] : []));
-    m.seg.forEach((g, i) => { const b = ctx.button(String(i + 1), () => pick(i), g.k); b.style.width = `${(100 * g.T) / T}%`; b.title = `${i + 1}. ${g.k === "s" ? "Sosta" : g.k === "c" ? "Costante" : g.move ? "Movimento" : "Raccordo"}`; b.tabIndex = -1; strip.append(b); });
-    const where = (x: MouseEvent) => { const r = svg.getBoundingClientRect(); return ((x.clientX - r.left) / r.width) * T; }, inside = (t: number) => m.seg.findIndex((g) => t >= g.t0 && t < g.t0 + g.T);
-    svg.addEventListener("pointermove", (x) => { const t = where(x), q = at(m, t); if (t > m.T || t < 0) { idle(); return; } key.replaceChildren(el("span", { textContent: `${show(t * s.kt, s.deg ? 1 : 3)}${s.deg ? "°" : " s"}` }), el("span", { className: "first", textContent: `${show(q[0], 2)}${s.mark}` }), el("span", { className: "second", textContent: `${show(q[1] * s.kv, 1)} ${s.vel}` }), ...(accel ? [el("span", { className: "third", textContent: `${show(q[2] * s.ka, 2)} ${s.acc}` })] : [])); });
-    svg.addEventListener("pointerleave", idle);
-    svg.addEventListener("click", (x) => { const i = inside(where(x)); if (i >= 0) pick(i); });
-    svg.addEventListener("dblclick", (x) => { const t = where(x), i = inside(t), r = s.deg ? 1 : 100; if (i >= 0) run(s, (d, q, e) => splitRow(d, q, e, i, Math.round(t * s.kt * r) / r / s.kt - q.seg[i]!.t0)); });
-    idle(); node.append(key);
-    return { node, mark: (i: number) => { node.querySelectorAll(".tt-band").forEach((b, j) => b.classList.toggle("on", i === j)); [...strip.children].forEach((b, j) => b.classList.toggle("on", i === j)); } };
+    const node = el("div", { className: "tt-chart" }), cam = s.cam ? `<line class="now" x1="${X(s.cam.c.phase)}" x2="${X(s.cam.c.phase)}" y1="0" y2="${H}"/>` : "";
+    node.innerHTML = `<div class="tt-strip"></div><svg class="cam-chart" style="height:${H}px" viewBox="0 0 ${N} ${H}" preserveAspectRatio="none" role="img" aria-label="Posizione e velocità lungo il ciclo">${body}${cam}</svg><p class="plan-key"><span class="first">posizione, ${s.pos}</span><span class="second">velocità, ${s.vel}</span></p>`;
+    m.seg.forEach((g, i) => { const b = ctx.button(String(i + 1), () => pick(i), g.k); b.style.width = `${(100 * g.T) / m.T}%`; b.title = `${i + 1}. ${g.k === "s" ? "Sosta" : g.k === "c" ? "Costante" : g.move ? "Movimento" : "Raccordo"}`; b.tabIndex = -1; node.firstElementChild!.append(b); });
+    return node;
   }
 
   // --- dati ricavati ---------------------------------------------------------------------------
@@ -255,10 +268,12 @@ export function tablePanels(ctx: Ctx) {
       box.append(ctx.check("Le leggi durano quanto serve per stare a un'accelerazione", !!p.amax, (on) => run(s, (d) => { if (on) d.amax = s.axis?.accel ? s.axis.accel * 1000 : most; else delete d.amax; })));
       if (p.amax) box.append(ctx.field("Accelerazione", p.amax * s.ka, s.acc, (v) => { run(s, (d) => { d.amax = v / s.ka; }); return false; }, (v) => v > 0, `Accelerazione delle leggi: ${s.what}`, (f) => { f(); }, { step: s.acc === "m/s²" ? 0.1 : 10 }));
     }
-    box.append(ctx.check("Mostra anche l'accelerazione", accel, (v) => { accel = v; ctx.refresh(); }), el("div", { className: "actions" }, ctx.button("Svuota e riparti da zero", () => run(s, (d, _q, e) => { d.rows = [rest(e.period ?? 1)]; e.sel = 0; }))));
+    box.append(el("div", { className: "actions" }, ctx.button("Svuota e riparti da zero", () => run(s, (d, _q, e) => { d.rows = [rest(e.period ?? 1)]; e.sel = 0; }))));
     return box;
   }
   /** tabella di partenza di chi non ha ancora una legge: un motore che si ferma e poi fa un giro */
   const firstTable = (v: number): TablePlan => { const t = Math.min(0.2, 90 / Math.abs(v)), r: Row[] = [rest(0.4), blend(t), { k: "c", v, d: 360 / Math.abs(v) - t, w: ["v", "d"] }, blend(t)]; return { type: "table", rows: r, total: 360 * Math.sign(v), law: "cycloidal" }; };
-  return { tableFields, camPlan, firstTable, chooseRow: (id: string, n: number) => { chosen.set(id, n); } };
+  /** moto prima dell'ultima modifica, da lasciare tratteggiato nel grafico: posizione e velocità nel punto `t` della legge */
+  const before = (id: string): ((t: number) => [number, number, number]) | null => { const w = last?.id === id ? last.was : null; return w && ((t) => at(w, ((t % w.T) + w.T) % w.T)); };
+  return { tableFields, camPlan, laneTable, firstTable, before, chooseRow: (id: string, n: number) => { chosen.set(id, n); } };
 }

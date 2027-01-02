@@ -124,7 +124,7 @@ export function start() {
     get touches() { return touches; },
     get held() { return held; },
     get sample() { return sample; }, get selPoints() { return selPoints; }, get shown() { return shown; }, get sees() { return sees; },
-    get colorOf() { return colorOf; }, get gridStep() { return gridStep; }, get lawsButton() { return lawsButton; },
+    get colorOf() { return colorOf; }, get gridStep() { return gridStep; }, get lawsButton() { return lawsButton; }, get openLaws() { return openLaws; },
     get showSkeleton() { return showSkeleton; }, get springTitle() { return springTitle; }, get activeLayer() { return activeLayer; },
     get isOff() { return isOff; }, get toggleLayer() { return toggleLayer; }, get onlyLayer() { return onlyLayer; }, get title() { return title; },
     get snapPt() { return snapPt; }, get snapV() { return snapV; }, get toWorld() { return toWorld; }, get baseName() { return baseName; },
@@ -576,8 +576,8 @@ export function start() {
     for (const b of document.querySelectorAll<HTMLElement>("[data-tool]")) b.classList.toggle("on", b.dataset.tool === tool);
     for (const c of commands) { const b = $<HTMLButtonElement>(`#cmdbar [data-act="${c.id}"]`); if (b) b.disabled = !canRun(c, undefined); }
     if (sim) drawGraph();
-    if (!$("#laws").hidden) timeline.draw();
     renderPanel();
+    if (!$("#laws").hidden) { timeline.draw(true, tablesAside()); markSides(); }
     render();
   }
   function renderIssues() {
@@ -1079,7 +1079,7 @@ export function start() {
     doc: () => doc, seen: sees, picked: () => sel, can: () => !!cycle, toast,
     color: (l) => (l.kind === "motion" ? "var(--given)" : colorOf(l.id)),
     pick: (l) => { if (pick) pick = null; if (!sel.has(l.target) || sel.size > 1) sel = new Set([l.target]); refresh(); },
-    part: (id, n) => tablePart.chooseRow(id, n),
+    part: (id, n) => tablePart.chooseRow(id, n), table: (l) => tablePart.laneTable(l), before: (id) => tablePart.before(id), tabled: () => lawsPane.place(),
     degrees: () => { const m = mainMotor(doc); return m && m.rpm ? 6 * Math.abs(m.rpm) : null; },
     begin: () => { const now = JSON.stringify(doc); lawDrag = { before: now, good: now }; },
     live: (l, fn) => {
@@ -1113,7 +1113,12 @@ export function start() {
   const lawsPane: Pane = new Pane($("#laws"), {
     handle: $("#laws .tl-bar"), key: "motiontrack.tratti", min: { w: 380, h: 200 },
     // in basso sul foglio, sopra i comandi dello zoom
-    start: () => { const r = stage.getBoundingClientRect(), h = Math.min(380, r.height * 0.55); return { x: r.left + 8, y: r.bottom - h - 62, w: r.width - 16, h }; },
+    start: () => {
+      const r = stage.getBoundingClientRect(), t = timeline.tabled, h = t ? Math.max(340, Math.min(460, r.height * 0.6)) : Math.min(380, r.height * 0.55);
+      // con la tabella serve più larghezza: se il foglio è stretto la finestra si allunga sopra gli elenchi a sinistra
+      const x = t ? Math.max(8, Math.min(r.left + 8, r.right - 1008)) : r.left + 8;
+      return { x, y: t ? Math.max(r.top + 4, r.bottom - h - 62) : r.bottom - h - 62, w: r.right - 8 - x, h };
+    },
     room: () => { const y = stage.getBoundingClientRect().top + 4; return { x: 8, y, w: innerWidth - 16, h: innerHeight - y - 8 }; },
   });
   function showLaws(on: boolean) {
@@ -1124,7 +1129,13 @@ export function start() {
     refresh(); fit();
   }
   /** pulsante dei pannelli: apre la finestra sulla legge di quell'elemento */
-  const lawsButton = (id: string) => button("Modifica nel grafico…", () => { timeline.show(id); showLaws(true); }, "link");
+  const openLaws = (id: string) => { timeline.show(id); showLaws(true); };
+  const lawsButton = (id: string) => button("Modifica nel grafico…", () => openLaws(id), "link");
+  /** leggi scritte in una tabella tra quelle del pannello a destra */
+  const sides = () => [...document.querySelectorAll<HTMLElement>("#properties .tt-side")];
+  const tablesAside = () => (sel.size ? sides().map((x) => x.dataset.id!) : []);
+  /** se la tabella è già nella finestra, nel pannello non serve ripetere il grafico */
+  const markSides = () => { for (const x of sides()) x.classList.toggle("here", !$("#laws").hidden && timeline.current === x.dataset.id); };
   // sul foglio si lavora sempre sulla posizione disegnata
   stage.addEventListener("pointerdown", () => { if (peek !== null) timeline.rest(); }, true);
 

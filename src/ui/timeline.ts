@@ -19,6 +19,12 @@ export interface TimelineHost {
   pick: (l: Lane) => void;
   /** riga della tabella scelta nel grafico */
   part: (id: string, n: number) => void;
+  /** tabella della corsia scelta, da mettere accanto al grafico */
+  table: (l: Lane) => Node[] | null;
+  /** moto di prima dell'ultima modifica, lungo la legge */
+  before: (id: string) => ((t: number) => [number, number, number]) | null;
+  /** la tabella è comparsa o è andata via: cambia lo spazio che serve */
+  tabled: () => void;
   /** gradi al secondo dell'albero di riferimento, se ce n'è uno */
   degrees: () => number | null;
   /** trascinamento: ogni passo riparte dal meccanismo com'era all'inizio */
@@ -75,10 +81,14 @@ export class Timeline {
   private groups: LaneGroup[] = [];
   private svg: SVGSVGElement;
   private bar: HTMLElement;
+  private sheet: HTMLElement;
+  /** c'è la tabella accanto al grafico */
+  tabled = false;
+  private sheetAt = 0;
 
   constructor(private root: HTMLElement, private host: TimelineHost) {
-    root.innerHTML = `<div class="tl-bar"></div><div class="tl-main"><div class="tl-body"><svg tabindex="0" role="application" aria-label="Grafici dei tratti. Le frecce spostano il nodo scelto, Canc lo toglie"></svg></div><svg class="tl-plan" tabindex="0" role="application" aria-label="Percorso della traiettoria. Le frecce spostano il nodo scelto, Canc lo toglie" hidden></svg></div>`;
-    this.svg = root.querySelector("svg")!; this.plan = root.querySelector(".tl-plan")!; this.bar = root.querySelector(".tl-bar")!;
+    root.innerHTML = `<div class="tl-bar"></div><div class="tl-main"><div class="tl-body"><svg tabindex="0" role="application" aria-label="Grafici dei tratti. Le frecce spostano il nodo scelto, Canc lo toglie"></svg></div><svg class="tl-plan" tabindex="0" role="application" aria-label="Percorso della traiettoria. Le frecce spostano il nodo scelto, Canc lo toglie" hidden></svg><div class="tl-table" hidden></div></div>`;
+    this.svg = root.querySelector("svg")!; this.plan = root.querySelector(".tl-plan")!; this.bar = root.querySelector(".tl-bar")!; this.sheet = root.querySelector(".tl-table")!;
     this.svg.addEventListener("pointerdown", (e) => this.down(e));
     this.svg.addEventListener("pointermove", (e) => this.move(e));
     this.svg.addEventListener("pointerup", () => this.up(true));
@@ -100,8 +110,10 @@ export class Timeline {
     const l = lanesOf(this.host.doc(), this.host.seen).find((x) => x.id === id);
     if (this.lane !== id || l?.plan?.type !== "table" || this.grab) return;
     this.step = stepOfPart(l.plan, { n, rest: false });
-    if (draw) { this.node = false; this.draw(); }
+    if (draw) { this.node = false; this.draw(false); }
   }
+  /** elemento della corsia scelta */
+  get current() { return this.lane; }
   /** posizione del cursore, s */
   get at() { return this.time; }
   /** avanza il cursore; falso se l'asse non è nel tempo */
@@ -115,7 +127,8 @@ export class Timeline {
   /** torna alla posizione disegnata */
   rest() { if (!this.playing && !this.time) return; this.playing = false; this.time = 0; this.host.peek(null); if (!this.root.hidden) this.draw(); }
 
-  draw() {
+  /** `table`: rifà anche la tabella. `aside`: leggi del pannello a destra, tra cui stare se la corsia di adesso non c'entra */
+  draw(table = true, aside: string[] = []) {
     const { host } = this, lanes = lanesOf(host.doc(), host.seen), picked = host.picked();
     // la corsia scelta segue la selezione sul foglio
     const now = lanes.find((l) => l.id === this.lane);
@@ -123,6 +136,7 @@ export class Timeline {
       const next = lanes.find((l) => picked.has(l.target)) ?? now ?? lanes[0];
       if (next && next !== now) { this.lane = next.id; this.step = 0; this.node = false; }
     }
+    if (!this.grab && !this.pull && aside.length && !aside.includes(this.lane) && lanes.some((l) => l.id === aside[0])) { this.lane = aside[0]!; this.step = 0; this.node = false; }
     this.groups = groupLanes(lanes);
     const k = this.grab;
     // mentre si trascina un metodo la durata del ciclo cambia: l'asse e le curve accanto restano fermi
@@ -132,7 +146,18 @@ export class Timeline {
     if (this.group?.unit !== "s") { this.playing = false; if (this.time) { this.time = 0; host.peek(null); } } else if (this.time >= this.group.span) this.time = 0;
     // l'elenco delle curve in fase può comparire e allungare la barra: sotto il puntatore il grafico deve restare fermo
     if (!(k && k.kind !== "ruler" && k.part)) this.drawBar();
+    // mentre si trascina i numeri della tabella seguono qualche volta al secondo: il grafico resta fluido
+    if (table && (!this.grab || performance.now() - this.sheetAt > 150)) this.drawTable(l);
     this.drawChart();
+  }
+  private drawTable(l: Lane | undefined) {
+    this.sheetAt = performance.now();
+    const nodes = l ? this.host.table(l) : null, top = this.sheet.scrollTop, was = this.tabled;
+    this.tabled = !!nodes; this.sheet.hidden = !nodes;
+    this.sheet.replaceChildren(...(nodes ?? []));
+    this.sheet.scrollTop = top;
+    if (was !== this.tabled) this.host.tabled();
+    this.root.classList.toggle("tl-narrow", this.tabled && this.root.clientWidth < 720);
   }
   private active() { return this.group?.lanes.find((l) => l.id === this.lane); }
 
@@ -195,12 +220,19 @@ export class Timeline {
       const n = Math.max(2, Math.ceil(((X(b) - X(a)) / 3))), e = (b - a) * 1e-7;
       return Array.from({ length: n + 1 }, (_, i) => { const t = i === 0 ? a + e : i === n ? b - e : a + ((b - a) * i) / n; return `${i ? "L" : "M"}${X(t).toFixed(1)} ${Y(at(l, t, c)).toFixed(1)}`; }).join("");
     };
+    // la curva di prima dell'ultima modifica, solo per la corsia scelta
+    const past = act && !this.grab && act.plan?.type === "table" ? this.host.before(act.id) : null, N = 240;
+    const ghost = (k: 0 | 1) => (past ? Array.from({ length: N + 1 }, (_, i) => past(lawPoint(g, act!, (g.span * Math.min(i, N - 1e-4)) / N))[k] * (k && g.unit === "s" ? pace(g, act!) : 1)) : []);
+    const ghostLine = (v: number[], Y: (v: number) => number) => (v.length ? `<path class="tl-was" d="${v.map((q, i) => `${i ? "L" : "M"}${X((g.span * i) / N).toFixed(1)} ${Y(q).toFixed(1)}`).join("")}"/>` : "");
     const span = (l: Lane, c: Axis): [number, number] => {
       let lo = Math.min(0, ...l.law.map((q) => (c === "to" ? q.to : ("y" in q && q.y) || 0))), hi = Math.max(0, ...l.law.map((q) => (c === "to" ? q.to : ("y" in q && q.y) || 0)));
       if (l.smooth || l.law.some((_, i) => roams(l.law, i, l.mode))) for (let i = 0; i <= 120; i++) { const v = l.value((lawSpan(l.law) * i) / 120.001, c)[0]; lo = Math.min(lo, v); hi = Math.max(hi, v); }
+      if (l === act) { const v = ghost(0); lo = Math.min(lo, ...v); hi = Math.max(hi, ...v); }
       const h = Math.max(1, hi - lo);
       return [lo - h * (lo < 0 ? 0.2 : 0.12), hi + h * 0.32];
     };
+    /** numeri dei tratti di una tabella, in alto nella sua corsia */
+    const numbers = (l: Lane) => (l.plan?.type !== "table" ? "" : l.law.map((_, i) => pieces(g, l, i).map((p) => (X(p.b) - X(p.a) < 14 ? "" : `<text class="tl-num${this.chosen(l).includes(i) ? " on" : ""}" x="${(X(p.a) + X(p.b)) / 2}" y="${y + 10}" text-anchor="middle">${partAt(l.plan!, i).n + 1}</text>`)).join("")).join(""));
     const handles = (l: Lane, c: Axis, Y: (v: number) => number) => {
       const on = l === act, idx = g.lanes.indexOf(l), place = (q: { to: number }) => (c === "to" ? q.to : ("y" in q && Number(q.y)) || 0);
       let o = "", last = -99;
@@ -217,22 +249,22 @@ export class Timeline {
       } });
       return o;
     };
-    const gutter = (l: Lane, name: string, lines: string[], h: number) => `<g data-pick="${g.lanes.indexOf(l)}"><title>${esc(l.fixed ? `${l.name}. ${l.fixed}` : l.name)}</title><rect class="tl-tab${l === act ? " on" : ""}" x="0" y="${y}" width="${x0 - 10}" height="${h}" rx="6"/><text class="tl-name" x="8" y="${y + 18}" style="fill:${this.host.color(l)}">${esc(name.length > 13 ? `${name.slice(0, 12)}…` : name)}</text>${lines.map((t, i) => `<text class="g-text" x="8" y="${y + 34 + i * 14}">${esc(t)}</text>`).join("")}</g>`;
+    const gutter = (l: Lane, name: string, lines: string[], h: number) => `<g data-pick="${g.lanes.indexOf(l)}"><title>${esc(l.fixed ? `${l.name}. ${l.fixed}` : l.name)}</title><rect class="tl-tab${l === act ? " on" : ""}" x="0" y="${y}" width="${x0 - 10}" height="${h}" rx="6"/><text class="tl-name" x="8" y="${y + 18}" style="fill:${this.host.color(l)}">${esc(name.length > (x0 < 100 ? 10 : 13) ? `${name.slice(0, x0 < 100 ? 9 : 12)}…` : name)}</text>${lines.map((t, i) => `<text class="g-text" x="8" y="${y + 34 + i * 14}">${esc(t)}</text>`).join("")}</g>`;
     rows.forEach((r, ri) => {
       const { h } = r, yb = y + h, l = r.lane;
       s += `<line class="tl-line" x1="0" x2="${W}" y1="${yb + 4}" y2="${yb + 4}"/>`;
       if (l && r.rate) {
         const k = r.rate, n = 360, vals = l.axes.length > 1 ? Array.from({ length: n + 1 }, (_, i) => { const t = (g.span * Math.min(i, n - 1e-4)) / n; return Math.hypot(at(l, t, "to", k), at(l, t, "y", k)); }) : Array.from({ length: n + 1 }, (_, i) => at(l, (g.span * Math.min(i, n - 1e-4)) / n, "to", k));
-        const plan = k === 1 ? l.plan : undefined, move = plan?.type === "move" ? plan : null, ratio = pace(g, l), peak = Math.max(1e-9, ...vals.map(Math.abs));
+        const old1 = k === 1 && l === act ? ghost(1) : [], plan = k === 1 ? l.plan : undefined, move = plan?.type === "move" ? plan : null, ratio = pace(g, l), peak = Math.max(1e-9, ...vals.map(Math.abs));
         // un limite molto più alto della velocità raggiunta schiaccerebbe la curva
         const was = plan && old?.[ri], cap = move && (was || move.speed * ratio < peak * 2.5) ? move.speed * ratio : 0, m = peak;
         // un metodo usa tutta l'altezza, con un po' di posto per alzare: la scala resta ferma mentre si trascina
-        const hi = was ? was.hi : 1.25 * Math.max(0, ...vals, cap && vals.some((v) => v > cap * 1e-6) ? cap : 0), lo = was ? was.lo : 1.25 * Math.min(0, ...vals, cap && vals.some((v) => v < -cap * 1e-6) ? -cap : 0), pad = (hi - lo || 1) * 0.08, top1 = was ? hi : hi + pad, low = was ? lo : lo - pad;
+        const hi = was ? was.hi : 1.25 * Math.max(0, ...vals, ...old1, cap && vals.some((v) => v > cap * 1e-6) ? cap : 0), lo = was ? was.lo : 1.25 * Math.min(0, ...vals, ...old1, cap && vals.some((v) => v < -cap * 1e-6) ? -cap : 0), pad = (hi - lo || 1) * 0.08, top1 = was ? hi : hi + pad, low = was ? lo : lo - pad;
         const Y = (v: number) => (plan ? yb - ((v - low) / (top1 - low)) * h : l.path ? yb - 4 - (v / m) * (h - 12) : y + h / 2 - (v / m) * (h / 2 - 6)), big = k === 2 && l.unit === "mm" && g.unit === "s";
         const u = g.unit === "s" ? (k === 1 ? `${l.unit}/s` : big ? "m/s²" : `${l.unit}/s²`) : `${l.unit}/${g.unit}${k === 2 ? "²" : ""}`;
         const [ru, rk] = rateOf(l);
         if (plan) this.rows[ri] = { y, h, lo: low, hi: top1 };
-        s += gutter(l, k === 1 ? "Velocità" : "Acceleraz.", plan ? [`max ${dec(peak / rk)}`, ru, ...(move ? [`limite ${dec((move.speed * ratio) / rk)}`] : [])] : [`max ${dec(big ? peak / 1000 : peak, g.unit === "s" ? 2 : 3)}`, u], h) + `<line class="tl-line" x1="${x0}" x2="${x1}" y1="${Y(0)}" y2="${Y(0)}"/><path class="tl-curve thin" stroke="${this.host.color(l)}" d="${vals.map((v, i) => `${i ? "L" : "M"}${X((g.span * i) / n).toFixed(1)} ${Y(v).toFixed(1)}`).join("")}"/>`;
+        s += gutter(l, k === 1 ? "Velocità" : "Acceleraz.", plan ? [`max ${dec(peak / rk)}`, ru, ...(move ? [`limite ${dec((move.speed * ratio) / rk)}`] : [])] : [`max ${dec(big ? peak / 1000 : peak, g.unit === "s" ? 2 : 3)}`, u], h) + `<line class="tl-line" x1="${x0}" x2="${x1}" y1="${Y(0)}" y2="${Y(0)}"/>${ghostLine(old1, Y)}<path class="tl-curve thin" stroke="${this.host.color(l)}" d="${vals.map((v, i) => `${i ? "L" : "M"}${X((g.span * i) / n).toFixed(1)} ${Y(v).toFixed(1)}`).join("")}"/>`;
         if (plan) s += this.rateHandles(g, l, Y, cap);
       } else if (l && this.view === "bars") {
         const idx = g.lanes.indexOf(l), reps = Math.round(g.unit === "s" ? g.span / l.period! : 1);
@@ -257,6 +289,7 @@ export class Timeline {
         s += `<line class="tl-line" x1="${x0}" x2="${x1}" y1="${Yof(own)(0)}" y2="${Yof(own)(0)}"/>`;
         for (const t of list) {
           const Y = Yof(scales.get(t.lane.unit)!), dim = !l && t.lane !== act, d = curve(t.lane, t.axis, Y);
+          if (t.lane === act) s += ghostLine(ghost(0), Y) + numbers(t.lane);
           s += `<path class="tl-curve${dim ? " dim" : ""}"${t.lane.fixed || (t.axis === "y" && !l) ? ` stroke-dasharray="7 4"` : ""} stroke="${this.host.color(t.lane)}" d="${d}"/>`;
           s += dim ? `<path class="tl-hit" data-pick="${g.lanes.indexOf(t.lane)}" d="${d}"/>` : handles(t.lane, t.axis, Y);
         }

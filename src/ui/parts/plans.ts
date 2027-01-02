@@ -42,6 +42,8 @@ export function planPanels(ctx: Ctx) {
     x.law = compile(x.plan) as MotionStep[];
     if (was) ctx.toast("Il nuovo metodo parte da una legge proposta. Ctrl+Z torna a quella di prima");
   }
+  /** la tabella sta nella finestra Tratti: scegliendola si apre, a modifica fatta */
+  const openAfter = (id: string, v: string, done: boolean | void) => { if (v === "table" && done !== false) queueMicrotask(() => ctx.openLaws(id)); return done; };
   /** modifica il metodo e rifà la legge; se non torna dice perché e non cambia niente */
   const change = (get: () => Planned, u: PlanUnits, fn: (p: Plan) => boolean | void) => ctx.edit(() => {
     const x = get(), p = x.plan!;
@@ -165,6 +167,6 @@ export function planPanels(ctx: Ctx) {
   }
   /** scelta del metodo, poi la sua tabella. `table` è quella a posizioni */
   const methodFields = (id: string, get: () => Planned, unit: "mm" | "°", what: string, table: () => Node[], cam = 0): Node[] => [
-    ctx.choice("Metodo", get().plan?.type ?? "law", METHODS, (v) => setMethod(get(), v)), ...(get().plan ? planFields(id, get, unitsOf(unit), what, cam) : table())];
-  return { planFields, methodFields, setMethod };
+    ctx.choice("Metodo", get().plan?.type ?? "law", METHODS, (v) => openAfter(id, v, setMethod(get(), v))), ...(get().plan ? planFields(id, get, unitsOf(unit), what, cam) : table())];
+  return { planFields, methodFields, setMethod, openAfter };
 }

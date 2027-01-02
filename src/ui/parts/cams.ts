@@ -222,7 +222,7 @@ export function camPanels(ctx: Ctx) {
         ...(c.linear ? [ctx.choice("Avanza verso", c.cw ? "cw" : "ccw", [["ccw", ctx.towards(m.along, !!c.cw)], ["cw", ctx.towards(m.along, !c.cw)]], (v) => { const k = camOf(ctx.doc, c.id)!; if (v === "cw") k.cw = true; else delete k.cw; })] : []),
         ctx.h3("Legge di alzata"), ...ctx.sourceField(c.id),
         ...(f.type === "rocker" ? [ctx.choice("Alzata in", c.mm ? "mm" : "deg", [["deg", "Gradi della leva"], ["mm", "Millimetri al rullo"]], (v) => setLiftUnit(c.id, v === "mm"))] : []),
-        ...(c.plan && !wanted ? [] : [lawChart(c)]), ...(wanted ? wantedCam(c, m, wanted) : [...(c.linear ? [] : [ctx.choice("Metodo", c.plan ? "table" : "law", [["table", "Tabella dei tratti"], ["law", "A posizioni"]], (v) => setCamMethod(c.id, v === "table"))]), ...(c.plan ? ctx.camPlan(c, m) : lawTable(c, f.type === "slide" || c.mm ? "mm" : "°"))]));
+        ...(c.plan && !wanted ? [] : [lawChart(c)]), ...(wanted ? wantedCam(c, m, wanted) : [...(c.linear ? [] : [ctx.choice("Metodo", c.plan ? "table" : "law", [["table", "Tabella dei tratti"], ["law", "A posizioni"]], (v) => ctx.openAfter(c.id, v, setCamMethod(c.id, v === "table")))]), ...(c.plan ? ctx.camPlan(c, m) : lawTable(c, f.type === "slide" || c.mm ? "mm" : "°"))]));
     }
     if (!m && wanted) out.push(...ctx.sourceField(c.id));
     const motor = motorAt(ctx.doc, c.link);
