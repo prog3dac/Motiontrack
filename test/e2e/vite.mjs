@@ -29,10 +29,23 @@ assert.match(await props.innerText(), /Avanza 5 mm a ogni giro/);
 // --- una vite troppo lunga: avviso, proposta e ritorno ---
 await props.locator("details.fold summary", { hasText: "Altri dati" }).click();
 await set("Distanza tra i supporti", "3000");
+assert.ok(await props.locator("details.fold", { hasText: "Distanza tra i supporti" }).evaluate((d) => d.open), "il riquadro resta aperto dopo una modifica");
 assert.equal((await axis()).screw.span, 3000);
 assert.match(await props.locator(".panel-note.bad").innerText(), /può vibrare/);
 await set("Distanza tra i supporti", "");
 assert.equal((await axis()).screw.span, undefined);
+
+// chi scrive subito dopo aver aperto un riquadro non se lo vede richiudere
+await props.locator("details.fold summary", { hasText: "Altri dati" }).click();
+assert.ok(await page.evaluate(async () => {
+  const box = () => [...document.querySelectorAll("#properties details.fold")].find((d) => d.textContent.startsWith("Altri dati")), i = () => box().querySelector('[aria-label="Distanza tra i supporti"]');
+  await new Promise((r) => setTimeout(r, 100));
+  box().querySelector("summary").click();
+  i().value = "400"; i().dispatchEvent(new Event("change"));
+  i().value = ""; i().dispatchEvent(new Event("change"));
+  await new Promise((r) => setTimeout(r, 100));
+  return box().open;
+}), "aperto e modificato subito");
 
 // --- riduttore e vite trapezia ---
 await pick("Tra motore e vite", "worm");

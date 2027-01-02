@@ -10,6 +10,7 @@ La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 - **Gli angoli si arrotondano** con un raggio, così si passa senza fermarsi. Uno spigolo preso in corsa è segnato in rosso, con il rimedio accanto.
 - Il percorso può chiudersi, oppure finire nell'ultimo punto e tornare per la stessa strada. Tra i dati ricavati c'è l'accelerazione in curva.
 - **Corretto**: nei dati ricavati di un attuatore a vite i giri del motore che finivano per zero perdevano gli zeri.
+- **Corretto**: un riquadro come **Altri dati** poteva richiudersi se cambiavi un valore subito dopo averlo aperto.
 - I file già salvati non cambiano. Le camme lineari si scrivono ancora a posizioni.
 
 ## 0.63.0 · 2027-01-02

@@ -1,5 +1,5 @@
 /** Ricerca da 3 posizioni: si disegnano sul foglio tre posizioni di un pezzo e si cercano i quadrilateri che lo portano. Lo stato e le funzioni del resto dell'app arrivano da `ctx`. */
-import { $, el, HIT } from "./shared";
+import { $, el, HIT, keepOpen } from "./shared";
 import { fmt, type Pt, thumbnail } from "../render";
 import { fitPoses, GOOD_MU, place, type Pose, type PoseSolution, type Zone } from "../../sim/poses";
 import { dist, mergeDoc, pointOf, removeItems } from "../../model/doc";
@@ -84,7 +84,7 @@ export function poseTools(ctx: Ctx) {
         ...poses.flatMap((p, i) => [ctx.h3(`Posizione ${i + 1}`),
           ctx.field("X", p.x, "mm", now((v) => { p.x = v; }), Number.isFinite, `X posizione ${i + 1}`, free), ctx.field("Y", p.y, "mm", now((v) => { p.y = v; }), Number.isFinite, `Y posizione ${i + 1}`, free),
           ctx.field("Angolo", (p.a * 180) / Math.PI, "°", now((v) => { p.a = (v * Math.PI) / 180; }), Number.isFinite, `Angolo posizione ${i + 1}`, free)]));
-      more.ontoggle = () => { open = more.open; };
+      keepOpen(more, (on) => { open = on; });
       stack.append(more);
     }
     if (n === 3) {

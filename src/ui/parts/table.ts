@@ -1,5 +1,5 @@
 /** Tabella dei tratti, accanto al grafico nella finestra Tratti: una riga per tratto, sempre tutte in vista; il resto sta nelle impostazioni. Nel pannello a destra resta il riassunto. Lo stato e le funzioni del resto dell'app arrivano da `ctx`. */
-import { type CamView, el, parseNum, show } from "./shared";
+import { type CamView, el, parseNum, show, keepOpen } from "./shared";
 import { type PlanUnits, unitsOf } from "./plans";
 import { withSteps } from "../steps";
 import { compile, type Planned } from "../../model/plan";
@@ -184,7 +184,7 @@ export function tablePanels(ctx: Ctx) {
   /** una colonna per il tratto scelto, o sotto il puntatore, e una per tutto il ciclo */
   function factsOf(s: Sheet, _p: TablePlan, m: Solved) {
     const geo = s.route && geoOf(s.route), L: Partial<MAxis> = s.axis ?? {}, parts = s.cam && camParts(s.cam.c, s.cam.m, m.seg.map((g) => g.t0 + g.T)), lim = s.cam && pressLimit(s.cam.m), node = el("details", { className: "tt-facts", open: facts }, el("summary", { textContent: "Dati ricavati" })), slot = el("div");
-    node.ontoggle = () => { facts = node.open; };
+    keepOpen(node, (on) => { facts = on; });
     node.append(slot);
     const sum = (t0: number, T: number) => { let road = 0, q = 0, side = 0, acc = 0; for (let i = 0; i < 300; i++) { const [x, v, b] = at(m, t0 + (T * (i + 0.5)) / 300), w = geo ? bendOf(geo, x) * v * v : 0, a = Math.hypot(b, w); side = Math.max(side, w); acc = Math.max(acc, a); road += (Math.abs(v) * T) / 300; q += (a * a) / 300; } return { T, road, side, all: acc, q: Math.sqrt(q) }; };
     const all = { ...sum(0, m.T), top: Math.max(...m.seg.map((g) => g.top)), acc: Math.max(...m.seg.map((g) => g.acc)) };
@@ -257,7 +257,7 @@ export function tablePanels(ctx: Ctx) {
   /** punti e forma del percorso: chiuso finché non serve, perché i punti si trascinano anche nel disegno */
   function pointsBox(s: Sheet): HTMLElement {
     const r = s.route!, g = geoOf(r), n = r.points.length, box = el("details", { className: "tt-points", open: shape }, el("summary", { textContent: `Percorso: ${n + 1} punti, ${show(g.L, 1)} mm` })), list = el("div", { className: "tt-pts" }, ...["", "X mm", "Y mm", "a mm", "", ""].map((t) => el("span", { textContent: t })));
-    box.ontoggle = () => { shape = box.open; };
+    keepOpen(box, (on) => { shape = on; });
     [{ x: 0, y: 0 }, ...r.points].forEach((q, i) => {
       const cell = (c: "x" | "y") => {
         if (!i) return el("span", { className: "tt-read", textContent: "0" });
@@ -311,7 +311,7 @@ export function tablePanels(ctx: Ctx) {
   // --- impostazioni ----------------------------------------------------------------------------
   function settings(s: Sheet, p: TablePlan, m: Solved): HTMLElement {
     const box = el("details", { className: "tt-more", open: more }, el("summary", { textContent: "Impostazioni" })), cmd = (fn: Cmd) => (f: () => boolean | void) => { void f; run(s, fn); }, two = (label: string, on: boolean, a: string, b: string, fn: (on: boolean) => Cmd) => ctx.choice(label, on ? "1" : "", [["", a], ["1", b]], () => {}, cmd(fn(!on)));
-    box.ontoggle = () => { more = box.open; };
+    keepOpen(box, (on) => { more = on; });
     const rpm = s.cam || p.turn ? (s.cam ? s.ks * 360 : p.turn!) : 0;
     if (!s.cam && (s.ref || p.turn)) box.append(two("Riferimento", !!p.turn, "Secondi", "360° della camma", (on) => (d, q, e) => {
       if (!on) { setTurn(d, q); return; }

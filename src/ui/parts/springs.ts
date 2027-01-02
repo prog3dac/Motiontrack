@@ -1,5 +1,5 @@
 /** Molle, smorzatori, molle di torsione e attrito. Lo stato e le funzioni del resto dell'app arrivano da `ctx`. */
-import { el, type Hit, type Knob, show } from "./shared";
+import { el, type Hit, type Knob, show, keepOpen } from "./shared";
 import { fmt } from "../render";
 import { openMenu } from "../menu";
 import { cylinderLength, extremes } from "../../sim/results";
@@ -203,7 +203,7 @@ export function springPanels(ctx: Ctx) {
       const key = springFreeKey(r), sign = key && springData()[key][0];
       out.push(...springGain());
       const fit = r.type === "push" ? "lb" : r.type === "gas" ? "c" : null, ideas = el("details", { className: "ideas", open: ideasOpen }, el("summary", { textContent: "Proposte" }));
-      ideas.ontoggle = () => { ideasOpen = ideas.open; };
+      keepOpen(ideas, (on) => { ideasOpen = on; });
       if (span && fit && !r.locks.includes(fit)) ideas.append(ctx.button(`Adatta ${springData()[fit][0]} alla corsa`, () => ctx.edit(() => { fitSpring(get(), span[0], L); }), "link"));
       if (sign && e.contact !== null) ideas.append(ctx.button(`Trova ${sign} che tiene il contatto`, () => propose(r.id, "contact"), "link"));
       if (sign) ideas.append(ctx.button(`Trova ${sign} che riduce la ${e.unit === "N" ? "spinta" : "coppia"}`, () => propose(r.id, "effort"), "link"));
@@ -267,7 +267,7 @@ export function springPanels(ctx: Ctx) {
     if (e) {
       out.push(...springGain());
       const ideas = el("details", { className: "ideas", open: ideasOpen }, el("summary", { textContent: "Proposte" }));
-      ideas.ontoggle = () => { ideasOpen = ideas.open; };
+      keepOpen(ideas, (on) => { ideasOpen = on; });
       if (span && span[1] - span[0] < 350 && !t.locks.includes("am")) ideas.append(ctx.button("Adatta αmax alla corsa", () => ctx.edit(() => fitTorsion(get(), ...span)), "link"));
       if (key && e.contact !== null) ideas.append(ctx.button(`Trova ${torsionData[key][0]} che tiene il contatto`, () => proposeTorsion(t.id, "contact"), "link"));
       if (key) ideas.append(ctx.button(`Trova ${torsionData[key][0]} che riduce la ${e.unit === "N" ? "spinta" : "coppia"}`, () => proposeTorsion(t.id, "effort"), "link"));
