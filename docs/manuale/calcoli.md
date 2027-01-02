@@ -344,6 +344,37 @@ Il contorno è una spezzata: con modulo 2 il profilo si scosta da quello esatto 
 Gli interassi sono vincoli del disegno, risolti insieme alle quote tra i centri spostando il meno possibile. Poi le cerniere vanno al loro posto a piccoli passi, con i corpi rigidi: se in un passo il meccanismo non si chiude, la modifica si rifiuta.
 Modulo e denti non si ricavano mai dalla posizione dei supporti: sono dati, e l'interasse ne segue. Tra due supporti fissi a una distanza diversa da a non c'è soluzione e la modifica si rifiuta.
 
+## Attuatore a vite
+
+Dal moto del carrello (velocità v, accelerazione a) e dalla spinta F delle [forze](#forze) si passa al motore (`src/sim/screw.ts`). L è l'avanzamento a ogni giro, passo per principi.
+
+| Grandezza | Formula |
+|---|---|
+| Giri della vite | 60·v/L, e per il motore moltiplicati per il rapporto i |
+| Coppia sulla vite | F·L/(2π·η) se la vite spinge, F·L·η′/(2π) se è il carico a spingere; più J·α della vite e la coppia a vuoto |
+| Coppia del motore | Quella sulla vite diviso i·η_r, o per η_r′/i al contrario, più J_m·α_m |
+| Inerzia della vite | ρ·π·d⁴·ℓ/32, con ρ = 7850 kg/m³ |
+| Rendimento della trapezia | η = (1 − μ·tan β)/(1 + μ/tan β), η′ = (1 − μ/tan β)/(1 + μ·tan β), con tan β = L/(π·d₂) e d₂ = d − P/2 |
+| Rendimento a sfere e del riduttore | Quello scritto; al contrario η′ = 2 − 1/η |
+| Giri critici ammessi | 0,8·60·λ²/(2π·ℓ²)·√(E·I/(ρ·A)), sul nocciolo |
+| Carico di punta ammesso | 0,5·n·π²·E·I/ℓ², con E = 206000 N/mm² |
+| Limite del nocciolo | 147 N/mm² per la sua area |
+| Limite della chiocciola a sfere | d·giri ≤ 90000 |
+| Durata a sfere | (C/(1,5·F_m))³ milioni di giri, con F_m media cubica della spinta pesata sui giri |
+| Pressione sulla chiocciola trapezia | 2·F/(π·d₂·lunghezza), al massimo 5 N/mm²; per la velocità di strisciamento al massimo 300 N/mm²·m/min |
+
+Un η′ negativo vuol dire che la vite non torna indietro da sola: il motore deve spingere anche per scendere, e da ferma non serve coppia.
+
+| Supporti | n | λ |
+|---|---|---|
+| Un capo libero | 0,25 | 1,875 |
+| Due appoggi | 1 | 3,142 |
+| Fisso e appoggio | 2 | 3,927 |
+| Fissi ai due capi | 4 | 4,730 |
+
+Valori usati se il campo è vuoto: distanza tra i supporti pari alla corsa più 4 diametri, arrotondata ai 10 mm superiori; rendimento 0,9 a sfere; μ = 0,11; chiocciola trapezia lunga 1,5 diametri; riduttore a vite senza fine 10:1 con rendimento 0,7, cinghia o ingranaggi 2:1 con 0,95.
+Le formule sono quelle dei cataloghi MISUMI, NTN-SNR e ZIMM. I test le confrontano con i loro esempi: velocità critica entro l'1%, rendimento delle trapezie entro 0,01; e controllano che il lavoro del motore sia quello del carrello.
+
 ## Ciclo
 
 Il ciclo dura un giro del motore, un ciclo del cilindro o la somma dei tempi di una tabella di posizioni. Con più azionamenti dura il tempo dopo cui tornano tutti insieme alla partenza (almeno fino a 20 volte il ciclo più lungo, e

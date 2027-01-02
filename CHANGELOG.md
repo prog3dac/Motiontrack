@@ -3,6 +3,14 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.63.0 · 2027-01-02
+
+- **Attuatore a vite**, con sfere o trapezia: si sceglie in **Tipo di attuatore** nel pannello di un attuatore lineare, con una taglia da catalogo o misure tue. Leggi giri, coppia e potenza del motore.
+- **Dati ricavati** dice se la vite basta: giri e spinta ammessi, durata, pressione, e se da ferma serve un freno. Se non basta propone, quando c'è, la taglia più piccola che va bene.
+- **Altri dati** ha supporti, riduttore, anche a vite senza fine, e motore. I valori tipici sono in grigio.
+- **Sul foglio la vite si riconosce** da filetti, chiocciola e supporti. L'attuatore generico ora ha due linee lisce, senza i trattini che sembravano filetti.
+- I file già salvati non cambiano moto: i loro attuatori restano generici.
+
 ## 0.62.0 · 2027-01-02
 
 - **Tabella dei tratti**, nuovo metodo per camme, motori, attuatori e movimenti voluti: una riga per tratto, sosta, velocità costante o legge di moto. Il raccordo prende le velocità dai due tratti accanto, e tu scegli la legge.
