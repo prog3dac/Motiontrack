@@ -12,9 +12,14 @@ export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<
   e.append(...kids);
   return e;
 };
+/** tiene a mente se un riquadro è aperto. Il browser avvisa in ritardo: se intanto il pannello si rifà si richiuderebbe, quindi vale già il clic */
+export function keepOpen(box: HTMLDetailsElement, set: (open: boolean) => void): void {
+  box.querySelector("summary")!.addEventListener("click", () => set(!box.open));
+  box.ontoggle = () => { if (box.isConnected) set(box.open); };
+}
 /** le quote scritte dall'utente accettano sia la virgola sia il punto */
 export const parseNum = (s: string) => { const t = s.trim().replace("−", "-").replace(",", "."); return t === "" ? NaN : Number(t); };
-export const show = (n: number, dec = 3) => fmt(n, dec).replace(/,?0+$/, (m) => (m.startsWith(",") ? "" : m.replace(/0+$/, ""))).replace(/^$/, "0");
+export const show = (n: number, dec = 3) => !dec ? fmt(n, 0) : fmt(n, dec).replace(/,?0+$/, (m) => (m.startsWith(",") ? "" : m.replace(/0+$/, ""))).replace(/^$/, "0");
 
 export type Tool = "select" | "link" | "slot" | "cylinder" | "spring" | "damper" | "torsion" | "actuator" | "cam" | "ground" | "guide" | "motor" | "belt" | "gear" | "trace" | "curve" | "image" | "calibrate" | "pose" | "zone";
 export type Rail = "draw" | "tree" | "skeleton" | "ready" | "synth" | "variants" | "image";

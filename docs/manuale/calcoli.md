@@ -198,6 +198,15 @@ La legge a posizioni è fatta di tratti con s(t) = s₀ + (s₁ − s₀) · p(t
 **Traiettoria.** Un punto libero dà due equazioni, x = x₀ + X(t) e y = y₀ + Y(t), al posto di quelle dei due azionamenti da ricavare. Nei tratti dritti X e Y hanno la stessa legge, quindi il percorso è una retta.
 La curva continua è una spline cubica periodica nel tempo per ognuna delle due coordinate: passa per le posizioni agli istanti scritti e ha velocità e accelerazione continue, anche tra la fine e l'inizio del ciclo. Lo scarto è la distanza nel piano.
 
+**Traiettoria a tabella.** La legge dà la distanza s(t) percorsa; il percorso dà, a quella distanza, posizione, direzione **τ** e curvatura **κ**. Velocità **τ**·s′, accelerazione **τ**·s″ + **κ**·s′²: il secondo termine è l'accelerazione in curva.
+
+- Un angolo arrotondato è una curva di Bézier di quinto grado con curvatura nulla agli estremi, così l'accelerazione non salta all'ingresso. Il raggio scritto è il minimo lungo la curva. Comincia a una distanza dallo spigolo proporzionale al raggio, che non supera il lato, o metà lato se è arrotondato anche l'altro angolo.
+- La curva continua è una spline cubica con parametro la radice della distanza tra i punti, periodica se il percorso si chiude.
+- Le lunghezze si calcolano con la formula di Gauss a 5 punti su 24 parti di ogni curva. La distanza di un punto arrotondato è quella a metà della sua curva.
+- Il passo del ciclo si riduce fino ad avere circa 12 istanti nell'angolo più corto alla velocità massima, nei limiti del numero massimo di passi.
+- Uno spigolo è preso in corsa se lì la velocità supera l'1% della massima.
+- Spostando un punto, gli arrivi scritti si riportano tra i due punti vicini in proporzione alla distanza. Una traiettoria a posizioni diventa tabella se lo scarto nel piano, controllato in 500 istanti, resta sotto un millesimo della distanza del punto più lontano.
+
 **Forze.** Nelle equazioni di equilibrio l'azionamento agisce dove è montato davvero, non dove è imposto il movimento: coppia e spinta sono quelle che deve dare.
 
 **Punti morti.** A ogni passo si calcola di quanto si muove l'azionamento per ogni unità del movimento voluto (il determinante, se i movimenti sono più di uno).

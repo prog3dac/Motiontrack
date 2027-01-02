@@ -1,5 +1,5 @@
 /** Tabella dei tratti, accanto al grafico nella finestra Tratti: una riga per tratto, sempre tutte in vista; il resto sta nelle impostazioni. Nel pannello a destra resta il riassunto. Lo stato e le funzioni del resto dell'app arrivano da `ctx`. */
-import { type CamView, el, parseNum, show } from "./shared";
+import { type CamView, el, parseNum, show, keepOpen } from "./shared";
 import { type PlanUnits, unitsOf } from "./plans";
 import { withSteps } from "../steps";
 import { compile, type Planned } from "../../model/plan";
@@ -9,13 +9,15 @@ import { camMotion, camParts, pressLimit } from "../../sim/cam";
 import { camPeriod, type Lane } from "../../sim/lanes";
 import { fullScrew, type MScrew } from "../../model/screw";
 import { camTurn } from "../../sim/turn";
+import { dropPoint, type Geo, geoOf, insertPoint, spotName, type Route } from "../../model/route";
+import { editRoute, fastCorners, overrun } from "../../sim/route";
 import type { Ctx } from "./ctx";
 
 const NAMES: [RowLaw, string][] = [["cycloidal", "Cicloidale"], ["poly5", "Polinomiale 3-4-5"], ["modtrap", "Trapezia modif."], ["modsine", "Seno modif."], ["harmonic", "Armonica"], ["trapezoid", "Trapezia"], ["ramp", "Rampa"]];
 const gearOf = (s: MScrew) => fullScrew(s, 0);
 type Cmd = (p: TablePlan, m: Solved, e: Env) => void;
 /** elemento di cui si mostra la tabella: `kt`, `kv` e `ka` portano durate, velocità e accelerazioni nelle unità del pannello, `ks` le durate in secondi */
-interface Sheet { id: string; plan: TablePlan; what: string; pos: string; mark: string; vel: string; acc: string; kt: number; kv: number; ka: number; ks: number; deg: boolean; turns: boolean; axis?: MAxis; cam?: { c: MCam; m: CamView }; /** giro della camma a cui ci si può riferire, s */ ref: number | null; put: (fn: (p: TablePlan) => void) => void }
+interface Sheet { id: string; plan: TablePlan; what: string; pos: string; mark: string; vel: string; acc: string; kt: number; kv: number; ka: number; ks: number; deg: boolean; turns: boolean; axis?: MAxis; cam?: { c: MCam; m: CamView }; /** giro della camma a cui ci si può riferire, s */ ref: number | null; /** traiettoria: la forma */ route?: Route; put: (fn: (p: TablePlan) => void) => void }
 
 export function tablePanels(ctx: Ctx) {
   const chosen = new Map<string, number>(), seen = new Map<string, Map<string, string>>();
@@ -23,7 +25,7 @@ export function tablePanels(ctx: Ctx) {
   /** ultima modifica: la curva e i valori di prima restano in vista finché non se ne fa un'altra */
   let last: { id: string; after: string; was: Solved; vals: Map<string, string>; mine: string; rows: number; form: string } | null = null;
   const form = (p: TablePlan) => `${p.space}${p.ends}${p.turn}`, near = (v: number) => Math.abs(v) < 1e-7;
-  const envFor = (s: Sheet, sel = 0): Env => envOf(s.plan, { sel, turns: s.turns, v: (v) => `${show(v * s.kv, 1)} ${s.vel}`, t: (t) => `${show(t * s.kt, s.deg ? 1 : 3)}${s.deg ? "°" : " s"}`, p: (p) => `${show(p, 1)}${s.mark}` });
+  const envFor = (s: Sheet, sel = 0): Env => envOf(s.plan, { sel, turns: s.turns, ...(s.route && !s.route.open ? { lap: true } : {}), v: (v) => `${show(v * s.kv, 1)} ${s.vel}`, t: (t) => `${show(t * s.kt, s.deg ? 1 : 3)}${s.deg ? "°" : " s"}`, p: (p) => `${show(p, 1)}${s.mark}` });
 
   /** esegue un comando e rifà la legge; se non si può dice perché e non cambia niente */
   function run(s: Sheet, fn: Cmd, mine = "") {
@@ -41,8 +43,8 @@ export function tablePanels(ctx: Ctx) {
 
   /** tabella di un motore, di un attuatore o di un movimento voluto */
   function planSheet(id: string, get: () => Planned, u: PlanUnits, what: string): Sheet {
-    const plan = get().plan as TablePlan, turn = plan.turn, own = ctx.doc.slides.find((s) => s.id === id)?.axis ?? cylinderOf(ctx.doc, id)?.axis;
-    const s: Sheet = { id, plan, what, pos: u.unit, mark: u.unit === "°" ? "°" : " mm", vel: u.speed[0], acc: u.acc[0], kt: turn ? 360 / turn : 1, kv: 1 / u.speed[1], ka: 1 / u.acc[1], ks: 1, deg: !!turn, turns: u.unit === "°", ...(own ? { axis: own } : {}), ref: camTurn(ctx.doc),
+    const { route } = get() as Planned & { route?: Route }, plan = get().plan as TablePlan, turn = plan.turn, own = ctx.doc.slides.find((s) => s.id === id)?.axis ?? cylinderOf(ctx.doc, id)?.axis;
+    const s: Sheet = { id, plan, what, pos: u.unit, mark: u.unit === "°" ? "°" : " mm", vel: u.speed[0], acc: u.acc[0], kt: turn ? 360 / turn : 1, kv: 1 / u.speed[1], ka: 1 / u.acc[1], ks: 1, deg: !!turn, turns: u.unit === "°", ...(own ? { axis: own } : {}), ref: camTurn(ctx.doc), ...(route ? { route } : {}),
       put: (fn) => { const x = get(); fn(x.plan as TablePlan); write(x, u, () => envFor(s)); } };
     return s;
   }
@@ -97,7 +99,7 @@ export function tablePanels(ctx: Ctx) {
     open.title = "Ripete uno o più tratti, uguali o al contrario"; open.setAttribute("aria-expanded", String(!!copy));
     const add = ctx.button("Aggiungi tratto", () => run(s, (d, q, v) => addRow(d, q, v, chosen.get(s.id)!)));
     add.title = "Dopo il tratto scelto";
-    body.append(el("h3", { textContent: s.cam ? `Camma ${s.what}` : s.axis ? `Attuatore ${s.what}` : s.what }), el("div", { className: "actions tt-bar" }, add, open), ...(copy ? [copyBox(s, p, m)] : []), grid, ...warnings(s, p, m), strip.node, settings(s, p, m));
+    body.append(el("h3", { textContent: s.cam ? `Camma ${s.what}` : s.axis ? `Attuatore ${s.what}` : s.what }), el("div", { className: "actions tt-bar" }, add, open), ...(copy ? [copyBox(s, p, m)] : []), grid, ...warnings(s, p, m), strip.node, ...(s.route ? [pointsBox(s)] : []), settings(s, p, m));
     pick(sel, false);
     ctx.markRow(s.id, sel, false);
     return [body];
@@ -136,7 +138,8 @@ export function tablePanels(ctx: Ctx) {
         : el("span", { className: "tt-read", textContent: x.k === "s" ? "ferma" : g.move ? (near(g.h) ? "ferma" : `max ${V(g.top)}`) : `${V(g.v0)}→${V(g.v1)}`, title: x.k === "r" ? `Accelerazione massima ${show(g.acc * s.ka, 2)} ${s.acc}` : "" });
       const time = g.rest ? el("span", { className: "tt-read", textContent: "360" }) : cell("t", i, (ends ? g.t0 + g.T : g.T) * s.kt, s.deg ? 1 : 3, ends ? "Fine" : "Durata", { ...(g.autoT ? { calc: own } : {}), step: s.deg ? 1 : 0.05, test: (v) => v > 0, apply: (v, d, q, e) => (ends ? setRowEnd(d, q, e, i, v / s.kt) : setRowTime(d, q, i, v / s.kt)) });
       const to = x.k === "s" ? el("span", { className: "tt-read", textContent: p.space ? "" : show(g.s0, 1) }) : cell("to", i, p.space ? g.h : g.s0 + g.h, 1, p.space ? "Spazio" : "Arrivo", { ...(wrote ? {} : { calc: g.close ? "Il ciclo finisce qui: se scrivi un altro arrivo aggiungo il ritorno" : own }), step: 1, clear: (d) => freeArrival(d, i),
-        text: (t) => (s.axis?.stroke && /^-?[\d.,]+\s*%$/.test(t) ? (parseNum(t.replace("%", "")) / 100) * s.axis.stroke : null), apply: (v, d, q, e) => setRowArrival(d, q, e, i, v, !!d.space) });
+        text: (t) => s.route && /^p\d+$/i.test(t) ? spotOf(s.route, t, g.s0, !!p.space) : (s.axis?.stroke && /^-?[\d.,]+\s*%$/.test(t) ? (parseNum(t.replace("%", "")) / 100) * s.axis.stroke : null), apply: (v, d, q, e) => setRowArrival(d, q, e, i, v, !!d.space) });
+      if (s.route && x.k !== "s") { const k = named(s.route, g.s0 + g.h); if (k) to.dataset.at = k; to.title = "Millimetri lungo il percorso. Puoi scrivere anche il nome di un punto, per esempio P1"; }
       const rm = ctx.button("×", () => run(s, (d, q, e) => removeRow(d, q, e, i)));
       rm.title = "Togli il tratto"; rm.setAttribute("aria-label", `Togli il tratto ${i + 1}: ${s.what}`); rm.disabled = n < 2;
       const row = el("div", { className: `tt-row ${x.k}${copy && i >= copy.a && i <= copy.b ? " copied" : ""}` }, el("span", { className: "tt-n", textContent: String(i + 1) }), law, fast, time, to, rm);
@@ -180,22 +183,23 @@ export function tablePanels(ctx: Ctx) {
   // --- dati ricavati ---------------------------------------------------------------------------
   /** una colonna per il tratto scelto, o sotto il puntatore, e una per tutto il ciclo */
   function factsOf(s: Sheet, _p: TablePlan, m: Solved) {
-    const L: Partial<MAxis> = s.axis ?? {}, parts = s.cam && camParts(s.cam.c, s.cam.m, m.seg.map((g) => g.t0 + g.T)), lim = s.cam && pressLimit(s.cam.m), node = el("details", { className: "tt-facts", open: facts }, el("summary", { textContent: "Dati ricavati" })), slot = el("div");
-    node.ontoggle = () => { facts = node.open; };
+    const geo = s.route && geoOf(s.route), L: Partial<MAxis> = s.axis ?? {}, parts = s.cam && camParts(s.cam.c, s.cam.m, m.seg.map((g) => g.t0 + g.T)), lim = s.cam && pressLimit(s.cam.m), node = el("details", { className: "tt-facts", open: facts }, el("summary", { textContent: "Dati ricavati" })), slot = el("div");
+    keepOpen(node, (on) => { facts = on; });
     node.append(slot);
-    const sum = (t0: number, T: number) => { let road = 0, q = 0; for (let i = 0; i < 300; i++) { const [, v, a] = at(m, t0 + (T * (i + 0.5)) / 300); road += (Math.abs(v) * T) / 300; q += (a * a) / 300; } return { T, road, q: Math.sqrt(q) }; };
+    const sum = (t0: number, T: number) => { let road = 0, q = 0, side = 0, acc = 0; for (let i = 0; i < 300; i++) { const [x, v, b] = at(m, t0 + (T * (i + 0.5)) / 300), w = geo ? bendOf(geo, x) * v * v : 0, a = Math.hypot(b, w); side = Math.max(side, w); acc = Math.max(acc, a); road += (Math.abs(v) * T) / 300; q += (a * a) / 300; } return { T, road, side, all: acc, q: Math.sqrt(q) }; };
     const all = { ...sum(0, m.T), top: Math.max(...m.seg.map((g) => g.top)), acc: Math.max(...m.seg.map((g) => g.acc)) };
+    if (geo) for (const g of m.seg) { const x = sum(g.t0, g.T); all.acc = Math.max(all.acc, x.all); all.side = Math.max(all.side, x.side); }
     let now = -1;
     const shown = (i: number) => {
       const g = m.seg[i];
       if (!g || i === now) return;
       now = i;
-      const one = { ...sum(g.t0, g.T), top: g.top, acc: g.acc }, two = [one, all], R = (x: number) => (x === Infinity ? "–" : x < 0 ? "sottotaglio" : `${show(x, 1)} mm`), press = parts && Math.max(...parts.map((x) => x.press)), radius = parts && Math.min(...parts.map((x) => x.radius));
+      const part = sum(g.t0, g.T), one = { ...part, top: g.top, acc: Math.max(g.acc, part.all) }, two = [one, all], R = (x: number) => (x === Infinity ? "–" : x < 0 ? "sottotaglio" : `${show(x, 1)} mm`), press = parts && Math.max(...parts.map((x) => x.press)), radius = parts && Math.min(...parts.map((x) => x.radius));
       const line = (name: string, f: (x: typeof one) => string, bad: (x: typeof one) => boolean = () => false) => el("tr", {}, el("th", { textContent: name }), ...two.map((x) => el("td", { textContent: f(x), className: bad(x) ? "warn" : "" })));
       const time = (x: typeof one) => (s.deg ? `${show(x.T * s.kt, 1)}°${s.ks ? ` · ${show(x.T * s.ks)} s` : ""}` : `${show(x.T)} s`);
       slot.replaceChildren(el("table", {}, el("tr", {}, el("th"), el("th", { textContent: `Tratto ${i + 1}` }), el("th", { textContent: "Ciclo" })), line("Durata", time), line("Strada", (x) => `${show(x.road, 1)}${s.mark}`), line(`Velocità media, ${s.vel}`, (x) => show((x.road / x.T) * s.kv, 1)),
         line(`Velocità max, ${s.vel}`, (x) => show(x.top * s.kv, 1), (x) => !!L.speed && x.top * s.kv > L.speed * 1.001), ...(L.screw ? [line("Motore, g/min", (x) => show((x.top * s.kv * 60 * gearOf(L.screw!).ratio) / gearOf(L.screw!).lead, 0), (x) => !!L.screw!.rpm && (x.top * s.kv * 60 * gearOf(L.screw!).ratio) / gearOf(L.screw!).lead > L.screw!.rpm * 1.001)] : []), line(`Accel. max, ${s.acc}`, (x) => show(x.acc * s.ka, 2), (x) => !!L.accel && x.acc * s.ka > L.accel * 1.001), line(`Accel. efficace, ${s.acc}`, (x) => show(x.q * s.ka, 2)),
-        ...(parts ? [el("tr", {}, el("th", { textContent: "Angolo di pressione" }), ...[parts[i]!.press, press!].map((x) => el("td", { textContent: `${show(x, 1)}°`, className: x > lim! ? "warn" : "" }))), el("tr", {}, el("th", { textContent: "Raggio min. profilo" }), ...[parts[i]!.radius, radius!].map((x) => el("td", { textContent: R(x), className: x < 0 ? "warn" : "" })))] : [])));
+        ...(geo ? [line(`Accel. in curva, ${s.acc}`, (x) => show(x.side * s.ka, 2))] : []), ...(parts ? [el("tr", {}, el("th", { textContent: "Angolo di pressione" }), ...[parts[i]!.press, press!].map((x) => el("td", { textContent: `${show(x, 1)}°`, className: x > lim! ? "warn" : "" }))), el("tr", {}, el("th", { textContent: "Raggio min. profilo" }), ...[parts[i]!.radius, radius!].map((x) => el("td", { textContent: R(x), className: x < 0 ? "warn" : "" })))] : [])));
     };
     return { node, show: shown };
   }
@@ -212,6 +216,7 @@ export function tablePanels(ctx: Ctx) {
     let big = 0;
     m.seg.forEach((x, i) => { const j = (i + 1) % n, d = Math.abs(inSeg(x, x.T)[2] - inSeg(m.seg[j]!, 0)[2]); if (d <= top * 0.02) return; big = Math.max(big, d); for (const q of [i, j]) if (p.rows[q]!.k === "r") bad.add(q + 1); });
     if (bad.size) out.push(ctx.note(`Scatti ${listing([...bad].sort((a, b) => a - b))}: l'accelerazione salta di ${show(big * s.ka, 2)} ${s.acc}. Cicloidale e Seno modif. non ne hanno.`));
+    if (s.route) out.push(...routeNotes(s, p));
     // in secondi il ciclo può non tornare con il giro della camma
     if (s.ref && !p.turn && !s.cam) {
       const q = m.T / s.ref, fits = (x: number) => Math.abs(x - Math.round(x)) < 1e-3 && Math.round(x) > 0, dt = s.ref - m.T;
@@ -221,6 +226,59 @@ export function tablePanels(ctx: Ctx) {
       }
     }
     return out;
+  }
+
+  // --- percorso di una traiettoria -------------------------------------------------------------
+  /** nome del punto che sta a distanza `v`, se ce n'è uno */
+  function named(r: Route, v: number): string { const g = geoOf(r), i = g.nodes.findIndex((n) => Math.abs(n - v) < 1e-4); return i >= 0 ? spotName(i) : !r.open && Math.abs(v - g.L) < 1e-4 ? "P0" : ""; }
+  /** distanza di un punto scritto con il suo nome: il primo passaggio dopo `from` in un giro chiuso */
+  function spotOf(r: Route, t: string, from: number, rel: boolean): number | null {
+    const g = geoOf(r), n = g.nodes[Number(t.slice(1))];
+    if (n === undefined) return null;
+    const v = !r.open && !n ? g.L : n;
+    return rel ? v - from : v;
+  }
+  const bendOf = (g: Geo, x: number) => { const q = g.at(x); return Math.hypot(q.kx, q.ky); };
+  const change = (s: Sheet, fn: (r: Route) => (number | null)[] | void) => ctx.edit(() => { const why = editRoute(ctx.doc.motions.find((x) => x.id === s.id)!, fn); if (why) { ctx.toast(why); return false; } });
+  const names = (l: number[]) => { const t = l.map(spotName); return t.length > 1 ? `${t.slice(0, -1).join(", ")} e ${t[t.length - 1]}` : t[0]!; };
+  function routeNotes(s: Sheet, p: TablePlan): Node[] {
+    const r = s.route!, law = compile(p), g = geoOf(r), out: Node[] = [];
+    if (typeof law === "string") return out;
+    const fast = fastCorners(r, law), mid = fast.filter((x) => x.node), turn = r.r > 0 ? mid : [], far = overrun(r, law), bad = (...k: (Node | string)[]) => out.push(el("p", { className: "panel-note warn" }, ...k));
+    if (mid.length > turn.length) bad(`${mid.length > 1 ? "Negli spigoli" : "Nello spigolo"} ${names(mid.map((x) => x.node))} si passa senza fermarsi, a ${show(Math.max(...mid.map((x) => x.v)), 0)} mm/s: c'è un urto. Fermati lì oppure `, ctx.button("arrotonda gli angoli", () => change(s, (q) => { q.r = 5; }), "link"), ".");
+    else if (turn.length) bad(`In ${names(turn.map((x) => x.node))} si torna indietro: lì bisogna fermarsi.`);
+    if (fast.some((x) => !x.node)) bad("In P0 il percorso ha uno spigolo e ci si passa in corsa. La partenza non si arrotonda: fermati lì, o sposta la partenza a metà di un lato.");
+    const tight = [...g.radius].filter(([, v]) => v < r.r * 0.99);
+    if (tight.length) out.push(ctx.note(`In ${names(tight.map(([i]) => i))} i lati sono corti: il raggio scende a ${show(Math.min(...tight.map(([, v]) => v)), 1)} mm.`));
+    if (far) bad(`Si va ${show(far, 1)} mm oltre la fine del percorso, che è lungo ${show(g.L, 1)} mm.`);
+    return out;
+  }
+  let shape = false;
+  /** punti e forma del percorso: chiuso finché non serve, perché i punti si trascinano anche nel disegno */
+  function pointsBox(s: Sheet): HTMLElement {
+    const r = s.route!, g = geoOf(r), n = r.points.length, box = el("details", { className: "tt-points", open: shape }, el("summary", { textContent: `Percorso: ${n + 1} punti, ${show(g.L, 1)} mm` })), list = el("div", { className: "tt-pts" }, ...["", "X mm", "Y mm", "a mm", "", ""].map((t) => el("span", { textContent: t })));
+    keepOpen(box, (on) => { shape = on; });
+    [{ x: 0, y: 0 }, ...r.points].forEach((q, i) => {
+      const cell = (c: "x" | "y") => {
+        if (!i) return el("span", { className: "tt-read", textContent: "0" });
+        const x = el("input", { type: "text", inputMode: "decimal", value: show(q[c], 1) });
+        x.setAttribute("aria-label", `${c.toUpperCase()} del punto ${spotName(i)}: ${s.what}`);
+        x.onchange = () => { const v = parseNum(x.value); if (!Number.isFinite(v)) { x.classList.add("invalid"); ctx.toast("Valore non valido"); return; } change(s, (z) => { z.points[i - 1]![c] = v; }); };
+        x.onkeydown = (k) => { if (k.key === "Enter") x.blur(); };
+        return withSteps(x, { exact: q[c], step: 1, limit: ctx.atLimit });
+      };
+      const aim = ctx.button("⌖", () => { ctx.pick = ctx.pick?.motion === s.id && ctx.pick.step === i - 1 ? null : { motion: s.id, step: i - 1 }; ctx.refresh(); }, ctx.pick?.motion === s.id && ctx.pick.step === i - 1 ? "on" : ""), rm = ctx.button("×", () => change(s, (z) => dropPoint(z, i)));
+      aim.title = "Prendi la posizione dal foglio"; aim.setAttribute("aria-label", `Prendi dal foglio il punto ${spotName(i)}`);
+      rm.title = "Togli il punto"; rm.setAttribute("aria-label", `Togli il punto ${spotName(i)}: ${s.what}`); rm.disabled = n < 2;
+      list.append(el("strong", { textContent: spotName(i) }), cell("x"), cell("y"), el("span", { className: "tt-read", textContent: show(g.nodes[i]!, 1) }), ...(i ? [aim, rm] : [el("span"), el("span")]));
+    });
+    const add = ctx.button("Aggiungi punto", () => change(s, (z) => { const e = [...g.nodes, ...(z.open ? [] : [g.L])]; let k = 0; for (let i = 1; i < e.length - 1; i++) if (e[i + 1]! - e[i]! > e[k + 1]! - e[k]! + 1e-6) k = i; return insertPoint(z, (e[k]! + e[k + 1]!) / 2).keep; }));
+    add.title = "A metà del lato più lungo";
+    box.append(list, el("div", { className: "actions" }, add),
+      ctx.choice("Percorso", r.curve ? "smooth" : "", [["", "Tratti dritti"], ["smooth", "Curva continua"]], () => {}, () => change(s, (z) => { if (z.curve) delete z.curve; else z.curve = true; })),
+      ...(r.curve ? [] : [ctx.field("Raggio degli angoli", r.r, "mm", (v) => { change(s, (z) => { z.r = v; }); return false; }, (v) => v >= 0, `Raggio degli angoli: ${s.what}`, (f) => { f(); }, { step: 1 })]),
+      ctx.choice("Dopo l'ultimo punto", r.open ? "open" : "", [["", "Si torna in P0"], ["open", "Ci si ferma e si torna indietro"]], () => {}, () => { change(s, (z) => { if (z.open) delete z.open; else z.open = true; }); ctx.toast("I tratti ripartono da una proposta: il percorso ha un'altra lunghezza. Ctrl+Z torna a prima"); }));
+    return box;
   }
 
   // --- copia -----------------------------------------------------------------------------------
@@ -253,7 +311,7 @@ export function tablePanels(ctx: Ctx) {
   // --- impostazioni ----------------------------------------------------------------------------
   function settings(s: Sheet, p: TablePlan, m: Solved): HTMLElement {
     const box = el("details", { className: "tt-more", open: more }, el("summary", { textContent: "Impostazioni" })), cmd = (fn: Cmd) => (f: () => boolean | void) => { void f; run(s, fn); }, two = (label: string, on: boolean, a: string, b: string, fn: (on: boolean) => Cmd) => ctx.choice(label, on ? "1" : "", [["", a], ["1", b]], () => {}, cmd(fn(!on)));
-    box.ontoggle = () => { more = box.open; };
+    keepOpen(box, (on) => { more = on; });
     const rpm = s.cam || p.turn ? (s.cam ? s.ks * 360 : p.turn!) : 0;
     if (!s.cam && (s.ref || p.turn)) box.append(two("Riferimento", !!p.turn, "Secondi", "360° della camma", (on) => (d, q, e) => {
       if (!on) { setTurn(d, q); return; }

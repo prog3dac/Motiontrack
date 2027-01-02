@@ -4,6 +4,8 @@ import type { HoldStep, Plan } from "../model/plan";
 import { dropPart, isHold, type Part, partAt, setDuration, setSpeed, splitPart, stepOfPart, timeOf } from "../model/planedit";
 import { type Axis, type Draft, dropNode, endOf, isLocked, isStill, lawSpan, lift, liftGroup, roams, shiftEnd, shiftStep, spanOf, split, startOf } from "../sim/law";
 import { groupLanes, type Lane, type LaneGroup, lanesOf, lawPoint, pace, pieces, spots } from "../sim/lanes";
+import { RouteView } from "./routeview";
+import { geoOf, spotName, type Route } from "../model/route";
 import { ticks } from "./graph";
 import { fmt } from "./render";
 
@@ -34,6 +36,9 @@ export interface TimelineHost {
   /** come `live` e `apply`, per il metodo da cui si ricava una legge. Il primo torna perché non si può */
   livePlan: (l: Lane, fn: (p: Plan, law: MotionStep[]) => string | void) => string | null;
   applyPlan: (l: Lane, fn: (p: Plan, law: MotionStep[]) => string | void) => void;
+  /** come sopra, per il percorso di una traiettoria a tabella. Può tornare dove va ogni punto di prima */
+  liveRoute: (l: Lane, fn: (r: Route) => (number | null)[] | void) => void;
+  applyRoute: (l: Lane, fn: (r: Route) => (number | null)[] | void) => void;
   /** modifica in un colpo solo */
   apply: (l: Lane, fn: (d: Draft) => unknown) => void;
   /** mostra il meccanismo in un istante, o com'è disegnato */
@@ -84,10 +89,13 @@ export class Timeline {
   private sheet: HTMLElement;
   /** c'è la tabella accanto al grafico */
   tabled = false;
+  private readonly route: RouteView;
+  /** la corsia scelta è una traiettoria a tabella: serve posto anche per il percorso */
+  routed = false;
   private sheetAt = 0;
 
   constructor(private root: HTMLElement, private host: TimelineHost) {
-    root.innerHTML = `<div class="tl-bar"></div><div class="tl-main"><div class="tl-body"><svg tabindex="0" role="application" aria-label="Grafici dei tratti. Le frecce spostano il nodo scelto, Canc lo toglie"></svg></div><svg class="tl-plan" tabindex="0" role="application" aria-label="Percorso della traiettoria. Le frecce spostano il nodo scelto, Canc lo toglie" hidden></svg><div class="tl-table" hidden></div></div>`;
+    root.innerHTML = `<div class="tl-bar"></div><div class="tl-main"><div class="tl-body"><svg tabindex="0" role="application" aria-label="Grafici dei tratti. Le frecce spostano il nodo scelto, Canc lo toglie"></svg></div><svg class="tl-plan" tabindex="0" role="application" aria-label="Percorso della traiettoria. Le frecce spostano il nodo scelto, Canc lo toglie" hidden></svg><svg class="tl-plan tl-route" tabindex="0" role="application" aria-label="Percorso della traiettoria. Le frecce spostano il punto scelto, Canc lo toglie" hidden></svg><div class="tl-table" hidden></div></div>`;
     this.svg = root.querySelector("svg")!; this.plan = root.querySelector(".tl-plan")!; this.bar = root.querySelector(".tl-bar")!; this.sheet = root.querySelector(".tl-table")!;
     this.svg.addEventListener("pointerdown", (e) => this.down(e));
     this.svg.addEventListener("pointermove", (e) => this.move(e));
@@ -99,6 +107,7 @@ export class Timeline {
     this.plan.addEventListener("pointerup", () => this.planUp(true));
     this.plan.addEventListener("pointercancel", () => this.planUp(false));
     this.plan.addEventListener("keydown", (e) => this.key(e, true));
+    this.route = new RouteView(root.querySelector(".tl-route")!, { begin: () => host.begin(), live: (l, fn) => host.liveRoute(l, fn), apply: (l, fn) => host.applyRoute(l, fn), end: (keep) => { host.end(keep); this.draw(); }, draw: () => this.draw(), snap: () => this.snap, toast: host.toast });
     let size = "";
     new ResizeObserver(() => { const now = `${root.clientWidth} ${root.clientHeight}`; if (now !== size) { size = now; if (!root.hidden) this.draw(); } }).observe(root);
   }
@@ -132,7 +141,7 @@ export class Timeline {
     const { host } = this, lanes = lanesOf(host.doc(), host.seen), picked = host.picked();
     // la corsia scelta segue la selezione sul foglio
     const now = lanes.find((l) => l.id === this.lane);
-    if (!this.grab && !this.pull && (!now || (picked.size && !picked.has(now.target)))) {
+    if (!this.grab && !this.pull && !this.route.busy && (!now || (picked.size && !picked.has(now.target)))) {
       const next = lanes.find((l) => picked.has(l.target)) ?? now ?? lanes[0];
       if (next && next !== now) { this.lane = next.id; this.step = 0; this.node = false; }
     }
@@ -152,11 +161,13 @@ export class Timeline {
   }
   private drawTable(l: Lane | undefined) {
     this.sheetAt = performance.now();
-    const nodes = l ? this.host.table(l) : null, top = this.sheet.scrollTop, was = this.tabled;
+    const nodes = l ? this.host.table(l) : null, top = this.sheet.scrollTop, was = `${this.tabled}${this.routed}`;
+    this.routed = !!l?.route;
+    this.root.classList.toggle("tl-routed", this.routed);
     this.tabled = !!nodes; this.sheet.hidden = !nodes;
     this.sheet.replaceChildren(...(nodes ?? []));
     this.sheet.scrollTop = top;
-    if (was !== this.tabled) this.host.tabled();
+    if (was !== `${this.tabled}${this.routed}`) this.host.tabled();
     this.root.classList.toggle("tl-narrow", this.tabled && this.root.clientWidth < 720);
   }
   private active() { return this.group?.lanes.find((l) => l.id === this.lane); }
@@ -201,7 +212,7 @@ export class Timeline {
     const { svg, group: g, X } = this;
     if (!g) { svg.style.height = "60px"; svg.innerHTML = `<text class="g-text" x="16" y="34">Qui compaiono le leggi di camme, attuatori, motori a posizioni e movimenti voluti: aggiungine uno al foglio.</text>`; return; }
     const W = svg.clientWidth || 800, top = 30, act = this.active(), body = (this.root.querySelector(".tl-body") as HTMLElement).clientHeight - 6;
-    this.x0 = W < 620 ? 78 : 104; this.x1 = W - 18;
+    this.x0 = W < 620 ? 78 : 104; this.x1 = W - (this.routed ? 32 : 18);
     const { x0, x1 } = this, tracks = g.lanes.flatMap((lane) => lane.axes.map((axis) => ({ lane, axis }))), extra = [...(this.speed || act?.plan ? [1] : []), ...(this.accel ? [2] : [])] as (1 | 2)[];
     type R = { h: number; lane?: Lane; axis?: Axis; rate?: 1 | 2 };
     const tall = (rate: 1 | 2) => (rate === 1 && act?.plan ? Math.max(110, Math.min(190, body * 0.38)) : 70), room = body - top - extra.reduce((a, r) => a + tall(r) + 8, 0), rows: R[] = this.view === "over" ? [{ h: Math.max(170, room - 8) }] : this.view === "bars" ? g.lanes.map((lane) => ({ h: 46, lane }))
@@ -287,6 +298,7 @@ export class Timeline {
         this.rows[ri] = own;
         if (!l) { const Y = Yof(own); for (const v of ticks(own.lo, own.hi, 5)) s += `<line class="tl-grid" x1="${x0}" x2="${x1}" y1="${Y(v)}" y2="${Y(v)}"/><text class="g-text" x="${x0 - 14}" y="${Y(v) + 4}" text-anchor="end">${dec(v)}</text>`; s += `<text class="g-text" x="${x0 - 14}" y="${y + 6}" text-anchor="end">${own === scales.get("°") ? "°" : "mm"}</text>`; }
         s += `<line class="tl-line" x1="${x0}" x2="${x1}" y1="${Yof(own)(0)}" y2="${Yof(own)(0)}"/>`;
+        if (act?.route && (!l || l === act)) { const Y = Yof(scales.get("mm")!), g0 = geoOf(act.route); let last = -99; [...g0.nodes.map((v, i) => [v, spotName(i)] as const), ...(act.route.open ? [] : [[g0.L, "P0"] as const])].forEach(([v, t]) => { const yy = Y(v); s += `<line class="tl-mark" x1="${x0}" x2="${x1}" y1="${yy}" y2="${yy}"/>`; if (Math.abs(yy - last) > 11) { last = yy; s += `<text class="tl-mark-n" x="${x1 + 8}" y="${yy + 4}">${t}</text>`; } }); }
         for (const t of list) {
           const Y = Yof(scales.get(t.lane.unit)!), dim = !l && t.lane !== act, d = curve(t.lane, t.axis, Y);
           if (t.lane === act) s += ghostLine(ghost(0), Y) + numbers(t.lane);
@@ -414,6 +426,7 @@ export class Timeline {
   private drawPlan() {
     const { plan, group: g } = this, l = this.active(), show = !!g && !!l?.path;
     plan.toggleAttribute("hidden", !show);
+    if (!g || !l?.route) this.route.hide(); else { const part = this.chosen(l), a = part.length ? endOf(l.law, part[0]!) - spanOf(l.law[part[0]!]!) : 0, b = part.length ? endOf(l.law, part[part.length - 1]!) : 0; this.route.draw(l, this.host.color(l), [l.value(a + 1e-9, "to")[0], l.value(b - 1e-9, "to")[0]], l.value(lawPoint(g, l, this.time), "to")[0]); }
     if (!show) return;
     const { law } = l, W = plan.clientWidth || 260, H = plan.clientHeight || 260, T = lawSpan(law), k0 = this.pull;
     const pt = (u: number): [number, number] => [l.value(u, "to")[0], l.value(u, "y")[0]];

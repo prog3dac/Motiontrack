@@ -1,4 +1,6 @@
 /** Movimenti voluti, attuatori e tabelle dei tratti. Lo stato e le funzioni del resto dell'app arrivano da `ctx`. */
+import { editRoute, toPoints, toRoute } from "../../sim/route";
+import { unitsOf } from "./plans";
 import { el, parseNum, PROFILES, show } from "./shared";
 import { stepOf, withSteps } from "../steps";
 import { fmt, type Pt } from "../render";
@@ -149,6 +151,20 @@ export function motionPanels(ctx: Ctx) {
     return [ctx.note(`«Fissa» tiene solo le posizioni a fine tratto dei due comandi: ${name} si scosta al massimo di ${fmt(f.gap.value, 2)} mm. La curva completa è nel CSV.`),
       el("div", { className: "actions" }, ctx.button("Fissa come leggi proprie", () => { ctx.meant = true; ctx.edit(() => { ctx.doc = structuredClone(f.doc); }); ctx.toast(`${names}: legge propria. La traiettoria voluta di ${name} non c'è più`); }))];
   }
+  /** una traiettoria passa dalle posizioni alla tabella e viceversa */
+  function pathMethod(m: MMotion, v: string): boolean | void {
+    if (v === "table") {
+      const r = toRoute(m);
+      if (typeof r === "string") { ctx.toast(r); return false; }
+      m.route = r.route; m.plan = r.plan; m.law = r.law; delete m.smooth;
+      if (r.changed) ctx.toast("La curva passa dagli stessi punti, adesso a velocità costante. Ctrl+Z torna a prima");
+      return;
+    }
+    const law = toPoints(m);
+    if (typeof law === "string") { ctx.toast(law); return false; }
+    m.law = law; delete m.route; delete m.plan;
+    ctx.toast("Restano le posizioni e i tempi, ma in ogni posizione ci si ferma. Ctrl+Z torna alla tabella");
+  }
   /** movimento voluto di un corsoio, di un'asta a telaio o di un punto libero */
   function motionFields(on: MMotion["on"]): Node[] {
     const m = ctx.doc.motions.find((x) => sameTarget(x.on, on)), name = targetName(ctx.doc, on);
@@ -162,8 +178,9 @@ export function motionPanels(ctx: Ctx) {
       const list: [string, string][] = [["", "Da scegliere"], ...sourceIds(ctx.doc).map((x): [string, string] => [x, driverName(ctx.doc, x)])];
       return [ctx.h3("Traiettoria voluta"), ctx.choice("Primo azionamento", d, list, (v) => { releaseDriver(ctx.doc, v); get().driver = v; }),
         ctx.choice("Secondo azionamento", m.second ?? "", list, (v) => { releaseDriver(ctx.doc, v); if (v) get().second = v; else delete get().second; }),
-        ctx.choice("Percorso", m.smooth ? "smooth" : "", [["", "Tratti dritti"], ["smooth", "Curva continua"]], (v) => { if (v) get().smooth = true; else delete get().smooth; }),
-        ...stepTable(m.id, m.law, "mm", () => get().law, name, aim, !!d && !!camOf(ctx.doc, d), m),
+        ctx.choice("Metodo", m.route ? "table" : "law", [["table", "Tabella dei tratti"], ["law", "A posizioni"]], (v) => ctx.openAfter(m.id, v, pathMethod(get(), v))),
+        ...(m.route ? ctx.tableFields(m.id, get, unitsOf("mm"), name) : [ctx.choice("Percorso", m.smooth ? "smooth" : "", [["", "Tratti dritti"], ["smooth", "Curva continua"]], (v) => { if (v) get().smooth = true; else delete get().smooth; }),
+        ...stepTable(m.id, m.law, "mm", () => get().law, name, aim, !!d && !!camOf(ctx.doc, d), m)]),
         ...(isDriving(m) ? motionDrivers(m).flatMap((x) => [ctx.h3(driverName(ctx.doc, x)), ...(camOf(ctx.doc, x) || !ctx.cycle ? derivedFields(x).slice(1) : [ctx.table(driveRows(driveSeries(ctx.doc, ctx.cycle, x)))])]) : []),
         ...(isDriving(m) && ctx.cycle ? fixFields(m) : []), remove("Togli traiettoria voluta")];
     }
@@ -210,6 +227,7 @@ export function motionPanels(ctx: Ctx) {
       if (v > 180) v -= 360; else if (v <= -180) v += 360;
     }
     ctx.pick = null;
+    if (m.route) { ctx.edit(() => { const why = editRoute(ctx.doc.motions.find((x) => x.id === motion)!, (r) => { r.points[step] = { x: Math.round(v * 10) / 10 || 0, y: Math.round(up! * 10) / 10 || 0 }; }); if (why) { ctx.toast(why); return false; } }); return; }
     ctx.edit(() => { const s = ctx.doc.motions.find((x) => x.id === motion)!.law[step]!; s.to = Math.round(v * 10) / 10 || 0; if (up !== undefined) s.y = Math.round(up * 10) / 10 || 0; });
   }
 

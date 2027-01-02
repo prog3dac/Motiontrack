@@ -113,7 +113,7 @@ export function checkDrives(doc: MechDoc, c: Cycle, forces: Forces | null = null
     const w = motionOf(doc, k.id);
     // le due camme di una traiettoria si controllano insieme
     if (!w || w.second === k.id || !camMotion(doc, k)) continue;
-    const g = gapOf(doc, c, w, camSteps(doc, k, w.law)), u = unitOf(w), span = Math.max(...w.law.map((s) => Math.hypot(s.to, s.y ?? 0)));
+    const g = gapOf(doc, c, w, camSteps(doc, k, w.law)), u = unitOf(w), span = Math.max(...(w.route ? w.route.points.map((p) => Math.hypot(p.x, p.y)) : w.law.map((s) => Math.hypot(s.to, s.y ?? 0))));
     if (c.stop !== null || c.limits || g.value > 1e-3 * span) warn(`${motionDrivers(w).map((x) => driverName(doc, x)).join(" e ")}: con il profilo ricavato ${targetName(doc, w.on)} ${c.stop !== null || c.limits ? "si blocca" : `si scosta fino a ${num(g.value, 2)}${u}`}. Il movimento passa da un punto morto, dove il cedente non decide da che parte prosegue: riduci la corsa.`, [...motionDrivers(w), idOf(w)]);
   }
   // con una trasmissione mossa dal meccanismo la durata si conosce solo dopo il calcolo
@@ -152,6 +152,7 @@ export interface Fixed {
  */
 export function fixDrive(doc: MechDoc, c: Cycle, motion: string): Fixed | string {
   const w = doc.motions.find((x) => x.id === motion)!, ids = motionDrivers(w);
+  if (w.route) return "Una traiettoria a tabella non si riduce a poche posizioni: il comando completo è nel CSV.";
   if (w.smooth) return "Una curva continua non si riduce a poche posizioni: il comando completo è nel CSV.";
   if (doc.cams.some((x) => ids.includes(x.id))) return fixCams(doc, w);
   if (c.stop !== null) return "Il movimento voluto non è raggiungibile.";

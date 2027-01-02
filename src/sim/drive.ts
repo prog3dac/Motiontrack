@@ -1,7 +1,8 @@
 /** Leggi di moto degli azionamenti: spostamento, velocità e accelerazione in funzione del tempo. */
 import { type MCylinder, type MechDoc, type MMotion, type MMotor, type MotionStep, motionOf, type Program, working } from "../model/doc";
 import { profile } from "../model/profiles";
-import { type Axis, fineSpan, isStill, lawValue } from "./law";
+import { geoOf } from "../model/route";
+import { type Axis, fineSpan, isStill, lawValue, topSpeed } from "./law";
 
 export { profile };
 export interface Motion { s: number; v: number; a: number }
@@ -31,9 +32,22 @@ export function runLaw(law: MotionStep[], t: number, c: Axis = "to"): Motion {
 /** durata del tratto o del raccordo più breve in cui ci si muove. Un raccordo tra velocità è più semplice di una corsa: gli bastano meno passi */
 export const moveTime = (law: MotionStep[]) => Math.min(...law.flatMap((_, i) => (isStill(law, i, "time") ? [] : [fineSpan(law, i, "time") * (law[i]!.run ? 2.5 : 1)])));
 
+/** quanto devono essere fitti i passi per vedere gli angoli arrotondati di una traiettoria: una dozzina per ognuno */
+export function bendTime(w: MMotion): number {
+  const bends = w.route ? geoOf(w.route).bends : [], v = Math.max(...w.law.map((_, i) => topSpeed(w.law, i, "time")));
+  return bends.length && v ? (5 * Math.min(...bends.map(([a, b]) => b - a))) / v : Infinity;
+}
+
 /** spostamento voluto al tempo t: una coordinata lungo la guida o attorno alla cerniera, due (X e Y) per una traiettoria */
 export function targetLaw(w: MMotion, law = w.law): ((t: number) => Motion)[] {
   if (w.on.type !== "path") return [(t) => runLaw(law, t)];
+  if (w.route) {
+    const g = geoOf(w.route);
+    let last = NaN, now: [Motion, Motion];
+    // lungo il percorso la legge dà la velocità; nelle curve si aggiunge l'accelerazione verso l'interno
+    const both = (t: number) => { if (t !== last) { const m = runLaw(law, t), p = g.at(m.s); last = t; now = [{ s: p.x, v: p.tx * m.v, a: p.tx * m.a + p.kx * m.v ** 2 }, { s: p.y, v: p.ty * m.v, a: p.ty * m.a + p.ky * m.v ** 2 }]; } return now; };
+    return [(t) => both(t)[0], (t) => both(t)[1]];
+  }
   const ys = law.map((s) => ({ ...s, to: s.y ?? 0 }));
   // con la stessa legge nei due versi ogni tratto è dritto, tranne quelli che fanno da raccordo
   return w.smooth ? [spline(law), spline(ys)] : [(t) => runLaw(law, t), (t) => runLaw(law, t, "y")];

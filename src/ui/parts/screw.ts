@@ -1,5 +1,5 @@
 /** Attuatore a vite: tipo e taglia in vista, il resto a richiesta. Lo stato e le funzioni del resto dell'app arrivano da `ctx`. */
-import { el, parseNum, show } from "./shared";
+import { el, parseNum, show, keepOpen } from "./shared";
 import { fmt } from "../render";
 import { hasLoads } from "../../sim/forces";
 import { driverName, type MAxis } from "../../model/doc";
@@ -15,7 +15,7 @@ export function screwPanels(ctx: Ctx) {
   /** riquadro che si apre a richiesta e resta come l'hai lasciato */
   function fold(title: string, open: boolean, set: (v: boolean) => void, nodes: Node[]) {
     const box = el("details", { className: "fold", open }, el("summary", { textContent: title }), ...nodes);
-    box.ontoggle = () => set(box.open);
+    keepOpen(box, set);
     return box;
   }
   const runOf = (id: string): ScrewRun | null => (ctx.cycle ? screwRun(ctx.doc, ctx.cycle, ctx.forces(), id) : null);
