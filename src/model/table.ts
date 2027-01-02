@@ -53,6 +53,8 @@ export interface Env {
   unit: number;
   /** la corsa del ciclo può cambiare, a giri interi: un motore */
   turns?: boolean;
+  /** il ciclo è un giro di un percorso chiuso */
+  lap?: boolean;
   /** scrivono una velocità, una durata e una posizione nei messaggi */
   v: (v: number) => string; t: (t: number) => string; p: (p: number) => string;
   /** riga scelta: un comando che ne aggiunge prima la sposta */
@@ -254,7 +256,7 @@ function giveBack(d: TablePlan, m: Solved, e: Env, way: number) {
   let t = top > 1 ? Math.max(0.2, Math.ceil((40 * way) / top) / 20) * e.unit : R.find((x) => x.k === "r")?.d ?? 0.5 * e.unit;
   if (e.period) { t = z.d / 2; z.d = t; }
   R.push(blend(t, d.law));
-  e.said = e.turns ? "Ho aggiunto il tratto che completa la corsa del ciclo" : "Ho aggiunto il ritorno: il ciclo si ripete e finisce dove comincia";
+  e.said = e.lap ? "Ho aggiunto il tratto che completa il giro" : e.turns ? "Ho aggiunto il tratto che completa la corsa del ciclo" : "Ho aggiunto il ritorno: il ciclo si ripete e finisce dove comincia";
 }
 export function setRowArrival(d: TablePlan, m: Solved, e: Env, i: number, to: number, rel = false): void {
   const R = d.rows, x = R[i]!, g = m.seg[i]!, C = lastMove(R), S = rel ? g.s0 + to : to;

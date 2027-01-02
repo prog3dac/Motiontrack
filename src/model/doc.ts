@@ -6,6 +6,7 @@
 
 import { compile, type Plan, readPlan } from "./plan";
 import { readTable, tableCam, type TablePlan } from "./table";
+import { lap, readRoute, type Route } from "./route";
 import { type MFriction, readFriction } from "./friction";
 import { type MScrew, readScrew } from "./screw";
 import { addTorsion, torsionStands } from "./torsion";
@@ -200,8 +201,10 @@ export interface MMotion {
   /** traiettoria: curva continua per le posizioni, senza fermarsi; altrimenti tratti dritti, ognuno con la sua legge */
   smooth?: boolean;
   law: MotionStep[];
-  /** metodo da cui si ricava la legge. Non per le traiettorie */
+  /** metodo da cui si ricava la legge. Una traiettoria ha solo la tabella, insieme al percorso */
   plan?: Plan;
+  /** traiettoria a tabella: la forma. Le posizioni della legge sono allora i millimetri percorsi */
+  route?: Route;
 }
 
 /** motore dell'albero `shaft`. Supporto (`pivot`) ed elemento trascinato (`link`, vuoto se l'albero non ne ha) si ricavano da lì */
@@ -985,7 +988,7 @@ export function mergeDoc(d: MechDoc, src: MechDoc, dx: number, dy: number, follo
   for (const t of src.torsions) { const { id: _i, name: _n, at, a, b, ...rest } = t; Object.assign(addTorsion(d, m(at), a && lm.get(a)!, lm.get(b)!), structuredClone(rest)); }
   for (const s of src.slides) { const n = addSlide(d, m(s.point)); n.axis = structuredClone(s.axis); dm.set(s.id, n.id); }
   for (const c of src.cams) dm.set(c.id, Object.assign(addCam(d, lm.get(c.link)!, m(c.pivot), m(c.point), c.roller, structuredClone(c.law)), { type: c.type, phase: c.phase, ...(c.cw ? { cw: true } : {}), ...(c.linear ? { linear: true } : {}), ...(c.base !== undefined ? { base: c.base } : {}), ...(c.base2 !== undefined ? { base2: c.base2 } : {}), ...(c.rib !== undefined ? { rib: c.rib } : {}), ...(c.mm ? { mm: true } : {}) }).id);
-  for (const o of src.motions) d.motions.push({ id: newId(d, "w"), driver: dm.get(o.driver) ?? "", ...(o.second && dm.has(o.second) ? { second: dm.get(o.second)! } : {}), ...(o.smooth ? { smooth: true } : {}), on: o.on.type !== "turn" ? { type: o.on.type, point: m(o.on.point) } : { type: "turn", link: lm.get(o.on.link)!, pivot: m(o.on.pivot) }, law: structuredClone(o.law), ...(o.plan ? { plan: structuredClone(o.plan) } : {}) });
+  for (const o of src.motions) d.motions.push({ id: newId(d, "w"), driver: dm.get(o.driver) ?? "", ...(o.second && dm.has(o.second) ? { second: dm.get(o.second)! } : {}), ...(o.smooth ? { smooth: true } : {}), ...(o.route ? { route: structuredClone(o.route) } : {}), on: o.on.type !== "turn" ? { type: o.on.type, point: m(o.on.point) } : { type: "turn", link: lm.get(o.on.link)!, pivot: m(o.on.pivot) }, law: structuredClone(o.law), ...(o.plan ? { plan: structuredClone(o.plan) } : {}) });
   for (const b of src.belts) {
     let k = 1;
     while (d.belts.some((x) => x.name === `T${k}`)) k++;
@@ -1042,6 +1045,14 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
     const plan = readPlan(x.plan), law = plan && compile(plan);
     return plan && law && typeof law !== "string" ? { law, plan } : { law: steps(x.law, to) };
   };
+  /** traiettoria: percorso e tabella insieme, oppure posizioni in X e Y */
+  const routed = (m: MMotion): Pick<MMotion, "law" | "plan" | "route"> => {
+    const route = readRoute(m.route), plan = route && readTable(m.plan);
+    if (!route || !plan || plan.deg) return { law: m.route ? steps(null, 20) : steps(m.law, 20, true) };
+    plan.total = lap(route);
+    const law = compile(plan);
+    return typeof law === "string" ? { law: steps(null, 20) } : { law, plan, route };
+  };
   const tabled = (c: MCam, law: MCamStep[]): Pick<MCam, "law" | "plan"> => {
     const plan = c.linear === true ? undefined : readTable(c.plan), own = plan?.deg && tableCam(plan);
     return plan && own && typeof own !== "string" ? { law: own, plan } : { law };
@@ -1073,8 +1084,8 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
     return { id: t.id, name: String(t.name ?? t.id), at: t.at, a: typeof t.a === "string" ? t.a : null, b: t.b, dir: t.dir === -1 ? -1 : 1, a0: num(t.a0) && t.a0 >= 0 ? t.a0 : 180, am: pos(t.am, 120), k: pos(t.k, 100), a1: num(t.a1) ? t.a1 : 0, locks: (Array.isArray(t.locks) ? t.locks : []).filter((x) => ["a0", "am", "k", "a1"].includes(x)), ...tags(t.layers) };
   });
   d.slides = arr<MSlide>(r.slides).filter((s) => fresh(s.id)).map((s) => ({ id: s.id, name: String(s.name ?? s.id), point: s.point, axis: axis(s.axis) }));
-  d.motions = arr<MMotion>(r.motions).filter((m) => (m.on?.type === "slide" || m.on?.type === "turn" || m.on?.type === "path") && fresh(m.id)).map((m) => ({ id: m.id, driver: String(m.driver ?? ""), ...(typeof m.second === "string" && m.second ? { second: m.second } : {}), ...(m.on.type === "path" && m.smooth === true ? { smooth: true } : {}),
-    on: m.on.type !== "turn" ? { type: m.on.type, point: m.on.point } : { type: "turn", link: m.on.link, pivot: m.on.pivot }, ...(m.on.type === "path" ? { law: steps(m.law, 20, true) } : planned(m, 20)) }));
+  d.motions = arr<MMotion>(r.motions).filter((m) => (m.on?.type === "slide" || m.on?.type === "turn" || m.on?.type === "path") && fresh(m.id)).map((m) => ({ id: m.id, driver: String(m.driver ?? ""), ...(typeof m.second === "string" && m.second ? { second: m.second } : {}), ...(m.on.type === "path" && m.smooth === true && !m.route ? { smooth: true } : {}),
+    on: m.on.type !== "turn" ? { type: m.on.type, point: m.on.point } : { type: "turn", link: m.on.link, pivot: m.on.pivot }, ...(m.on.type === "path" ? routed(m) : planned(m, 20)) }));
   d.cams = arr<MCam>(r.cams).filter((c) => typeof c.link === "string" && fresh(c.id)).map((c) => {
     const steps = arr<MCamStep>(c.law).filter((s) => num(s.deg) && s.deg > 0 && num(s.to) && s.to >= 0).slice(0, 36), sum = steps.reduce((a, s) => a + s.deg, 0);
     const law = steps.map((s): MCamStep => ({ deg: c.linear === true || Math.abs(sum - 360) < 1e-6 ? s.deg : (s.deg * 360) / sum, to: s.to, profile: PROFILE_IDS.find((x) => x === s.profile) ?? "cycloidal", ...rampsOf(s), ...passOf(s) }));

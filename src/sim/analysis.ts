@@ -1,4 +1,6 @@
 /** Gradi di libertà e controllo del meccanismo. */
+import { spotName } from "../model/route";
+import { fastCorners, overrun } from "./route";
 import { netSource } from "../model/chain";
 import { activeMotions, corePoints, type MechDoc, dist, driverIds, driverName, guideOf, isDriving, linkOf, type MLink, type MMotor, type MotionStep, motionOf, newId, prune, removeItems, pointOf, slotOf, targetId, targetName, usedPoints, working, isIdle, motorMates } from "../model/doc";
 import { beltLoops, beltRun, beltsAt, wheelShaft } from "../model/belts";
@@ -78,11 +80,17 @@ export function analyse(whole: MechDoc): Analysis {
     else if (law.every((s) => !s.to)) { if (driverIds(doc).length < 2) err(`${what} non ha nessuna posizione diversa da zero.`, ids); }
     else if (Math.abs(turns ? end - 360 * Math.round(end / 360) : end) > 1e-6) err(`${what} non torna alla partenza: l'ultima posizione deve essere 0${turns ? " o un numero intero di giri (360°)" : ""}.`, ids, back(own, { to: home }, `${home}${turns ? "°" : " mm"}`));
   };
+  const listed = (l: string[]) => (l.length > 1 ? `${l.slice(0, -1).join(", ")} e ${l[l.length - 1]}` : l[0]!);
   for (const w of doc.motions) {
     const ids = [targetId(w.on)], name = targetName(doc, w.on);
     // senza azionamento il movimento è sospeso: il meccanismo segue le leggi proprie
     if (!isDriving(w)) warn(w.on.type === "path" ? `La traiettoria voluta di ${name} è sospesa: scegli nel suo pannello due azionamenti da ricavare.` :`Il movimento voluto di ${name} è sospeso: scegli nel suo pannello quale azionamento ricavare.`, ids);
-    else if (w.on.type === "path") {
+    else if (w.route) {
+      if (w.law.every((_, i) => isStill(w.law, i, "time"))) err(`La traiettoria voluta di ${name} resta sempre ferma: aggiungi un tratto.`, ids);
+      const fast = fastCorners(w.route, w.law), far = overrun(w.route, w.law);
+      if (fast.length) warn(`La traiettoria voluta di ${name} passa ${fast.length > 1 ? "dagli spigoli" : "dallo spigolo"} ${listed(fast.map((x) => spotName(x.node)))} senza fermarsi: lì la direzione cambia di colpo e c'è un urto.`, ids);
+      if (far) warn(`La traiettoria voluta di ${name} va ${String(Math.round(far * 10) / 10).replace(".", ",")} mm oltre la fine del percorso.`, ids);
+    } else if (w.on.type === "path") {
       const end = w.law[w.law.length - 1]!;
       if (w.law.every((s) => !s.to && !s.y)) err(`La traiettoria voluta di ${name} non ha nessuna posizione diversa dalla partenza.`, ids);
       else if (Math.hypot(end.to, end.y ?? 0) > 1e-6) err(`La traiettoria voluta di ${name} non torna alla partenza: l'ultima posizione deve essere 0, 0.`, ids, back((d) => d.motions.find((x) => x.id === w.id), { to: 0, y: 0 }, "0, 0"));

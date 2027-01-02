@@ -9,7 +9,7 @@ import { linksOn, motorAt, motorOn, shaftLinks } from "../model/shafts";
 import { camDir, camPath } from "./cam";
 import { camLaw, derivedCurve } from "./camlaw";
 import { fineSpan, isStill, topSpeed } from "./law";
-import { isSteady, lawTime, mainMotor, moveTime, programTime } from "./drive";
+import { bendTime, isSteady, lawTime, mainMotor, moveTime, programTime } from "./drive";
 import { basePair, buildSystem, localOf, type Override, solveMotion, solvePosition, type System, tangent, type Turns } from "./system";
 
 export interface Sample {
@@ -189,7 +189,7 @@ export function computeCycle(whole: MechDoc, degStep = 1): Cycle | null {
   const laws: MotionStep[][] = [...cylinders.flatMap((c) => (c.axis ? [c.axis.law] : [])), ...own(doc.slides).map((s) => s.axis.law), ...activeMotions(doc).map((m) => m.law)];
   /** durata di ogni ciclo a programma e del suo movimento più rapido */
   const programs = [...timed.map((p) => ({ time: programTime(p), move: Math.min(p.out, p.back) })),
-    ...motors.flatMap((m) => (m.law ? [{ time: lawPeriod(m), move: moveTime(m.law) }] : [])), ...laws.map((l) => ({ time: lawTime(l), move: moveTime(l) }))];
+    ...motors.flatMap((m) => (m.law ? [{ time: lawPeriod(m), move: moveTime(m.law) }] : [])), ...laws.map((l) => ({ time: lawTime(l), move: moveTime(l) })), ...activeMotions(doc).map((m) => ({ time: lawTime(m.law), move: bendTime(m) }))];
   // un albero trascinato può fare più giri in una corsa: anche allora il passo non supera 3°
   const sweeps = motors.filter((m) => m.belt && (m.swing || m.law)).map((m) => (m.law ? Math.min(...m.law.flatMap((s, i, l) => { const h = s.run ? topSpeed(l, i, "time") * s.time : Math.abs(s.to - (l[i - 1]?.to ?? 0)); return h ? [(3 * s.time) / h] : []; })) : (3 * Math.min(m.swing!.program.out, m.swing!.program.back)) / Math.abs(m.swing!.angle)));
   const periods = [...rpms.map((r) => 60 / r), ...programs.map((p) => p.time)];

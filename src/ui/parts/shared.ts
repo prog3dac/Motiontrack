@@ -14,7 +14,7 @@ export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<
 };
 /** le quote scritte dall'utente accettano sia la virgola sia il punto */
 export const parseNum = (s: string) => { const t = s.trim().replace("−", "-").replace(",", "."); return t === "" ? NaN : Number(t); };
-export const show = (n: number, dec = 3) => fmt(n, dec).replace(/,?0+$/, (m) => (m.startsWith(",") ? "" : m.replace(/0+$/, ""))).replace(/^$/, "0");
+export const show = (n: number, dec = 3) => !dec ? fmt(n, 0) : fmt(n, dec).replace(/,?0+$/, (m) => (m.startsWith(",") ? "" : m.replace(/0+$/, ""))).replace(/^$/, "0");
 
 export type Tool = "select" | "link" | "slot" | "cylinder" | "spring" | "damper" | "torsion" | "actuator" | "cam" | "ground" | "guide" | "motor" | "belt" | "gear" | "trace" | "curve" | "image" | "calibrate" | "pose" | "zone";
 export type Rail = "draw" | "tree" | "skeleton" | "ready" | "synth" | "variants" | "image";

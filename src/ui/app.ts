@@ -54,6 +54,7 @@ import type { Ctx, Own, Parts } from "./parts/ctx";
 import { hitTools } from "./parts/hit";
 import { fieldTools } from "./parts/fields";
 import { motorPanels } from "./parts/motors";
+import { editRoute } from "../sim/route";
 import { planPanels, unitsOf } from "./parts/plans";
 import { tablePanels } from "./parts/table";
 import { pointPanels } from "./parts/points";
@@ -548,7 +549,7 @@ export function start() {
     lit = null; offer = null; asked = "";
     app.classList.toggle("simulating", sim);
     stage.classList.toggle("hide-grid", !opts.grid);
-    if (pick && (sim || !doc.motions.some((m) => m.id === pick!.motion && m.law[pick!.step]))) pick = null;
+    if (pick && (sim || !doc.motions.some((m) => m.id === pick!.motion && (m.route ? m.route.points : m.law)[pick!.step]))) pick = null;
     canvas.classList.toggle("tool", !sim && (tool !== "select" || !!pick));
     $("#btn-draw").setAttribute("aria-pressed", String(!sim));
     $("#btn-sim").setAttribute("aria-pressed", String(sim));
@@ -1099,6 +1100,13 @@ export function start() {
       recomputeSoon();
       return why;
     },
+    liveRoute: (l, fn) => {
+      if (!lawDrag) return;
+      doc = JSON.parse(lawDrag.before) as MechDoc;
+      if (editRoute(doc.motions.find((m) => m.id === l.id)!, fn) === null) lawDrag.good = JSON.stringify(doc); else doc = JSON.parse(lawDrag.good) as MechDoc;
+      recomputeSoon();
+    },
+    applyRoute: (l, fn) => edit(() => { const why = editRoute(doc.motions.find((m) => m.id === l.id)!, fn); if (why) { toast(why); return false; } }),
     applyPlan: (l, fn) => edit(() => { const why = changePlan(l.id, fn); if (why) { toast(why); return false; } }),
     end: (keep) => {
       const { before } = lawDrag!;
@@ -1117,7 +1125,7 @@ export function start() {
     handle: $("#laws .tl-bar"), key: "motiontrack.tratti", min: { w: 380, h: 200 },
     // in basso sul foglio, sopra i comandi dello zoom
     start: () => {
-      const r = stage.getBoundingClientRect(), t = timeline.tabled, h = t ? Math.max(340, Math.min(460, r.height * 0.6)) : Math.min(380, r.height * 0.55);
+      const r = stage.getBoundingClientRect(), t = timeline.tabled, h = timeline.routed ? Math.max(380, Math.min(580, r.height * 0.74)) : t ? Math.max(340, Math.min(460, r.height * 0.6)) : Math.min(380, r.height * 0.55);
       // con la tabella serve più larghezza: se il foglio è stretto la finestra si allunga sopra gli elenchi a sinistra
       const x = t ? Math.max(8, Math.min(r.left + 8, r.right - 1008)) : r.left + 8;
       return { x, y: t ? Math.max(r.top + 4, r.bottom - h - 62) : r.bottom - h - 62, w: r.right - 8 - x, h };
@@ -1189,7 +1197,7 @@ export function start() {
       for (const g of doc.guides) if (ids.has(g.point) && g.on.type === "ground") g.on.angle = angle(g.on.angle);
       // una camma lineare avanza ancora verso la stessa parte del disegno
       plates.forEach((k, i) => { const a = way(k); if (a.x * ways[i]!.x + a.y * ways[i]!.y < 0) { if (k.cw) delete k.cw; else k.cw = true; } });
-      for (const m of doc.motions) if (m.on.type === "path" && ids.has(m.on.point)) for (const s of m.law) { const f = fn({ x: s.to, y: s.y ?? 0 }); s.to = tidy(f.x) || 0; s.y = tidy(f.y) || 0; }
+      for (const m of doc.motions) if (m.on.type === "path" && ids.has(m.on.point)) if (m.route) editRoute(m, (r) => { for (const q of r.points) { const f = fn(q); q.x = tidy(f.x) || 0; q.y = tidy(f.y) || 0; } }); else for (const s of m.law) { const f = fn({ x: s.to, y: s.y ?? 0 }); s.to = tidy(f.x) || 0; s.y = tidy(f.y) || 0; }
       for (const l of doc.loads) if (ids.has(l.point)) { const f = fn({ x: l.fx, y: l.fy }); l.fx = f.x || 0; l.fy = f.y || 0; }
       if (mirror) for (const c of doc.cams) if (ids.has(c.pivot) && !c.linear) { if (c.cw) delete c.cw; else c.cw = true; }
       // allo specchio anche i motori girano al contrario

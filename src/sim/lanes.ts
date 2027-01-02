@@ -1,4 +1,5 @@
 /** Leggi del meccanismo sullo stesso asse: a ogni camma e a ogni movimento una corsia, con la sua fase nel ciclo comune. */
+import type { Route } from "../model/route";
 import { drivenBy } from "../model/chain";
 import { driverName, linkOf, type MCam, type MechDoc, motionOf, type MotionStep, type Program, targetId, targetName, working } from "../model/doc";
 import type { Plan } from "../model/plan";
@@ -31,6 +32,8 @@ export interface Lane {
   phase: number;
   /** metodo da cui si ricava la legge: si modifica quello */
   plan?: Plan;
+  /** traiettoria a tabella: la forma. La legge è in millimetri percorsi */
+  route?: Route;
   /** perché qui si vede soltanto */
   fixed?: string;
   /** posizione, velocità e accelerazione nel punto `u` della legge, per unità di durata */
@@ -70,8 +73,8 @@ export function lanesOf(whole: MechDoc, shown: (id: string) => boolean = () => t
   }
   for (const w of doc.motions) {
     if (!shown(targetId(w.on)) || !w.law.length) continue;
-    const path = w.on.type === "path", cam = doc.cams.find((c) => c.id === w.driver), T = lawTime(w.law), rules = path && w.smooth ? targetLaw(w) : null;
-    out.push({ id: w.id, kind: "motion", name: targetName(doc, w.on), unit: w.on.type === "turn" ? "°" : "mm", target: targetId(w.on), law: w.law, ...(w.plan ? { plan: w.plan } : {}), mode: "time", axes: path ? ["to", "y"] : ["to"], path, smooth: !!rules, period: cam ? camPeriod(doc, cam) ?? T : T, phase: 0,
+    const path = w.on.type === "path" && !w.route, cam = doc.cams.find((c) => c.id === w.driver), T = lawTime(w.law), rules = path && w.smooth ? targetLaw(w) : null;
+    out.push({ id: w.id, kind: "motion", name: targetName(doc, w.on), unit: w.on.type === "turn" ? "°" : "mm", target: targetId(w.on), law: w.law, ...(w.plan ? { plan: w.plan } : {}), ...(w.route ? { route: w.route } : {}), mode: "time", axes: path ? ["to", "y"] : ["to"], path, smooth: !!rules, period: cam ? camPeriod(doc, cam) ?? T : T, phase: 0,
       value: (u, c) => { if (!rules) return lawValue(w.law, u, c, "time"); const m = rules[c === "y" ? 1 : 0]!(u); return [m.s, m.v, m.a]; } });
   }
   for (const m of doc.motors) {

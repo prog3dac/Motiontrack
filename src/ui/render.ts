@@ -1,4 +1,5 @@
 /** Disegno del meccanismo in SVG. Coordinate in mm con Y verso il basso (−y del modello); i simboli hanno misura costante sullo schermo. */
+import { routeWay } from "../model/route";
 import { type MRef, type MLink, camMarks, corePoints, isDriving, linkOf, isCamBody, type MBelt, type MCam, type MechDoc, type MSketch, guideOf, linksAt, pointOf, slotEnds, slotOf, gasBody, hasRod, springForce, springState } from "../model/doc";
 import type { MScrew } from "../model/screw";
 import { arms, coil, deflection, torsionState, torsionTorque } from "../model/torsion";
@@ -309,8 +310,8 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const stops = [0, ...m.law.map((s) => s.to)], lo = Math.min(...stops), hi = Math.max(...stops), cls = `m-want${isDriving(m) ? "" : " off"}`;
     if (m.on.type === "path") {
       const p = pointOf(doc, m.on.point)!, T = lawTime(m.law), law = targetLaw(m), at = (t: number): Pt => ({ x: p.x + law[0]!(t).s, y: p.y + law[1]!(t).s });
-      const way = m.smooth ? Array.from({ length: 181 }, (_, i) => at((i / 180) * T)) : [p, ...m.law.flatMap((s, i): Pt[] => (roams(m.law, i, "time") ? Array.from({ length: 24 }, (_, k) => ({ x: p.x + stretch(m.law, i, (k + 1) / 24, "to", "time")[0], y: p.y + stretch(m.law, i, (k + 1) / 24, "y", "time")[0] })) : [{ x: p.x + s.to, y: p.y + (s.y ?? 0) }]))];
-      out.push(`<g class="${cls}"><path stroke-width="${f(1.8 * k)}" stroke-dasharray="${f(6 * k)} ${f(4 * k)}" d="${pathOf(way, false)}"/>${m.law.map((s) => `<circle class="stop" cx="${f(p.x + s.to)}" cy="${f(-p.y - (s.y ?? 0))}" r="${f(3.5 * k)}" stroke-width="${f(1.8 * k)}"/>`).join("")}</g>`);
+      const way = m.route ? routeWay(m.route).map((q) => ({ x: p.x + q.x, y: p.y + q.y })) : m.smooth ? Array.from({ length: 181 }, (_, i) => at((i / 180) * T)) : [p, ...m.law.flatMap((s, i): Pt[] => (roams(m.law, i, "time") ? Array.from({ length: 24 }, (_, k) => ({ x: p.x + stretch(m.law, i, (k + 1) / 24, "to", "time")[0], y: p.y + stretch(m.law, i, (k + 1) / 24, "y", "time")[0] })) : [{ x: p.x + s.to, y: p.y + (s.y ?? 0) }]))];
+      out.push(`<g class="${cls}"><path stroke-width="${f(1.8 * k)}" stroke-dasharray="${f(6 * k)} ${f(4 * k)}" d="${pathOf(way, false)}"/>${(m.route ? m.route.points.map((q) => ({ to: q.x, y: q.y })) : m.law).map((s) => `<circle class="stop" cx="${f(p.x + s.to)}" cy="${f(-p.y - (s.y ?? 0))}" r="${f(3.5 * k)}" stroke-width="${f(1.8 * k)}"/>`).join("")}</g>`);
     } else if (m.on.type === "slide") {
       const p = pointOf(doc, m.on.point)!, on = guideOf(doc, m.on.point)!.on, a = on.type === "ground" ? on.angle : 0;
       out.push(`<g class="${cls}" transform="translate(${f(p.x)} ${f(-p.y)}) rotate(${f(-a)})"><path stroke-width="${f(1.8 * k)}" d="M${f(lo)} ${f(26 * k)}H${f(hi)}${stops.map((x) => `M${f(x)} ${f(21 * k)}V${f(31 * k)}`).join("")}"/></g>`);
