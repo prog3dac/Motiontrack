@@ -62,7 +62,7 @@ type Pull = { lane: Lane; i: number; /** si trascina il nodo, o si è premuto un
 /** valore tondo più vicino, con un passo di circa un pixel: `px` è quanto vale uno */
 const roundTo = (v: number, px: number) => { const d = 10 ** Math.floor(Math.log10(px)), q = [1, 2, 5, 10].find((k) => k * d >= px * 0.999)! * d; return Number((Math.round(v / q) * q).toPrecision(12)); };
 /** unità in cui si legge la velocità di un metodo: per un motore g/min, come nel pannello */
-const rateOf = (l: Lane): [string, number] => (l.kind === "motor" ? ["g/min", 6] : [`${l.unit}/s`, 1]);
+const rateOf = (l: Lane): [string, number] => (l.kind === "motor" ? ["g/min", 6] : [`${l.unit}/${l.period !== null ? "s" : l.mode === "line" ? "mm" : "°"}`, 1]);
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const dec = (v: number, n = 2) => { const t = fmt(v, n); return t.includes(",") ? t.replace(/,?0+$/, "") : t; };
 
@@ -275,7 +275,7 @@ export class Timeline {
         const u = g.unit === "s" ? (k === 1 ? `${l.unit}/s` : big ? "m/s²" : `${l.unit}/s²`) : `${l.unit}/${g.unit}${k === 2 ? "²" : ""}`;
         const [ru, rk] = rateOf(l);
         if (plan) this.rows[ri] = { y, h, lo: low, hi: top1 };
-        s += gutter(l, k === 1 ? "Velocità" : "Acceleraz.", plan ? [`max ${dec(peak / rk)}`, ru, ...(move ? [`limite ${dec((move.speed * ratio) / rk)}`] : [])] : [`max ${dec(big ? peak / 1000 : peak, g.unit === "s" ? 2 : 3)}`, u], h) + `<line class="tl-line" x1="${x0}" x2="${x1}" y1="${Y(0)}" y2="${Y(0)}"/>${ghostLine(old1, Y)}<path class="tl-curve thin" stroke="${this.host.color(l)}" d="${vals.map((v, i) => `${i ? "L" : "M"}${X((g.span * i) / n).toFixed(1)} ${Y(v).toFixed(1)}`).join("")}"/>`;
+        s += gutter(l, k === 1 ? (l.mode === "line" ? "Pendenza" : "Velocità") : "Acceleraz.", plan ? [`max ${dec(peak / rk)}`, ru, ...(move ? [`limite ${dec((move.speed * ratio) / rk)}`] : [])] : [`max ${dec(big ? peak / 1000 : peak, g.unit === "s" ? 2 : 3)}`, u], h) + `<line class="tl-line" x1="${x0}" x2="${x1}" y1="${Y(0)}" y2="${Y(0)}"/>${ghostLine(old1, Y)}<path class="tl-curve thin" stroke="${this.host.color(l)}" d="${vals.map((v, i) => `${i ? "L" : "M"}${X((g.span * i) / n).toFixed(1)} ${Y(v).toFixed(1)}`).join("")}"/>`;
         if (plan) s += this.rateHandles(g, l, Y, cap);
       } else if (l && this.view === "bars") {
         const idx = g.lanes.indexOf(l), reps = Math.round(g.unit === "s" ? g.span / l.period! : 1);
@@ -389,7 +389,7 @@ export class Timeline {
       // si aggancia allo zero e alle velocità degli altri tratti costanti
       if (snap && plan.type === "speed") for (const s of [0, ...plan.steps.flatMap((s, j) => (s.kind === "hold" && j !== part.n ? [s.v / rk, -s.v / rk] : []))]) if (Math.abs(s - want) < near) { near = Math.abs(s - want); v = s; }
       run = (p, law) => (p.type === "move" ? undefined : setSpeed(p, law, part.n, (v * rk) / per));
-      tip = () => (v ? `${dec(v)} ${k.group.unit === "s" ? unit : "mm/°"}` : "fermo");
+      tip = () => (v ? `${dec(v)} ${k.group.unit === "s" ? unit : `${l.unit}/${k.group.unit}`}` : "fermo");
     } else {
       const v = roundTo(Math.max(perPx, (plan as Plan & { type: "move" }).speed / rk - Math.sign(i) * (y - k.y) * perPx), perPx);
       run = (p) => { if (p.type === "move") p.speed = v * rk; };

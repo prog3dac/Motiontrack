@@ -3,6 +3,15 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.65.0 · 2027-01-02
+
+- **Camme lineari nella tabella dei tratti**: si sceglie in **Metodo** e si apre nella finestra **Tratti**. Si lavora in millimetri di corsa della piastra, e al posto della velocità c'è la pendenza.
+- L'ultima alzata è libera e la legge si può allungare senza accorciare altri tratti. Se è più lunga della corsa della piastra, una riga dice quale parte non si usa.
+- Nel grafico di una camma lineare la riga della velocità ora si chiama **Pendenza**, e un nodo di troppo all'inizio non c'è più.
+- **Corretto**: duplicando una camma scritta a tabella la copia perdeva la tabella. Nelle copie già fatte si può rimettere, scegliendola in **Metodo**.
+- **Corretto**: dando una legge di moto alla sosta finale, il movimento prima perdeva il suo arrivo.
+- I file già salvati non cambiano.
+
 ## 0.64.0 · 2027-01-02
 
 - **Traiettorie nella tabella dei tratti**: i punti danno la forma del percorso, i tratti danno il moto in millimetri percorsi. Si sceglie in **Metodo** e si apre nella finestra **Tratti**.

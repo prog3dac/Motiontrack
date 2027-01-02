@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.64.0**.
+Aggiornato alla versione **0.65.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola deformazioni, e non controlla se le aste si urtano.
@@ -342,7 +342,7 @@ Cambiando unità i valori si convertono e il profilo resta uguale; il pannello r
 i valori scritti: i gradi, oppure i millimetri.
 I tratti si leggono nel verso del motore: se lo inverti, il profilo si specchia e la legge resta quella scritta.
 
-In una **lineare** i tratti sono in mm di corsa della piastra e la loro somma è libera. L'alzata parte da zero e, finiti i tratti, resta all'ultimo valore.
+In una **lineare** i tratti sono in mm di corsa della piastra e la loro somma è libera, con [tutti e due i metodi](#tabella-dei-tratti). L'alzata parte da zero e, finiti i tratti, resta all'ultimo valore.
 
 Cambiando raggio base, rullo o legge le aste restano uguali e si sposta il cedente. Trascinando il cedente sul foglio cambia invece il raggio base, se non è bloccato.
 Un cedente quotato nell'Editor si sposta intero e tiene le sue quote. Cambiando tipo il cedente resta dov'è. Trascinando la camma si sposta tutto insieme.
@@ -681,7 +681,7 @@ Sotto si legge quanto avanza a ogni giro, a quanti giri arriva il motore e con q
 
 ## Metodi per la legge di moto
 
-La legge di un motore, di un attuatore o di un movimento voluto si può scrivere in modi diversi. Si sceglie in **Moto** per un motore e in **Metodo** per gli altri. Una camma che gira e una [traiettoria](#traiettoria-a-tabella) hanno la tabella dei tratti e il metodo a posizioni; una camma lineare ha solo quello a posizioni.
+La legge di un motore, di un attuatore o di un movimento voluto si può scrivere in modi diversi. Si sceglie in **Moto** per un motore e in **Metodo** per gli altri. Una camma, anche lineare, e una [traiettoria](#traiettoria-a-tabella) hanno la tabella dei tratti e il metodo a posizioni.
 
 | Metodo | Quando serve | Che cosa si scrive |
 |---|---|---|
@@ -719,12 +719,21 @@ In **Impostazioni**, in fondo alla tabella:
 |---|---|
 | Riferimento | Secondi, oppure **360° della camma** se ce n'è una che gira a velocità costante. Il ciclo dura allora un suo giro, e cambiando i giri del motore tutto resta in fase |
 | Tempi scritti come | Durata di ogni tratto, oppure istante in cui finisce. Con l'istante gli altri restano fermi e si adatta il tratto dopo |
+| Tratti scritti come | Per una camma lineare: il punto della piastra in cui finisce ogni tratto, oppure la sua lunghezza |
 | Posizioni scritte come | Arrivo, oppure spazio percorso nel tratto |
 | Corsa del ciclo | Per un motore: 0, o giri interi |
 | Le leggi durano quanto serve per stare a un'accelerazione | Raccordi e movimenti prendono la durata da un'accelerazione. Non c'è per le camme, perché il profilo cambierebbe con i giri |
 | Svuota e riparti da zero | Lascia una sosta sola |
 
-La tabella di una **camma** è sempre in gradi: tempi, velocità e accelerazioni si ricavano dal suo motore. Il giro resta di 360° e l'ultimo tratto prende i gradi che restano.
+La tabella di una **camma** che gira è sempre in gradi: tempi, velocità e accelerazioni si ricavano dal suo motore. Il giro resta di 360° e l'ultimo tratto prende i gradi che restano.
+
+La tabella di una **camma lineare** è in mm di corsa della piastra, e non si richiude:
+
+- La **pendenza** è di quanto sale il cedente per ogni mm di piastra: mm/mm, o °/mm per una leva con l'alzata in gradi. Prende il posto della velocità.
+- L'alzata parte da zero. L'ultima è libera: scrivendola non nasce un ritorno, e oltre l'ultimo tratto resta quella.
+- La lunghezza è libera. Se la piastra in un ciclo non percorre tutta la legge, una riga dice da dove a dove arriva.
+- Si parte e si finisce con pendenza zero: se il primo o l'ultimo tratto è costante, l'app aggiunge un raccordo.
+- I tempi non ci sono, perché dipendono da come si muove la piastra: si leggono nei Risultati.
 
 Nel grafico si trascinano il nodo alla fine di un tratto, di lato, e un tratto costante nella riga Velocità, in su o in giù. Il doppio clic divide un tratto, **Canc** lo toglie.
 

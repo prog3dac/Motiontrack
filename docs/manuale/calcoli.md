@@ -73,6 +73,7 @@ Se l'arrivo non è scritto k = 0, e la velocità va da v₀ a v₁ senza superar
 - Con il limite di accelerazione A un raccordo dura c₁·|v₁ − v₀|/A e un movimento √(c₂·|h|/A), con c₁ e c₂ le accelerazioni massime della legge per un cambio di velocità e per una corsa unitari.
 - La **Rampa** ha accelerazione costante, che cresce e cala con un raccordo cicloidale nel primo e nell'ultimo quarto del tratto. Da fermo a fermo accelera per metà e frena per metà.
 - In una camma, o con il riferimento a 360°, la somma delle durate è fissa: chi si allunga prende il tempo dalla sosta che segue o dall'ultimo tratto.
+- In una camma lineare le durate sono mm di corsa e le velocità pendenze ds/dx. Non c'è il legame tra ultimo e primo tratto: la pendenza è 0 ai due capi, l'alzata parte da 0 e quella finale è un punto fisso scelto da chi disegna. Un tratto è lungo almeno 0,2 mm.
 
 La legge di un altro metodo diventa una tabella solo se lo scarto tra le due curve, controllato in 2000 istanti, resta sotto un millesimo della corsa. Per ogni tratto di camma l'angolo di pressione e il raggio minimo sono quelli del profilo, cercati solo nei suoi gradi.
 
