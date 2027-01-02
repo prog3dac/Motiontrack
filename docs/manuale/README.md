@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.63.0**.
+Aggiornato alla versione **0.64.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola deformazioni, e non controlla se le aste si urtano.
@@ -681,7 +681,7 @@ Sotto si legge quanto avanza a ogni giro, a quanti giri arriva il motore e con q
 
 ## Metodi per la legge di moto
 
-La legge di un motore, di un attuatore o di un movimento voluto si può scrivere in modi diversi. Si sceglie in **Moto** per un motore e in **Metodo** per gli altri. Una camma che gira ha la tabella dei tratti e il metodo a posizioni; una traiettoria e una camma lineare hanno solo quello a posizioni.
+La legge di un motore, di un attuatore o di un movimento voluto si può scrivere in modi diversi. Si sceglie in **Moto** per un motore e in **Metodo** per gli altri. Una camma che gira e una [traiettoria](#traiettoria-a-tabella) hanno la tabella dei tratti e il metodo a posizioni; una camma lineare ha solo quello a posizioni.
 
 | Metodo | Quando serve | Che cosa si scrive |
 |---|---|---|
@@ -819,7 +819,9 @@ Un punto libero nel piano ha bisogno di **due azionamenti**. Il meccanismo deve 
 
 1. Scegli il punto e premi **Imponi traiettoria**. Il pulsante compare se ci sono almeno due azionamenti o camme, e se il punto non è a telaio né su una guida.
 2. Scegli primo e secondo azionamento: due tra motori, cilindri e attuatori, oppure due camme a disco. Una camma insieme a un altro azionamento non va bene.
-3. Scrivi per ogni tratto tempo, X e Y dalla posizione disegnata, oppure usa **⌖** e fai clic sul foglio. L'ultima posizione deve essere 0, 0.
+3. In **Metodo** scegli [Tabella dei tratti](#traiettoria-a-tabella), che separa forma e moto, oppure resta **A posizioni**. A posizioni scrivi per ogni tratto tempo, X e Y dalla posizione disegnata, oppure usa **⌖** e fai clic sul foglio. L'ultima posizione deve essere 0, 0.
+
+A posizioni il percorso può essere:
 
 | Percorso | Come si muove il punto |
 |---|---|
@@ -830,6 +832,29 @@ Un punto libero nel piano ha bisogno di **due azionamenti**. Il meccanismo deve 
 - Due camme su alberi diversi devono avere motori alla stessa velocità.
 - **Fissa** tiene solo le posizioni a fine tratto: nel mezzo i tratti non sono più dritti, e il pannello dice di quanto. Una curva continua non si può fissare; il comando completo è nel CSV.
 - Vicino a dove due aste si allineano il punto perde un grado di libertà e i comandi crescono molto: gli avvisi dicono quando.
+
+### Traiettoria a tabella
+
+Con **Metodo: Tabella dei tratti** i punti danno la forma del percorso e i tratti danno il moto, in millimetri lungo il percorso. Tutto sta nella finestra **Tratti**: il grafico sopra, il percorso sotto, la [tabella](#tabella-dei-tratti) a destra.
+
+**I punti** si chiamano P0, P1, P2… P0 è la partenza: sta nella posizione disegnata e non si sposta.
+
+- Nel disegno del percorso un punto si trascina; con due clic sulla linea se ne aggiunge uno, **Canc** toglie quello scelto e le frecce lo spostano di 1 mm (Maiusc 10, Alt 0,1). **Aggancia** lo allinea agli altri.
+- In **Percorso**, sotto i dati ricavati, ci sono X e Y di ogni punto e la sua distanza dalla partenza. **⌖** prende la posizione dal foglio.
+- Se sposti un punto, i tratti che arrivano lì lo seguono; gli altri arrivi si spostano in proporzione.
+
+| Voce | Effetto |
+|---|---|
+| Percorso | Tratti dritti, oppure una curva continua per tutti i punti |
+| Raggio degli angoli | Raggio più stretto con cui si gira. Con 0 restano spigoli vivi. Se i lati sono corti il raggio scende, e una nota dice di quanto |
+| Dopo l'ultimo punto | Si torna in P0 e il percorso si chiude, oppure ci si ferma e si torna indietro per la stessa strada. Cambiandolo i tratti ripartono da una proposta |
+
+**I tratti** si scrivono come per un attuatore. In **Arriva a** si può scrivere anche il nome di un punto, per esempio P2. Le righe punteggiate del grafico sono le distanze dei punti.
+
+- In uno spigolo vivo bisogna fermarsi. Se ci si passa in corsa c'è un urto: un cerchio rosso lo segna, e **arrotonda gli angoli** mette un raggio di 5 mm. Dove si torna indietro e in P0 non si può arrotondare.
+- **Accel. in curva**, nei dati ricavati, è quella verso l'interno della curva. L'accelerazione massima le comprende entrambe; il grafico Accelerazione mostra solo quella lungo il percorso.
+- Passando da posizioni a tabella i tratti dritti tengono lo stesso moto. Una curva continua passa dagli stessi punti ma a velocità costante, e un messaggio lo dice. Tornando a posizioni ci si ferma in ognuna.
+- Una traiettoria a tabella non si può fissare come leggi proprie: il comando completo dei due azionamenti è nel CSV.
 
 ## Tratti: le leggi in fase
 
@@ -864,13 +889,14 @@ Aprendola il disegno si riadatta nello spazio che lascia libero, se è abbastanz
 
 ### Percorso di una traiettoria
 
-Quando è scelta una traiettoria, a destra delle curve compare il suo percorso nel piano, con X e Y nella stessa scala.
+Quando è scelta una traiettoria a posizioni, a destra delle curve compare il suo percorso nel piano, con X e Y nella stessa scala.
 
 - Trascina un punto per cambiarne X e Y insieme: curve, tabella e meccanismo si aggiornano. I tempi non cambiano. Una sosta si sposta intera.
 - Con **Aggancia** il punto si allinea agli altri in orizzontale e in verticale; Alt lo sospende.
 - Doppio clic su una linea aggiunge un punto, Canc toglie quello scelto. Le quattro frecce lo spostano.
 - I numeri sono i tratti che finiscono in quel punto. Se sono più di uno, scegli prima il tratto dalla curva: il suo punto va sopra e si prende quello.
 - Il punto pieno è la partenza: sta nella posizione disegnata e non si sposta.
+- Con la tabella dei tratti il percorso sta sotto le curve e ha i gesti descritti in [Traiettoria a tabella](#traiettoria-a-tabella).
 - Se un punto è fuori dalla portata del meccanismo, lo dice il controllo in alto a destra.
 
 ### Tratti a velocità costante

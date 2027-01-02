@@ -277,7 +277,7 @@ export function tablePanels(ctx: Ctx) {
     box.append(list, el("div", { className: "actions" }, add),
       ctx.choice("Percorso", r.curve ? "smooth" : "", [["", "Tratti dritti"], ["smooth", "Curva continua"]], () => {}, () => change(s, (z) => { if (z.curve) delete z.curve; else z.curve = true; })),
       ...(r.curve ? [] : [ctx.field("Raggio degli angoli", r.r, "mm", (v) => { change(s, (z) => { z.r = v; }); return false; }, (v) => v >= 0, `Raggio degli angoli: ${s.what}`, (f) => { f(); }, { step: 1 })]),
-      ctx.choice("Dopo l'ultimo punto", r.open ? "open" : "", [["", "Si torna dritti in P0"], ["open", "Ci si ferma e si torna indietro"]], () => {}, () => { change(s, (z) => { if (z.open) delete z.open; else z.open = true; }); ctx.toast("I tratti ripartono da una proposta: il percorso ha un'altra lunghezza. Ctrl+Z torna a prima"); }));
+      ctx.choice("Dopo l'ultimo punto", r.open ? "open" : "", [["", "Si torna in P0"], ["open", "Ci si ferma e si torna indietro"]], () => {}, () => { change(s, (z) => { if (z.open) delete z.open; else z.open = true; }); ctx.toast("I tratti ripartono da una proposta: il percorso ha un'altra lunghezza. Ctrl+Z torna a prima"); }));
     return box;
   }
 

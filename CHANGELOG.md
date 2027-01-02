@@ -3,6 +3,15 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.64.0 · 2027-01-02
+
+- **Traiettorie nella tabella dei tratti**: i punti danno la forma del percorso, i tratti danno il moto in millimetri percorsi. Si sceglie in **Metodo** e si apre nella finestra **Tratti**.
+- **I punti P0, P1, P2… si trascinano** nel disegno del percorso: due clic ne aggiungono uno, **Canc** lo toglie. I tratti che arrivano in un punto lo seguono, e in **Arriva a** si può scrivere P2.
+- **Gli angoli si arrotondano** con un raggio, così si passa senza fermarsi. Uno spigolo preso in corsa è segnato in rosso, con il rimedio accanto.
+- Il percorso può chiudersi, oppure finire nell'ultimo punto e tornare per la stessa strada. Tra i dati ricavati c'è l'accelerazione in curva.
+- **Corretto**: nei dati ricavati di un attuatore a vite i giri del motore che finivano per zero perdevano gli zeri.
+- I file già salvati non cambiano. Le camme lineari si scrivono ancora a posizioni.
+
 ## 0.63.0 · 2027-01-02
 
 - **Attuatore a vite**, con sfere o trapezia: si sceglie in **Tipo di attuatore** nel pannello di un attuatore lineare, con una taglia da catalogo o misure tue. Leggi giri, coppia e potenza del motore.

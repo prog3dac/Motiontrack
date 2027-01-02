@@ -1,6 +1,6 @@
 {
   "name": "motiontrack",
-  "version": "0.63.0",
+  "version": "0.64.0",
   "description": "Disegno e simulazione cinematica di manovellismi piani",
   "type": "module",
   "private": true,
