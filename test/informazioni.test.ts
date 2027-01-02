@@ -17,7 +17,7 @@ const known = (kind: AskKind, label: string) => PANELS.some((panel) => ["mm", "Â
 describe("informazioni al passaggio del mouse", () => {
   it("ogni campo, scelta, casella e valore dei pannelli ha la sua spiegazione", () => {
     const found: [AskKind, string[]][] = [
-      ["field", [...labels(new RegExp(String.raw`\b(?:field|textField|time)\(${TEXT}`, "g")), ...labels(new RegExp(String.raw`\bfield\(${TEXT}`, "g"), editor), ...labels(new RegExp(String.raw`\bcell\([^,]+, ${TEXT}`, "g"))]],
+      ["field", [...labels(new RegExp(String.raw`\b(?:field|textField|time|opt)\(${TEXT}`, "g")), ...labels(new RegExp(String.raw`\bfield\(${TEXT}`, "g"), editor), ...labels(new RegExp(String.raw`\bcell\([^,]+, ${TEXT}`, "g"))]],
       ["field", labels(/: \["([^"]+)", "(?:mm|mm\/s|m\/sÂ²|N)"\]/g)],
       ["choice", labels(new RegExp(String.raw`\bchoice\(${TEXT}`, "g"))],
       ["check", labels(new RegExp(String.raw`\bcheck\(${TEXT}`, "g"))],

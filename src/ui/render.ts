@@ -275,9 +275,13 @@ export function drawMechanism(doc: MechDoc, pos: (id: string) => Pt, o: RenderOp
     const on = guideOf(doc, s.point)!.on, a = on.type === "ground" ? on.angle : 0, p0 = pointOf(doc, s.point)!, th = (a * Math.PI) / 180, q = pos(s.point), [t0, t1] = o.travel?.get(s.point) ?? [0, 0];
     const at = (q.x - p0.x) * Math.cos(th) + (q.y - p0.y) * Math.sin(th), lo = Math.min(t0, at) - 34 * k, hi = Math.max(t1, at) + 26 * k;
     let screw = "";
-    for (let x = lo + 3 * k; x < hi - 3 * k; x += 5 * k) screw += `M${f(x)} ${f(-14.5 * k)}l${f(3 * k)} ${f(-5 * k)}`;
+    const real = s.axis.screw, lean = real && !real.left ? -3 : 3;
+    // in una vite i filetti avanzano con la chiocciola, mentre gira
+    const from = real ? lo + 4 * k + ((((at - lo) % (5 * k)) + 5 * k) % (5 * k)) : lo + 3 * k;
+    for (let x = from; x < hi - 3 * k; x += 5 * k) screw += `M${f(x)} ${f(-14.5 * k)}l${f(lean * k)} ${f(-5 * k)}`;
+    if (real) for (const x of real.ends === "free" ? [lo] : [lo, hi]) screw += `M${f(x)} ${f(-9.5 * k)}V${f(-24.5 * k)}M${f(x - 3 * k)} ${f(-9.5 * k)}h${f(6 * k)}`;
     out.push(`<g class="m-axis${sel.has(s.point) ? " sel" : ""}" transform="translate(${f(p0.x)} ${f(-p0.y)}) rotate(${f(-a)})"><path stroke-width="${f(k)}" d="M${f(lo)} ${f(-14.5 * k)}H${f(hi)}M${f(lo)} ${f(-19.5 * k)}H${f(hi)}${screw}"/>` +
-      `${driveBox(lo - MOTOR.w * k, (-17 - MOTOR.h / 2) * k, k, -a)}<rect class="m-carriage" stroke-width="${f(1.4 * k)}" x="${f(at - 8 * k)}" y="${f(-22 * k)}" width="${f(16 * k)}" height="${f(13 * k)}"/></g>`);
+      `${driveBox(lo - MOTOR.w * k, (-17 - MOTOR.h / 2) * k, k, -a)}<rect class="m-carriage" stroke-width="${f(1.4 * k)}" x="${f(at - 8 * k)}" y="${f(-22 * k)}" width="${f(16 * k)}" height="${f(13 * k)}"/>${real ? `<path stroke-width="${f(k)}" d="M${f(at - 4 * k)} ${f(-22 * k)}v${f(13 * k)}M${f(at + 4 * k)} ${f(-22 * k)}v${f(13 * k)}"/>` : ""}</g>`);
     tag(s.name, "elem", [{ x: p0.x + (lo - 8 * k) * Math.cos(th) - 34 * k * Math.sin(th), y: p0.y + (lo - 8 * k) * Math.sin(th) + 34 * k * Math.cos(th) }]);
   }
   // movimenti voluti: le posizioni da raggiungere, unite dalla corsa

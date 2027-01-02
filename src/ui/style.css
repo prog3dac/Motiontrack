@@ -678,3 +678,6 @@ svg[data-fixed] .tl-hit[data-kind] { cursor: default; }
 .tt-facts table { width: 100%; border-collapse: collapse; margin-top: 4px; }
 .tt-facts th { font-weight: 400; color: var(--muted); text-align: left; }
 .tt-facts tr:first-child th:not(:first-child), .tt-facts td { text-align: right; padding: 1px 0 1px 8px; white-space: nowrap; }
+.fold { border-top: 1px solid var(--border); padding: 6px 0; }
+.fold summary { cursor: pointer; color: var(--muted); }
+.panel-note.bad { color: var(--warning); }

@@ -7,10 +7,12 @@ import { addRow, at, blend, type Copied, copyRows, type Env, envOf, freeArrival,
 import { camOf, cylinderOf, type MAxis, type MCam } from "../../model/doc";
 import { camMotion, camParts, pressLimit } from "../../sim/cam";
 import { camPeriod, type Lane } from "../../sim/lanes";
+import { fullScrew, type MScrew } from "../../model/screw";
 import { camTurn } from "../../sim/turn";
 import type { Ctx } from "./ctx";
 
 const NAMES: [RowLaw, string][] = [["cycloidal", "Cicloidale"], ["poly5", "Polinomiale 3-4-5"], ["modtrap", "Trapezia modif."], ["modsine", "Seno modif."], ["harmonic", "Armonica"], ["trapezoid", "Trapezia"], ["ramp", "Rampa"]];
+const gearOf = (s: MScrew) => fullScrew(s, 0);
 type Cmd = (p: TablePlan, m: Solved, e: Env) => void;
 /** elemento di cui si mostra la tabella: `kt`, `kv` e `ka` portano durate, velocità e accelerazioni nelle unità del pannello, `ks` le durate in secondi */
 interface Sheet { id: string; plan: TablePlan; what: string; pos: string; mark: string; vel: string; acc: string; kt: number; kv: number; ka: number; ks: number; deg: boolean; turns: boolean; axis?: MAxis; cam?: { c: MCam; m: CamView }; /** giro della camma a cui ci si può riferire, s */ ref: number | null; put: (fn: (p: TablePlan) => void) => void }
@@ -192,7 +194,7 @@ export function tablePanels(ctx: Ctx) {
       const line = (name: string, f: (x: typeof one) => string, bad: (x: typeof one) => boolean = () => false) => el("tr", {}, el("th", { textContent: name }), ...two.map((x) => el("td", { textContent: f(x), className: bad(x) ? "warn" : "" })));
       const time = (x: typeof one) => (s.deg ? `${show(x.T * s.kt, 1)}°${s.ks ? ` · ${show(x.T * s.ks)} s` : ""}` : `${show(x.T)} s`);
       slot.replaceChildren(el("table", {}, el("tr", {}, el("th"), el("th", { textContent: `Tratto ${i + 1}` }), el("th", { textContent: "Ciclo" })), line("Durata", time), line("Strada", (x) => `${show(x.road, 1)}${s.mark}`), line(`Velocità media, ${s.vel}`, (x) => show((x.road / x.T) * s.kv, 1)),
-        line(`Velocità max, ${s.vel}`, (x) => show(x.top * s.kv, 1), (x) => !!L.speed && x.top * s.kv > L.speed * 1.001), line(`Accel. max, ${s.acc}`, (x) => show(x.acc * s.ka, 2), (x) => !!L.accel && x.acc * s.ka > L.accel * 1.001), line(`Accel. efficace, ${s.acc}`, (x) => show(x.q * s.ka, 2)),
+        line(`Velocità max, ${s.vel}`, (x) => show(x.top * s.kv, 1), (x) => !!L.speed && x.top * s.kv > L.speed * 1.001), ...(L.screw ? [line("Motore, g/min", (x) => show((x.top * s.kv * 60 * gearOf(L.screw!).ratio) / gearOf(L.screw!).lead, 0), (x) => !!L.screw!.rpm && (x.top * s.kv * 60 * gearOf(L.screw!).ratio) / gearOf(L.screw!).lead > L.screw!.rpm * 1.001)] : []), line(`Accel. max, ${s.acc}`, (x) => show(x.acc * s.ka, 2), (x) => !!L.accel && x.acc * s.ka > L.accel * 1.001), line(`Accel. efficace, ${s.acc}`, (x) => show(x.q * s.ka, 2)),
         ...(parts ? [el("tr", {}, el("th", { textContent: "Angolo di pressione" }), ...[parts[i]!.press, press!].map((x) => el("td", { textContent: `${show(x, 1)}°`, className: x > lim! ? "warn" : "" }))), el("tr", {}, el("th", { textContent: "Raggio min. profilo" }), ...[parts[i]!.radius, radius!].map((x) => el("td", { textContent: R(x), className: x < 0 ? "warn" : "" })))] : [])));
     };
     return { node, show: shown };
