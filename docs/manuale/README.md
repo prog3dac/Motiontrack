@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.61.0**.
+Aggiornato alla versione **0.62.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola deformazioni, e non controlla se le aste si urtano.
@@ -333,7 +333,7 @@ Un clic sulla camma apre il suo pannello:
 | Avanza verso | Per una lineare, il verso di moto della piastra in cui si legge la legge |
 | Disassamento | Distanza della guida dal centro. Si cambia spostando il cedente di lato |
 
-La **legge di alzata** è divisa in tratti che fanno 360° in tutto. Per ognuno si scrivono i gradi, l'alzata a fine tratto e la legge di moto. Un tratto che lascia uguale l'alzata è una sosta. Allungando un tratto si accorcia il successivo.
+La **legge di alzata** è divisa in tratti che fanno 360° in tutto. In **Metodo** scegli se scriverla come [tabella dei tratti](#tabella-dei-tratti), che ha anche tratti costanti e raccordi, o a posizioni. Per ognuno si scrivono i gradi, l'alzata a fine tratto e la legge di moto. Un tratto che lascia uguale l'alzata è una sosta. A posizioni, allungando un tratto si accorcia il successivo.
 L'alzata di una punteria è in mm. Per una **leva oscillante** la voce **Alzata in** sceglie tra gradi della leva e millimetri al rullo, misurati lungo l'arco che percorre.
 Cambiando unità i valori si convertono e il profilo resta uguale; il pannello riporta l'alzata massima in tutte e due. Se poi cambi la lunghezza della leva restano fissi
 i valori scritti: i gradi, oppure i millimetri.
@@ -648,7 +648,7 @@ Se il meccanismo non si chiude, o una quota non lo permette, non cambia niente.
 
 Tra due punti, cilindro o attuatore, almeno un attacco deve potersi muovere: con tutti e due a telaio un errore lo dice. Se l'altro capo non spinge ancora niente, mettilo su un **corsoio a guida fissa**: «Mobile» da solo lo lascia senza guida.
 
-Il moto si scrive in una tabella. Ogni riga è un tratto: quanto dura, a che posizione arriva e con quale legge. Le posizioni si misurano da quella disegnata,
+Il moto si scrive con uno dei [metodi per la legge di moto](#metodi-per-la-legge-di-moto). In quello a posizioni ogni riga è un tratto: quanto dura, a che posizione arriva e con quale legge. Le posizioni si misurano da quella disegnata,
 che è la partenza. Una riga che non cambia posizione è una sosta. L'ultima posizione deve essere 0, perché il ciclo si ripeta; per una rotazione vanno bene anche i giri interi.
 
 I **limiti dell'asse** sono facoltativi: corsa utile, velocità, accelerazione e spinta. Se il movimento li supera un avviso dice quale, di quanto e quando.
@@ -656,15 +656,52 @@ La spinta si controlla solo se ci sono dei carichi.
 
 ## Metodi per la legge di moto
 
-La legge di un motore, di un attuatore o di un movimento voluto si può scrivere in modi diversi. Si sceglie in **Moto** per un motore e in **Metodo** per gli altri. Una traiettoria ha solo il metodo a posizioni.
+La legge di un motore, di un attuatore o di un movimento voluto si può scrivere in modi diversi. Si sceglie in **Moto** per un motore e in **Metodo** per gli altri. Una camma che gira ha la tabella dei tratti e il metodo a posizioni; una traiettoria e una camma lineare hanno solo quello a posizioni.
 
 | Metodo | Quando serve | Che cosa si scrive |
 |---|---|---|
+| Tabella dei tratti | Quasi sempre: soste, tratti costanti e raccordi in un solo elenco, con il ciclo che si chiude da solo | Legge, velocità, durata e arrivo di ogni tratto. Quello che manca si ricava |
 | A posizioni | Contano i punti da raggiungere e i tempi | Tempo, posizione e legge di ogni tratto |
 | Profilo di velocità | Contano le velocità di lavoro | Tratti a velocità costante, rampe e raccordi |
 | Posizionamento | Contano i limiti del motore, o dell'asse | Arrivi, soste, velocità e accelerazione massime |
 
-Passando a un altro metodo si parte da una legge proposta. Tornando a posizioni restano tempi, posizioni e velocità a fine tratto; dove c'era una rampa il moto cambia un po'. Annulla riporta la legge di prima.
+Passando alla tabella dei tratti il moto resta quello di prima; se non si può scrivere uguale, un messaggio lo dice e non cambia niente. Passando a un profilo o a un posizionamento si parte da una legge proposta. Tornando a posizioni restano tempi, posizioni e velocità a fine tratto; dove c'era una rampa il moto cambia un po'. Annulla riporta la legge di prima.
+
+### Tabella dei tratti
+
+Si apre nella finestra **Tratti**, accanto al grafico: nel pannello a destra restano la legge in piccolo e **Apri la tabella…**. Se scegli un altro elemento scritto così, la tabella lo segue. Ogni riga è un tratto, e si vedono tutti.
+
+| Legge | Che cos'è | Si scrive | Si ricava |
+|---|---|---|---|
+| Sosta | Sta fermo | Durata | |
+| Costante | Velocità costante | Due tra velocità, durata e arrivo | Il terzo |
+| Una legge di moto tra due velocità | Raccordo | Durata | Velocità agli estremi, prese dai tratti accanto, e arrivo |
+| Una legge di moto tra due soste | Movimento | Durata e arrivo | Velocità massima |
+
+- **Il ciclo si chiude da solo.** L'ultimo tratto che si muove arriva alla fine del ciclo, e il tratto costante che precede un arrivo fisso si adatta: se hai scritto la velocità cambia la durata, se hai scritto la durata cambia la velocità. Se per l'ultimo tratto scrivi un altro arrivo, nasce il ritorno.
+- I valori **tratteggiati** sono ricavati: scrivine uno per imporlo, vuota il campo per lasciarlo ricavare di nuovo. Dopo una modifica i valori che si sono adattati sono colorati e nel grafico resta tratteggiata la curva di prima.
+- **Aggiungi tratto** ne mette uno dopo quello scelto: dopo una sosta un movimento, dopo un movimento una sosta, e un tratto costante si divide in due. Il tipo si sceglie poi nella colonna Legge. Dove la velocità salterebbe nasce un raccordo breve.
+- **Copia…** ripete uno o più tratti, uguali o al contrario, e prima dice che cosa succederà. Si copiano movimenti interi, da fermo a fermo. La copia è indipendente: se cambi l'originale va rifatta.
+- Tra due leggi di moto vicine c'è la **velocità di passaggio**: 0 si ferma, vuota si ricava.
+- Se arrivo, durata e velocità di un raccordo non vanno d'accordo la riga lo dice, e **Correggi** lascia ricavare l'arrivo.
+- Con una **Corsa utile** dell'asse l'arrivo si può scrivere in percentuale, per esempio 50%.
+- **Dati ricavati** mostra durata, strada, velocità e accelerazioni del tratto scelto, o di quello sotto il puntatore, e del ciclo. Per una camma anche angolo di pressione e raggio minimo del profilo.
+- Invio conferma e passa alla riga sotto, Tab al campo accanto. Un avviso dice in quali tratti l'accelerazione salta.
+
+In **Impostazioni**, in fondo alla tabella:
+
+| Voce | Effetto |
+|---|---|
+| Riferimento | Secondi, oppure **360° della camma** se ce n'è una che gira a velocità costante. Il ciclo dura allora un suo giro, e cambiando i giri del motore tutto resta in fase |
+| Tempi scritti come | Durata di ogni tratto, oppure istante in cui finisce. Con l'istante gli altri restano fermi e si adatta il tratto dopo |
+| Posizioni scritte come | Arrivo, oppure spazio percorso nel tratto |
+| Corsa del ciclo | Per un motore: 0, o giri interi |
+| Le leggi durano quanto serve per stare a un'accelerazione | Raccordi e movimenti prendono la durata da un'accelerazione. Non c'è per le camme, perché il profilo cambierebbe con i giri |
+| Svuota e riparti da zero | Lascia una sosta sola |
+
+La tabella di una **camma** è sempre in gradi: tempi, velocità e accelerazioni si ricavano dal suo motore. Il giro resta di 360° e l'ultimo tratto prende i gradi che restano.
+
+Nel grafico si trascinano il nodo alla fine di un tratto, di lato, e un tratto costante nella riga Velocità, in su o in giù. Il doppio clic divide un tratto, **Canc** lo toglie.
 
 ### Profilo di velocità
 
@@ -771,7 +808,7 @@ Un punto libero nel piano ha bisogno di **due azionamenti**. Il meccanismo deve 
 
 ## Tratti: le leggi in fase
 
-**Tratti** (tasto D), o **Modifica nel grafico…** in un pannello, apre una finestra con le leggi di camme, movimenti voluti, traiettorie, motori e attuatori. Si usa in Disegno. Profili di velocità e posizionamenti hanno gesti loro: vedi [Trascinare un metodo](#trascinare-un-metodo-nella-finestra-tratti).
+**Tratti** (tasto D), o **Modifica nel grafico…** in un pannello, apre una finestra con le leggi di camme, movimenti voluti, traiettorie, motori e attuatori. Si usa in Disegno. Tabelle dei tratti, profili di velocità e posizionamenti hanno gesti loro: vedi [Tabella dei tratti](#tabella-dei-tratti) e [Trascinare un metodo](#trascinare-un-metodo-nella-finestra-tratti).
 
 La finestra si sposta trascinandola per la barra in alto e si ridimensiona da bordi e angoli. Il doppio clic sulla barra, o **⤢**, la fa riempire e poi tornare com'era. Posto e misura restano su questo computer.
 Aprendola il disegno si riadatta nello spazio che lascia libero, se è abbastanza.

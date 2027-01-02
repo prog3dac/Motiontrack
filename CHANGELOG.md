@@ -3,6 +3,16 @@
 Ogni versione pubblicata su https://prog3dac.github.io/Motiontrack/ ha un numero `maggiore.minore.correzione`.
 La versione in uso compare accanto al nome dell'app; un clic apre queste note.
 
+## 0.62.0 · 2027-01-02
+
+- **Tabella dei tratti**, nuovo metodo per camme, motori, attuatori e movimenti voluti: una riga per tratto, sosta, velocità costante o legge di moto. Il raccordo prende le velocità dai due tratti accanto, e tu scegli la legge.
+- **Il ciclo si chiude da solo**: cambiando un valore si adatta il tratto costante. I valori ricavati sono tratteggiati, e quelli cambiati si colorano.
+- Sta nella finestra **Tratti**, accanto al grafico, e segue l'elemento scelto. Tratteggiata resta la curva di prima della modifica.
+- **Copia…** ripete uno o più tratti, uguali o al contrario, e prima dice che cosa succederà.
+- **360° della camma**: motori e attuatori possono lavorare in gradi del suo giro e restare in fase quando cambiano i giri. Le camme sono sempre in gradi.
+- Per ogni tratto si leggono durata, strada, velocità e accelerazioni; per una camma anche angolo di pressione e raggio minimo del profilo.
+- I metodi di prima restano e i file già salvati non cambiano. Traiettorie e camme lineari si scrivono ancora a posizioni.
+
 ## 0.61.0 · 2027-01-01
 
 - **Profili di velocità e posizionamenti si trascinano** nella finestra **Tratti**. La riga della velocità compare da sola: lì alzi e abbassi i tratti costanti, e il nodo alla fine di ogni tratto ne cambia la durata.

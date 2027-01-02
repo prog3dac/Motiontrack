@@ -213,7 +213,7 @@ function fixCams(doc: MechDoc, w: MMotion): Fixed | string {
     const k = out.cams.find((x) => x.id === c.id)!, steps = m.law.steps;
     let at = 0;
     const nodes = steps.map((s) => { at += s; return m.law.at(at - 1e-6); }), speeds = nodes.map((x) => (x[1] * Math.PI) / 180), ends = nodes.map((x) => x[0]), low = Math.min(...ends), last = ends[ends.length - 1]!;
-    k.phase = 0;
+    k.phase = 0; delete k.plan;
     const unit = c.mm ? m.unit : 1;
     k.law = steps.map((deg, i) => ({ deg, to: Math.max(0, Math.round((Math.abs(ends[i]! - last) < 1e-5 ? last - low : ends[i]! - low) * unit * 1e4) / 1e4), ...shapeOf(w.law[i]!), ...passAt(w.law, i, Math.abs(speeds[i]!) * unit) }));
   }

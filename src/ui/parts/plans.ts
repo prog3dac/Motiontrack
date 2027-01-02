@@ -5,12 +5,13 @@ import { lawTime, runLaw } from "../../sim/drive";
 import { defaultSteps, type MAxis, type MotionStep, type Profile } from "../../model/doc";
 import { closed, compile, defaultMove, defaultSpeed, type HoldStep, MAX_MOVES, MAX_PLAN, moveParts, type MovePlan, type Plan, type Planned, type PlanStep, type SpeedPlan, toPositions } from "../../model/plan";
 import { dropPart, setSpeed } from "../../model/planedit";
+import { toTable } from "../../sim/totable";
 import type { Ctx } from "./ctx";
 
 /** unità in cui si scrivono velocità e accelerazioni: `k` è quanto vale una in unità al secondo */
 export interface PlanUnits { unit: "mm" | "°"; speed: [string, number]; acc: [string, number] }
 export const unitsOf = (unit: "mm" | "°", motor = false): PlanUnits => ({ unit, speed: motor ? ["g/min", 6] : [`${unit}/s`, 1], acc: unit === "mm" ? ["m/s²", 1000] : ["°/s²", 1] });
-export const METHODS: [string, string][] = [["law", "A posizioni"], ["speed", "Profilo di velocità"], ["move", "Posizionamento"]];
+export const METHODS: [string, string][] = [["table", "Tabella dei tratti"], ["law", "A posizioni"], ["speed", "Profilo di velocità"], ["move", "Posizionamento"]];
 
 /** come è scritta una legge, in una riga */
 export const methodText = (x: Planned) => (x.plan ? METHODS.find(([k]) => k === x.plan!.type)![1].toLowerCase() : "a posizioni");
@@ -29,12 +30,20 @@ export function planPanels(ctx: Ctx) {
       if (from) ctx.toast("Restano tempi, posizioni e velocità a fine tratto; dove c'era una rampa il moto cambia un po'. Ctrl+Z torna al metodo di prima");
       return;
     }
+    if (v === "table") {
+      // il moto resta quello di prima, scritto in un altro modo
+      const plan = was ? toTable(was, "time") : ctx.firstTable(6 * (rpm ?? 30)), law = typeof plan === "string" ? plan : compile(plan);
+      if (typeof plan === "string" || typeof law === "string") { ctx.toast(String(typeof plan === "string" ? plan : law)); return false; }
+      x.plan = plan; x.law = law; return;
+    }
     // un attuatore con i limiti di catalogo parte da quelli
     const axis = x as Partial<MAxis>, turn = rpm === undefined ? undefined : 6 * rpm;
     x.plan = v === "move" ? defaultMove(most, turn, axis.speed, axis.accel && axis.accel * 1000) : defaultSpeed(most, turn);
     x.law = compile(x.plan) as MotionStep[];
     if (was) ctx.toast("Il nuovo metodo parte da una legge proposta. Ctrl+Z torna a quella di prima");
   }
+  /** la tabella sta nella finestra Tratti: scegliendola si apre, a modifica fatta */
+  const openAfter = (id: string, v: string, done: boolean | void) => { if (v === "table" && done !== false) queueMicrotask(() => ctx.openLaws(id)); return done; };
   /** modifica il metodo e rifà la legge; se non torna dice perché e non cambia niente */
   const change = (get: () => Planned, u: PlanUnits, fn: (p: Plan) => boolean | void) => ctx.edit(() => {
     const x = get(), p = x.plan!;
@@ -70,7 +79,8 @@ export function planPanels(ctx: Ctx) {
 
   /** pannello di una legge scritta con un metodo diverso dalle posizioni */
   function planFields(id: string, get: () => Planned, u: PlanUnits, what: string, cam = 0): Node[] {
-    const { plan, law } = get() as { plan: Plan; law: MotionStep[] }, edit = (fn: (p: Plan) => boolean | void) => change(get, u, fn), T = lawTime(law), end = law[law.length - 1]!.to;
+    if (get().plan!.type === "table") return ctx.tableFields(id, get, u, what);
+    const { plan, law } = get() as { plan: MovePlan | SpeedPlan; law: MotionStep[] }, edit = (fn: (p: Plan) => boolean | void) => change(get, u, fn), T = lawTime(law), end = law[law.length - 1]!.to;
     const top = Math.max(...law.flatMap((s) => [Math.abs(s.run![0]), Math.abs(s.run![1])])), acc = Math.max(...Array.from({ length: 2001 }, (_, i) => Math.abs(runLaw(law, (T * i) / 2001).a)));
     return [planChart(law, u), ctx.lawsButton(id), ...(plan.type === "move" ? moveTable(plan, edit as (fn: (p: MovePlan) => boolean | void) => void, u, what) : speedTable(plan, law, edit as (fn: (p: SpeedPlan) => boolean | void) => void, u, what)),
       ctx.table([["Durata del ciclo", `${show(T)} s`], ["Posizione finale", `${show(end, 2)}${deg(u)}`], ["Velocità massima del profilo", `${show(top / u.speed[1], 1)} ${u.speed[0]}`], ["Accelerazione massima del profilo", `${show(acc / u.acc[1], 2)} ${u.acc[0]}`]]),
@@ -157,6 +167,6 @@ export function planPanels(ctx: Ctx) {
   }
   /** scelta del metodo, poi la sua tabella. `table` è quella a posizioni */
   const methodFields = (id: string, get: () => Planned, unit: "mm" | "°", what: string, table: () => Node[], cam = 0): Node[] => [
-    ctx.choice("Metodo", get().plan?.type ?? "law", METHODS, (v) => setMethod(get(), v)), ...(get().plan ? planFields(id, get, unitsOf(unit), what, cam) : table())];
-  return { planFields, methodFields, setMethod };
+    ctx.choice("Metodo", get().plan?.type ?? "law", METHODS, (v) => openAfter(id, v, setMethod(get(), v))), ...(get().plan ? planFields(id, get, unitsOf(unit), what, cam) : table())];
+  return { planFields, methodFields, setMethod, openAfter };
 }

@@ -61,7 +61,7 @@ export function lanesOf(whole: MechDoc, shown: (id: string) => boolean = () => t
   for (const c of doc.cams) {
     const w = motionOf(doc, c.id), rule = camLaw(doc, c), mode = c.linear ? "line" : "loop", unit = camUnit(doc, c), base = { id: c.id, kind: "cam" as const, name: c.name, target: c.id, axes: ["to" as const], path: false, smooth: false, period: camPeriod(doc, c) };
     if (!shown(c.id)) continue;
-    if (!w) { out.push({ ...base, unit, law: c.law, mode, phase: c.linear ? 0 : c.phase, value: (u, k) => lawValue(c.law, u, k, mode) }); continue; }
+    if (!w) { out.push({ ...base, unit, law: c.law, ...(c.plan ? { plan: c.plan } : {}), mode, phase: c.linear ? 0 : c.phase, value: (u, k) => lawValue(c.law, u, k, mode) }); continue; }
     if (typeof rule === "string") continue;
     const R = Math.PI / 180;
     let at = 0;

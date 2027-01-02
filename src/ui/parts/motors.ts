@@ -158,7 +158,7 @@ export function motorPanels(ctx: Ctx) {
   function commandFields(m: MMotor, get: () => MMotor): Node[] {
     const kind = ctx.choice("Moto", m.law ? m.plan?.type ?? "law" : m.swing ? "swing" : "turn", [["turn", "Rotazione continua"], ["swing", "Avanti e indietro"], ...METHODS], (v) => {
       const g = get();
-      if (METHODS.some(([k]) => k === v)) return ctx.setMethod(g, v, g.rpm || 30);
+      if (METHODS.some(([k]) => k === v)) return ctx.openAfter(g.id, v, ctx.setMethod(g, v, g.rpm || 30));
       delete g.law; delete g.plan;
       if (v === "swing") g.swing = { angle: 60 * (Math.sign(g.rpm) || 1), program: defaultProgram() }; else { delete g.swing; g.rpm ||= 30; }
     });
