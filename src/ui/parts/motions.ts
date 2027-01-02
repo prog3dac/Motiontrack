@@ -191,7 +191,7 @@ export function motionPanels(ctx: Ctx) {
   }
   function slideFields(id: string): Node[] {
     const get = () => ctx.doc.slides.find((x) => x.id === id)!, s = get(), derived = !!motionOf(ctx.doc, id);
-    return [...(derived ? derivedFields(id) : [...sourceField(id), ...ctx.methodFields(s.id, () => get().axis, "mm", s.name, () => stepTable(s.id, s.axis.law, "mm", () => get().axis.law, s.name))]), ...limitFields(s.axis, () => get().axis),
+    return [...ctx.screwFields(id, () => get().axis), ...(derived ? derivedFields(id) : [...sourceField(id), ...ctx.methodFields(s.id, () => get().axis, "mm", s.name, () => stepTable(s.id, s.axis.law, "mm", () => get().axis.law, s.name))]), ...limitFields(s.axis, () => get().axis),
       el("div", { className: "actions" }, ctx.button("Togli attuatore", () => { ctx.meant = true; ctx.edit(() => { ctx.doc.slides = ctx.doc.slides.filter((x) => x.id !== id); prune(ctx.doc); }); }))];
   }
   /** posizione voluta scelta con un clic sul foglio */

@@ -92,11 +92,11 @@ export function resultPanels(ctx: Ctx) {
       const full = y.axis || motionOf(ctx.doc, y.id) ? ctx.driveRows(driveSeries(ctx.doc, c, y.id)) : [["Corsa", `${fmt(e.max - e.min, 1)} mm`] as [string, string]];
       out.push(ctx.h3(driverName(ctx.doc, y.id)), ctx.table([...full, ["Lunghezza", `${fmt(e.min, 1)} … ${fmt(e.max, 1)} mm`],
         ...(x && x.max > 1e-6 ? [["Spinta massima", `${fmt(x.max, 1)} N ${when(ctx.doc, c, x.iMax)}`] as [string, string]] : []),
-        ...(x && x.min < -1e-6 ? [["Tiro massimo", `${fmt(-x.min, 1)} N ${when(ctx.doc, c, x.iMin)}`] as [string, string]] : [])]));
+        ...(x && x.min < -1e-6 ? [["Tiro massimo", `${fmt(-x.min, 1)} N ${when(ctx.doc, c, x.iMin)}`] as [string, string]] : []), ...ctx.screwRows(y.id)]));
     }
     for (const s of ctx.shown(ctx.doc.slides)) {
       const f = F?.drivers.find((d) => d.id === s.id), x = f && !wild ? extremes(f.effort.map(Math.abs)) : null;
-      out.push(ctx.h3(`Attuatore ${s.name}`), ctx.table([...ctx.driveRows(driveSeries(ctx.doc, c, s.id)), ...(x ? [["Spinta massima", `${fmt(x.max, 1)} N ${when(ctx.doc, c, x.iMax)}`] as [string, string]] : [])]));
+      out.push(ctx.h3(`Attuatore ${s.name}`), ctx.table([...ctx.driveRows(driveSeries(ctx.doc, c, s.id)), ...(x ? [["Spinta massima", `${fmt(x.max, 1)} N ${when(ctx.doc, c, x.iMax)}`] as [string, string]] : []), ...ctx.screwRows(s.id)]));
     }
     for (const g of motorGroups(ctx.doc)) { const m = g.find((x) => ctx.sees(x.id)); if (m && (!isSteady(ctx.doc, m) && !m.swing || motionOf(ctx.doc, m.id))) out.push(ctx.h3(`Movimento: ${driverName(ctx.doc, g[0]!.id).replace(/^M/, "m")}`), ctx.table(ctx.driveRows(driveSeries(ctx.doc, c, m.id)))); }
     // coppia che la trasmissione porta a ogni albero: serve per scegliere cinghia o ruote
@@ -213,7 +213,7 @@ export function resultPanels(ctx: Ctx) {
       const k = q === "power" ? "power" as const : "effort" as const, r = totals.find((x) => x.id === d.id);
       const p = plain.find((x) => x.id === d.id);
       return { id: d.id, name: p ? `${d.name} (tratteggiato: senza molle)` : d.name, color: ctx.colorOf(d.id), values: d[k], ...(ref && r ? { ref: aligned(ref, r[k]) } : p ? { ref: p[k] } : {}) };
-    });
+    }).concat(q === "torque" ? [...ctx.doc.slides, ...ctx.doc.cylinders].filter((x) => ctx.sees(x.id)).flatMap((x) => { const values = ctx.screwTorque(x.id); return values ? [{ id: x.id, name: `Motore di ${x.name}`, color: ctx.colorOf(x.id), values }] : []; }) : []).slice(0, 8);
   }
   const EMPTY: Partial<Record<Quantity, string>> = {
     spring: "Il meccanismo non ha molle: aggiungine una in Disegno.", twist: "Il meccanismo non ha molle di torsione: aggiungine una in Disegno.", stroke: "Il meccanismo non ha cilindri né attuatori.", rate: "Il meccanismo non ha cilindri né attuatori.", lift: "Il meccanismo non ha camme.", press: "Il meccanismo non ha camme.", mu: "L'angolo di trasmissione si calcola per quadrilateri e biella-manovella con un solo motore.",

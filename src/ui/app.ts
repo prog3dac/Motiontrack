@@ -22,6 +22,7 @@ import { crankAngle, csv } from "../sim/results";
 import type { GuideRail } from "../sim/rails";
 import type { Draft, SpeedBy } from "../sim/law";
 import { checkCycle, checkDrives } from "../sim/inverse";
+import { checkScrews } from "../sim/screw";
 import { checkCollisions, collide, type Collisions, hasPlanes } from "../sim/collisions";
 import { computeForces, type Forces, hasLoads } from "../sim/forces";
 import { mainMotor } from "../sim/drive";
@@ -57,6 +58,7 @@ import { planPanels, unitsOf } from "./parts/plans";
 import { tablePanels } from "./parts/table";
 import { pointPanels } from "./parts/points";
 import { motionPanels } from "./parts/motions";
+import { screwPanels } from "./parts/screw";
 import { springPanels } from "./parts/springs";
 import { camPanels } from "./parts/cams";
 import { linkPanels } from "./parts/links";
@@ -141,6 +143,7 @@ export function start() {
   const plansPart = planPanels(ctx);
   const tablePart = tablePanels(ctx);
   const motionsPart = motionPanels(ctx);
+  const screwPart = screwPanels(ctx);
   const springsPart = springPanels(ctx);
   const camsPart = camPanels(ctx);
   const linksPart = linkPanels(ctx);
@@ -155,7 +158,7 @@ export function start() {
   const menusPart = contextMenus(ctx);
   const createPart = createTools(ctx);
   const sheetPart = sheetDrawing(ctx);
-  const parts: Parts = { ...hitPart, ...fieldsPart, ...motorsPart, ...pointsPart, ...plansPart, ...tablePart, ...motionsPart, ...springsPart, ...camsPart, ...linksPart, ...beltsPart, ...resultsPart, ...layersPart, ...treePart, ...posesPart, ...palettesPart, ...aboutPart, ...menusPart, ...createPart, ...sheetPart };
+  const parts: Parts = { ...hitPart, ...fieldsPart, ...motorsPart, ...pointsPart, ...plansPart, ...tablePart, ...motionsPart, ...screwPart, ...springsPart, ...camsPart, ...linksPart, ...beltsPart, ...resultsPart, ...layersPart, ...treePart, ...posesPart, ...palettesPart, ...aboutPart, ...menusPart, ...createPart, ...sheetPart };
   Object.assign(ctx, parts);
   const { hitPoint, hitLinks, hit, hitId, hitSlot, pathOfSlot } = hitPart;
   const { button, note, h2, tidyTurn, tidy, check } = fieldsPart;
@@ -334,8 +337,8 @@ export function start() {
     const hits = clashes();
     if (hits) info = { ...info, issues: [...info.issues, ...checkCollisions(doc, cycle!, hits)] };
     if (cycle && (doc.motions.length || doc.slides.length || doc.cylinders.some((c) => c.axis))) {
-      const limited = [...doc.slides, ...doc.cylinders].some((x) => x.axis?.force !== undefined);
-      info = { ...info, issues: [...info.issues, ...checkDrives(doc, cycle, limited ? forces() : null)] };
+      const limited = [...doc.slides, ...doc.cylinders].some((x) => x.axis?.force !== undefined || x.axis?.screw), loads = limited ? forces() : null;
+      info = { ...info, issues: [...info.issues, ...checkDrives(doc, cycle, loads), ...checkScrews(doc, cycle, loads).map((x) => ({ level: "warning" as const, ...x }))] };
     }
   }
   /** urti lungo il ciclo; null se nessun elemento ha un piano */

@@ -1,6 +1,6 @@
 # Motiontrack: manuale d'uso
 
-Aggiornato alla versione **0.62.0**.
+Aggiornato alla versione **0.63.0**.
 
 Motiontrack disegna manovellismi piani e ne calcola il moto: posizioni, traiettorie, velocità, accelerazioni e forze.
 Può anche cercare il meccanismo che segue una traiettoria. Non calcola deformazioni, e non controlla se le aste si urtano.
@@ -126,6 +126,9 @@ La **forma** dice che elemento è, il **colore** che ruolo ha. Con più livelli 
 | Arco blu con due frecce | Motore avanti e indietro; con tre tacche è a posizioni |
 | Sigla «M2 = M1», bianca con il bordo blu | Il motore M2 segue M1. Con il meno, «M2 = −M1», gira al contrario |
 | Blocco nero con la «M» | Motore elettrico di un attuatore lineare: un cilindro pneumatico non ce l'ha |
+| Due linee lisce con un carrello | Attuatore lineare generico su guida |
+| Vite con i filetti, supporti e chiocciola con la flangia | Attuatore a vite. Tre sfere nella chiocciola: a ricircolo di sfere; chiocciola rigata e filetti a spigoli: trapezia. Il simbolo non è in scala, e l'inclinazione dei filetti dice il verso dell'elica |
+| Ruota dentata piccola accanto alla «M» | Riduttore a vite senza fine tra motore e vite |
 | Arco nero sottile | Albero trascinato da una trasmissione: non ha un motore suo |
 | Puleggia con le razze | Gira con l'albero. Senza razze è un rullo folle |
 | Linea a tratto e punto su una camma | Percorso dell'asse del rullo rispetto alla camma. Quello del secondo rullo è marrone, a tratto e due punti |
@@ -653,6 +656,28 @@ che è la partenza. Una riga che non cambia posizione è una sosta. L'ultima pos
 
 I **limiti dell'asse** sono facoltativi: corsa utile, velocità, accelerazione e spinta. Se il movimento li supera un avviso dice quale, di quanto e quando.
 La spinta si controlla solo se ci sono dei carichi.
+
+### Attuatore a vite
+
+In **Tipo di attuatore**, nel pannello di un attuatore lineare dei due montaggi, scegli **A vite con sfere** o **A vite trapezia**: un motore fa girare la vite e la chiocciola, che non gira, porta il carrello. Poi scegli la **Vite** da un elenco di taglie, o **Altre misure** per scrivere diametro, passo e, se è trapezia, numero di principi.
+Una **vite senza fine** in senso stretto muove una ruota e non un carrello: qui c'è come riduttore. Con **Generico** contano solo il moto e i limiti dell'asse.
+
+Sotto si legge quanto avanza a ogni giro, a quanti giri arriva il motore e con quale coppia. Servono masse e forze nei **Carichi**: senza, la coppia è solo quella per far girare la vite. Se qualcosa non basta, un avviso dice che cosa e, quando c'è, propone la taglia più piccola che va bene.
+
+| Dati ricavati | Significato |
+|---|---|
+| Coppia di punta, efficace, da fermo | La più alta del ciclo, quella che scalda il motore e quella per reggere il carico nelle soste. Comprendono i rendimenti |
+| Senza coppia | Se a motore spento il carico può far girare la vite. In verticale allora serve un freno |
+| Giri ammessi | Il più basso tra l'80% della velocità critica e il limite della chiocciola a sfere |
+| Spinta ammessa | La più bassa tra metà del carico di punta, quella che regge il nocciolo e il carico dinamico |
+| Durata della chiocciola | Ore di lavoro, per le viti a sfere. Sotto 10000 c'è un avviso |
+| Pressione sui filetti, pressione per velocità | Per le trapezie, con i limiti di una chiocciola in bronzo |
+
+**Altri dati** raccoglie supporti, distanza tra i supporti, nocciolo, verso dell'elica, rendimento o attrito, carico dinamico o lunghezza della chiocciola, coppia a vuoto, riduttore e dati del motore. In grigio ci sono i valori ricavati o tipici: scrivi quelli del catalogo quando li hai. I limiti del motore vuoti non si controllano.
+
+- Le taglie a sfere hanno nocciolo e carico dinamico del catalogo NTN-SNR, viti rullate e chiocciole SC. Le trapezie sono quelle ISO a un principio.
+- In Simula giri, coppia e potenza sono tra i risultati, e la coppia è nel grafico **Coppia motori**. Nella tabella dei tratti si leggono i giri del motore di ogni tratto.
+- Non sono calcolati il rapporto d'inerzia tra carico e motore, l'inerzia del riduttore, il riscaldamento e la curva di coppia del motore. La scelta finale va confermata sul catalogo del fornitore.
 
 ## Metodi per la legge di moto
 

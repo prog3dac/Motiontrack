@@ -7,6 +7,7 @@
 import { compile, type Plan, readPlan } from "./plan";
 import { readTable, tableCam, type TablePlan } from "./table";
 import { type MFriction, readFriction } from "./friction";
+import { type MScrew, readScrew } from "./screw";
 import { addTorsion, torsionStands } from "./torsion";
 import { nextColor, seatBelts, settleLayers } from "./layers";
 import { alignBelts, beltNet } from "./belts";
@@ -178,6 +179,8 @@ export interface MAxis {
   accel?: number;
   /** N */
   force?: number;
+  /** attuatore a vite: senza, il tipo non è indicato e si controllano solo i limiti */
+  screw?: MScrew;
 }
 export const AXIS_LIMITS = ["stroke", "speed", "accel", "force"] as const;
 
@@ -1047,6 +1050,8 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
     const a = (v ?? {}) as Partial<MAxis>, out: MAxis = planned(a, 40);
     for (const k of AXIS_LIMITS) { const x = a[k]; if (num(x) && x > 0) out[k] = x; }
     if (a.hold === true && out.stroke !== undefined) out.hold = true;
+    const screw = readScrew(a.screw);
+    if (screw) out.screw = screw;
     return out;
   };
   d.guides = arr<MGuide>(r.guides).filter((g) => g.on && fresh(g.id) &&

@@ -191,6 +191,10 @@ export interface Parts {
   slideFields: (id: string) => Node[];
   motionFields: (on: MMotion["on"]) => Node[];
   limitFields: (a: MAxis, get: () => MAxis) => Node[];
+  // --- screw.ts
+  screwFields: (id: string, get: () => MAxis) => Node[];
+  screwRows: (id: string) => [string, string][];
+  screwTorque: (id: string) => number[] | null;
   constFields: (law: LawStep[], mode: LawMode, o: { unit: "mm" | "°"; rate: number; per: string; keep: boolean; path: boolean; change: (fn: (d: Draft) => unknown) => boolean; }) => Node[];
   fixedOf: (m: MMotion) => Fixed | string;
   driveRows: (d: DriveSeries) => [string, string][];
