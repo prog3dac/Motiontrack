@@ -62,6 +62,20 @@ La posizione è s₀ + v₀·t + (v₁ − v₀)·T·P(x) + k·p(x), dove P è l
 La velocità automatica è la media armonica delle velocità medie dei due tratti, 2·m₁·m₂/(m₁ + m₂): è sempre sotto il doppio della più bassa. Due tratti di una traiettoria sono sulla stessa retta se le direzioni differiscono meno di 2°.
 Accanto a un tratto a velocità costante resta il polinomio di quinto grado descritto sopra, con la velocità del nodo dall'altra parte.
 
+### Tabella dei tratti
+
+Ogni riga è una sosta, un tratto costante o una legge di moto. Una legge tra le velocità v₀ e v₁, con durata T e spazio h, è quella delle [velocità nei nodi](#velocità-nei-nodi): il cambio di velocità, più la stessa legge da fermo a fermo per lo spazio che manca, k = h − (v₀ + v₁)·T/2.
+Se l'arrivo non è scritto k = 0, e la velocità va da v₀ a v₁ senza superarle. Una riga segnala il contrario quando le supera di più del 2%.
+
+- Sono **punti fissi** gli arrivi scritti e la fine del ciclo, cioè l'ultimo tratto che si muove. Il tratto costante che li precede assorbe la differenza: con la velocità v scritta dura (spazio che resta)/v; con la durata scritta v si ricava tenendo conto che cambiano anche gli spazi dei raccordi accanto.
+- La velocità di passaggio ricavata tra due leggi è quella che azzera in media il termine k nei due tratti; è 0 se tornano indietro.
+- I valori dipendono l'uno dall'altro anche in cerchio, perché l'ultimo tratto tocca il primo: si ripete il calcolo finché non cambiano più, entro 10⁻¹¹ in proporzione. Se non si fermano, o un tratto durerebbe meno di 5 ms, la modifica non si fa.
+- Con il limite di accelerazione A un raccordo dura c₁·|v₁ − v₀|/A e un movimento √(c₂·|h|/A), con c₁ e c₂ le accelerazioni massime della legge per un cambio di velocità e per una corsa unitari.
+- La **Rampa** ha accelerazione costante, che cresce e cala con un raccordo cicloidale nel primo e nell'ultimo quarto del tratto. Da fermo a fermo accelera per metà e frena per metà.
+- In una camma, o con il riferimento a 360°, la somma delle durate è fissa: chi si allunga prende il tempo dalla sosta che segue o dall'ultimo tratto.
+
+La legge di un altro metodo diventa una tabella solo se lo scarto tra le due curve, controllato in 2000 istanti, resta sotto un millesimo della corsa. Per ogni tratto di camma l'angolo di pressione e il raggio minimo sono quelli del profilo, cercati solo nei suoi gradi.
+
 ### Profilo di velocità
 
 Con x = t/T, p(x) la legge scelta, P e Q i suoi integrali primo e secondo da 0 a x:
