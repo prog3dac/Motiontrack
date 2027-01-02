@@ -4,6 +4,7 @@
  */
 import { type MotionStep, type Profile, PROFILE_IDS } from "./doc";
 import { integrals } from "./profiles";
+import { readTable, scaleTable, tableLaw, type TablePlan } from "./table";
 
 /** velocità costante: si scrive quanto dura oppure quanto percorre. Con velocità zero è una sosta */
 export interface HoldStep { kind: "hold"; v: number; time?: number; dist?: number }
@@ -32,7 +33,7 @@ export interface MovePlan {
   blend: number;
   profile: Profile;
 }
-export type Plan = SpeedPlan | MovePlan;
+export type Plan = SpeedPlan | MovePlan | TablePlan;
 
 export const MAX_PLAN = 36;
 export const MAX_MOVES = 12;
@@ -41,6 +42,7 @@ const text = (v: number, n = 3) => String(Math.round(v * 10 ** n) / 10 ** n).rep
 /** tratti della legge, o perché non si può ricavare. `unit` e `speed` servono solo per scrivere il motivo */
 export function compile(p: Plan, unit = "", speed = (v: number) => `${text(v)} ${unit}/s`): MotionStep[] | string {
   if (p.type === "speed") return speedLaw(p, unit, speed);
+  if (p.type === "table") { const law = tableLaw(p, { v: speed }); return typeof law === "string" ? law : law.map(({ span, to, profile, run }) => ({ time: span, to, profile, run })); }
   const law = moveParts(p).flat();
   return law.some((s) => s.run!.some((v) => v)) ? placed(law, p.moves[p.moves.length - 1]!.to) : "Serve almeno uno spostamento: scrivi una posizione diversa da quella di partenza";
 }
@@ -127,6 +129,7 @@ function travelled(s: MotionStep): number {
 /** la stessa legge con le posizioni moltiplicate per `k`, anche negativo */
 export const scaleStep = <S extends { to: number; pass?: "auto" | number; run?: [number, number, number, number] }>(s: S, k: number): S => ({ ...s, to: k * s.to || 0, ...(typeof s.pass === "number" ? { pass: Math.abs(k) * s.pass } : {}), ...(s.run ? { run: s.run.map((v) => k * v || 0) as [number, number, number, number] } : {}) });
 export function scalePlan(p: Plan, k: number): Plan {
+  if (p.type === "table") return scaleTable(p, k);
   if (p.type === "move") return { ...p, moves: p.moves.map((m) => ({ ...m, to: k * m.to || 0 })), speed: Math.abs(k) * p.speed, acc: Math.abs(k) * p.acc };
   return { ...p, total: k * p.total || 0, steps: p.steps.map((s): PlanStep => s.kind === "hold" ? { ...s, v: k * s.v || 0, ...(s.dist === undefined ? {} : { dist: k * s.dist }) } : s.kind === "ramp" && s.acc !== undefined ? { ...s, acc: Math.abs(k) * s.acc } : { ...s }) };
 }
@@ -162,6 +165,7 @@ export function defaultMove(h: number, turn?: number, speed?: number, acc?: numb
 /** metodo letto da un file: se non è valido si lascia stare e valgono i tratti */
 export function readPlan(raw: unknown): Plan | undefined {
   const r = raw as Partial<SpeedPlan> | null, q = raw as Partial<MovePlan> | null, num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v), pos = (v: unknown): v is number => num(v) && v > 0;
+  if (q && (q as { type?: unknown }).type === "table") return readTable(raw);
   const law = (v: unknown): Profile => PROFILE_IDS.find((k) => k === v && k !== "const") ?? "cycloidal";
   if (q && q.type === "move") {
     if (!Array.isArray(q.moves) || !q.moves.length || q.moves.length > MAX_MOVES || !pos(q.speed) || !pos(q.acc) || !q.moves.every((m) => m && num(m.to) && num(m.hold) && m.hold >= 0)) return undefined;
@@ -192,6 +196,7 @@ export function relaw(x: Planned): boolean {
 }
 /** lo stesso metodo con il ciclo chiuso su `total`: con uno spostamento in più, o con il tratto costante più lungo che ci riesce. null se nessuno può */
 export function closed<P extends Plan>(p: P, total: number): P | null {
+  if (p.type === "table") return { ...p, total };
   if (p.type === "move") return p.moves.length < MAX_MOVES ? { ...p, moves: [...p.moves, { to: total, hold: p.moves[p.moves.length - 1]!.hold }] } : null;
   const law = compile(p);
   if (typeof law === "string") return null;

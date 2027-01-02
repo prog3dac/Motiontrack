@@ -5,6 +5,7 @@
  */
 
 import { compile, type Plan, readPlan } from "./plan";
+import { readTable, tableCam, type TablePlan } from "./table";
 import { type MFriction, readFriction } from "./friction";
 import { addTorsion, torsionStands } from "./torsion";
 import { nextColor, seatBelts, settleLayers } from "./layers";
@@ -310,7 +311,7 @@ export interface MCylinder {
 /** tratto della legge di una camma: in `deg` gradi (mm per una camma lineare) l'alzata arriva a `to`. Se era già a quel valore è una sosta */
 /** alzata per punti: gradi di camma, alzata (mm o gradi) e sue derivate rispetto alla rotazione in radianti */
 export interface CamCurve { u: number[]; s: number[]; v: number[]; a: number[]; /** gradi di ogni tratto */ steps: number[]; kinks: boolean }
-export interface MCamStep extends Ramps, Passing { deg: number; to: number; profile: Profile }
+export interface MCamStep extends Ramps, Passing { deg: number; to: number; profile: Profile; /** velocità e accelerazioni agli estremi, per grado: solo nei tratti ricavati da una tabella */ run?: [number, number, number, number] }
 
 /**
  * Come la camma tocca il cedente: rullo sul profilo esterno, rullo in una gola, nervatura chiusa
@@ -339,6 +340,8 @@ export interface MCam {
   phase: number;
   /** tratti nell'ordine in cui passano sotto il rullo; insieme fanno 360° e l'alzata riparte da dove finisce l'ultimo */
   law: MCamStep[];
+  /** tabella da cui si ricavano i tratti */
+  plan?: TablePlan;
   /** senza un motore sul corpo: la legge si legge ruotando in senso orario; in una lineare, muovendosi contro la direzione della guida */
   cw?: boolean;
   /** raggio base bloccato (altezza base di una lineare), mm: a ogni modifica il cedente si sposta per rispettarlo. Se manca, il raggio si legge dal disegno */
@@ -1036,6 +1039,10 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
     const plan = readPlan(x.plan), law = plan && compile(plan);
     return plan && law && typeof law !== "string" ? { law, plan } : { law: steps(x.law, to) };
   };
+  const tabled = (c: MCam, law: MCamStep[]): Pick<MCam, "law" | "plan"> => {
+    const plan = c.linear === true ? undefined : readTable(c.plan), own = plan?.deg && tableCam(plan);
+    return plan && own && typeof own !== "string" ? { law: own, plan } : { law };
+  };
   const axis = (v: unknown): MAxis => {
     const a = (v ?? {}) as Partial<MAxis>, out: MAxis = planned(a, 40);
     for (const k of AXIS_LIMITS) { const x = a[k]; if (num(x) && x > 0) out[k] = x; }
@@ -1068,7 +1075,7 @@ function readDoc(raw: unknown, top: boolean): MechDoc {
     const law = steps.map((s): MCamStep => ({ deg: c.linear === true || Math.abs(sum - 360) < 1e-6 ? s.deg : (s.deg * 360) / sum, to: s.to, profile: PROFILE_IDS.find((x) => x === s.profile) ?? "cycloidal", ...rampsOf(s), ...passOf(s) }));
     return { id: c.id, name: String(c.name ?? c.id), type: CAM_TYPES.find((x) => x === c.type) ?? "roller", ...(c.linear === true ? { linear: true } : {}),
       link: c.link, pivot: c.pivot, point: c.point, roller: num(c.roller) && c.roller >= 0 ? c.roller : 0, phase: num(c.phase) ? c.linear === true ? c.phase : ((c.phase % 360) + 360) % 360 : 0,
-      law: law.length ? law : defaultLaw(10), ...(c.cw === true ? { cw: true } : {}), ...(num(c.base) && c.base > 0 ? { base: c.base } : {}), ...(num(c.base2) && c.base2 > 0 ? { base2: c.base2 } : {}), ...(num(c.rib) && c.rib > 0 ? { rib: c.rib } : {}), ...(c.mm === true ? { mm: true } : {}) };
+      ...tabled(c, law.length ? law : defaultLaw(10)), ...(c.cw === true ? { cw: true } : {}), ...(num(c.base) && c.base > 0 ? { base: c.base } : {}), ...(num(c.base2) && c.base2 > 0 ? { base2: c.base2 } : {}), ...(num(c.rib) && c.rib > 0 ? { rib: c.rib } : {}), ...(c.mm === true ? { mm: true } : {}) };
   });
   d.belts = arr<MBelt>(r.belts).filter((b) => Array.isArray(b.wheels) && fresh(b.id)).map((b) => {
     const module = num(b.module) && b.module > 0 ? b.module : 0, teeth = (w: MBeltWheel) => Math.max(MIN_TEETH, Math.round(num(w.z) ? w.z : w.d / module));

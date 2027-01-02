@@ -1,8 +1,8 @@
 /** Finestra dei tratti: le leggi di camme e movimenti sullo stesso asse, da modificare trascinando nodi e tratti. */
 import type { MechDoc, MotionStep } from "../model/doc";
-import type { Plan } from "../model/plan";
-import { dropPart, type Part, partAt, setDuration, setSpeed, splitPart, stepOfPart } from "../model/planedit";
-import { type Axis, type Draft, dropNode, endOf, isLocked, isStill, lawSpan, lift, liftGroup, roams, shiftEnd, shiftStep, split, startOf } from "../sim/law";
+import type { HoldStep, Plan } from "../model/plan";
+import { dropPart, isHold, type Part, partAt, setDuration, setSpeed, splitPart, stepOfPart, timeOf } from "../model/planedit";
+import { type Axis, type Draft, dropNode, endOf, isLocked, isStill, lawSpan, lift, liftGroup, roams, shiftEnd, shiftStep, spanOf, split, startOf } from "../sim/law";
 import { groupLanes, type Lane, type LaneGroup, lanesOf, lawPoint, pace, pieces, spots } from "../sim/lanes";
 import { ticks } from "./graph";
 import { fmt } from "./render";
@@ -17,6 +17,8 @@ export interface TimelineHost {
   /** elementi scelti sul foglio */
   picked: () => ReadonlySet<string>;
   pick: (l: Lane) => void;
+  /** riga della tabella scelta nel grafico */
+  part: (id: string, n: number) => void;
   /** gradi al secondo dell'albero di riferimento, se ce n'è uno */
   degrees: () => number | null;
   /** trascinamento: ogni passo riparte dal meccanismo com'era all'inizio */
@@ -93,6 +95,13 @@ export class Timeline {
 
   /** sceglie la corsia di un elemento e il suo tratto */
   show(id: string, step = 0) { this.lane = id; this.step = step; this.node = false; }
+  /** sceglie la riga `n` della tabella di una corsia, come nel pannello */
+  mark(id: string, n: number, draw: boolean) {
+    const l = lanesOf(this.host.doc(), this.host.seen).find((x) => x.id === id);
+    if (this.lane !== id || l?.plan?.type !== "table" || this.grab) return;
+    this.step = stepOfPart(l.plan, { n, rest: false });
+    if (draw) { this.node = false; this.draw(); }
+  }
   /** posizione del cursore, s */
   get at() { return this.time; }
   /** avanza il cursore; falso se l'asse non è nel tempo */
@@ -153,7 +162,7 @@ export class Timeline {
     if (focus) this.bar.querySelector<HTMLElement>(`[data-k="${focus}"]`)?.focus();
     this.svg.toggleAttribute("data-fixed", !!l?.fixed);
   }
-  private choose(l: Lane, i: number, node: boolean) { this.lane = l.id; this.step = i; this.node = node; this.host.pick(l); }
+  private choose(l: Lane, i: number, node: boolean) { this.lane = l.id; this.step = i; this.node = node; if (l.plan?.type === "table") this.host.part(l.id, partAt(l.plan, i).n); this.host.pick(l); }
 
   // --- disegno --------------------------------------------------------------------------------
   /** scrive un punto dell'asse nell'unità scelta */
@@ -236,7 +245,7 @@ export class Timeline {
             if (w > text.length * 6.4 + 8) s += `<text class="tl-text" x="${x + w / 2}" y="${y + h / 2 + 4}" text-anchor="middle">${text}</text>`;
           }
         });
-        if (!l.fixed) l.law.forEach((_, i) => { if (l.plan ? this.gripped(l, i) && (l.plan.type === "speed" ? l.plan.close !== i : partAt(l.plan, i).rest) : !isLocked(l.law, i, l.mode)) for (const t of spots(g, l, endOf(l.law, i))) s += `<rect class="tl-edge" data-kind="edge" data-lane="${idx}" data-i="${i}" data-c="to" data-t="${t}" x="${X(t) - 6}" y="${y + 3}" width="12" height="${h - 6}"/>`; });
+        if (!l.fixed) l.law.forEach((_, i) => { if (l.plan ? this.gripped(l, i) && (l.plan.type === "speed" ? l.plan.close !== i : l.plan.type === "table" || partAt(l.plan, i).rest) : !isLocked(l.law, i, l.mode)) for (const t of spots(g, l, endOf(l.law, i))) s += `<rect class="tl-edge" data-kind="edge" data-lane="${idx}" data-i="${i}" data-c="to" data-t="${t}" x="${X(t) - 6}" y="${y + 3}" width="12" height="${h - 6}"/>`; });
       } else {
         const list = l ? [{ lane: l, axis: r.axis! }] : [...tracks].sort((a, b) => Number(a.lane === act) - Number(b.lane === act));
         // nelle curve sovrapposte ogni unità ha la sua scala
@@ -251,7 +260,7 @@ export class Timeline {
           s += `<path class="tl-curve${dim ? " dim" : ""}"${t.lane.fixed || (t.axis === "y" && !l) ? ` stroke-dasharray="7 4"` : ""} stroke="${this.host.color(t.lane)}" d="${d}"/>`;
           s += dim ? `<path class="tl-hit" data-pick="${g.lanes.indexOf(t.lane)}" d="${d}"/>` : handles(t.lane, t.axis, Y);
         }
-        if (l) s += gutter(l, `${l.name}${l.path ? (r.axis === "y" ? " Y" : " X") : ""}`, [`${dec(at(l, this.time, r.axis!))} ${l.unit}`, l.fixed ? "ricavata" : l.plan ? (l.plan.type === "speed" ? "profilo" : "posizionam.") : ""].filter(Boolean), h);
+        if (l) s += gutter(l, `${l.name}${l.path ? (r.axis === "y" ? " Y" : " X") : ""}`, [`${dec(at(l, this.time, r.axis!))} ${l.unit}`, l.fixed ? "ricavata" : l.plan ? ({ speed: "profilo", move: "posizionam.", table: "" })[l.plan.type] : ""].filter(Boolean), h);
         else g.lanes.forEach((q, i) => { s += `<g data-pick="${i}"><rect class="tl-chip${q === act ? " on" : ""}" x="4" y="${y + 4 + i * 27}" width="${x0 > 90 ? 56 : 36}" height="22" rx="6" stroke="${this.host.color(q)}"/><text class="tl-name" x="${x0 > 90 ? 32 : 22}" y="${y + 19 + i * 27}" text-anchor="middle" style="fill:${this.host.color(q)}">${esc(q.name.slice(0, x0 > 90 ? 7 : 4))}</text></g>`; });
       }
       y = yb + 8;
@@ -284,9 +293,9 @@ export class Timeline {
       return o;
     }
     law.forEach((s, i) => {
-      const hold = (l.plan as { steps: { kind: string }[] }).steps[i]!.kind === "hold", edge = (t: number, e: number) => l.value(lawPoint(g, l, t) + e, "to")[1] * r;
+      const hold = l.plan!.type === "table" ? s.profile === "const" && s.run![0] === s.run![1] : isHold(l.plan!, i), edge = (t: number, e: number) => l.value(lawPoint(g, l, t) + e, "to")[1] * r;
       for (const p of pieces(g, l, i)) {
-        const n = hold ? 1 : 12, e = s.time * 1e-6, d = Array.from({ length: n + 1 }, (_, j) => { const t = p.a + ((p.b - p.a) * j) / n; return `${j ? "L" : "M"}${X(t).toFixed(1)} ${Y(hold ? s.run![0] * r : edge(t, j === 0 ? e : j === n ? -e : 0)).toFixed(1)}`; }).join("");
+        const n = hold ? 1 : 12, e = spanOf(s) * 1e-6, d = Array.from({ length: n + 1 }, (_, j) => { const t = p.a + ((p.b - p.a) * j) / n; return `${j ? "L" : "M"}${X(t).toFixed(1)} ${Y(hold ? s.run![0] * r : edge(t, j === 0 ? e : j === n ? -e : 0)).toFixed(1)}`; }).join("");
         if (sel.includes(i)) o += `<path class="tl-on" stroke-width="${this.node ? 2.6 : 5}" d="${d}"/>`;
         o += `<path class="tl-hit${hold ? " tl-up" : ""}" ${data("step", i, p.end)} d="${d}"/>`;
       }
@@ -302,9 +311,13 @@ export class Timeline {
     const p = k.lane.plan!, { n, rest } = k.part!, hint = k.kind === "bar" ? "Nel ciclogramma si trascina il bordo destro dei blocchi" : "";
     if (k.kind === "limit") return "limit";
     if (p.type === "move") return hint ? `${hint} delle soste` : k.kind === "edge" ? "time" : k.kind === "node" ? (rest ? "time" : "to") : rest ? "to" : "Trascina il nodo di arrivo per la posizione, quello a fine sosta per la sua durata";
+    if (p.type === "table") {
+      if (k.kind === "node" || k.kind === "edge") return p.deg && n === p.rows.length - 1 ? "L'ultimo tratto finisce sempre a 360°" : "time";
+      return hint || (!k.rate ? "I nodi cambiano la durata; la velocità si trascina nella riga Velocità" : p.rows[n]!.k === "c" ? "speed" : "Si trascina la velocità dei tratti costanti: gli altri la prendono da quelli accanto");
+    }
     if (k.kind === "node" || k.kind === "edge") return n === p.close ? `Il tratto ${n + 1} chiude il ciclo: la sua durata si ricava dalla corsa totale` : "time";
     if (hint) return hint;
-    if (p.steps[n]!.kind !== "hold") return "Di rampe e raccordi si trascina il nodo finale, che ne cambia la durata";
+    if (!isHold(p, n)) return "Di rampe e raccordi si trascina il nodo finale, che ne cambia la durata";
     return k.rate ? "speed" : "La velocità si trascina nella riga Velocità; il nodo finale cambia la durata";
   }
   private moveMethod(k: Exclude<Grab, { kind: "ruler" }>, x: number, y: number, free: boolean) {
@@ -314,10 +327,10 @@ export class Timeline {
     let meet: { t: number; to: string | null } | null = null, tip = (_p: Plan, _law: MotionStep[]) => "", run: (p: Plan, law: MotionStep[]) => string | void = () => {};
     k.guide = null;
     if (k.what === "time") {
-      const to = this.snapTo(k, k.t + dx, free), from = plan.type === "move" ? plan.moves[part.n]!.hold : start[i]!.time, time = from + (to.to ? to.t - k.t : dx) * r, q = l.period! < 1 ? 0.005 : 0.01;
+      const to = this.snapTo(k, k.t + dx, free), from = timeOf(plan, start, part.n), time = from + (to.to ? to.t - k.t : dx) * r, q = l.mode === "loop" ? 1 : l.period! < 1 ? 0.005 : 0.01;
       if (to.to) meet = to;
       run = (p, law) => setDuration(p, law, part.n, to.to ? time : Math.max(plan.type === "move" ? 0 : q, Math.round(time / q) * q));
-      tip = (p, law) => `dura ${dec(p.type === "move" ? p.moves[part.n]!.hold : law[part.n]!.time, 3)} s`;
+      tip = (p, law) => `dura ${dec(timeOf(p, law, part.n), 3)}${l.mode === "loop" ? "°" : " s"}`;
     } else if (k.what === "to") {
       const was = (plan as Plan & { type: "move" }).moves[part.n]!.to, want = was - (y - k.y) * perPx, last = part.n === (plan as Plan & { type: "move" }).moves.length - 1, home = l.unit === "°" ? 360 * Math.round(want / 360) : 0, q = Timeline.rise(l);
       // l'ultimo arrivo si aggancia a dove il ciclo si chiude
@@ -325,12 +338,13 @@ export class Timeline {
       run = (p) => { if (p.type === "move") p.moves[part.n]!.to = Number(v.toPrecision(12)); };
       tip = () => `a ${dec(v)} ${l.unit}`;
     } else if (k.what === "speed") {
-      const was = start[i]!.run![0] / rk, want = was - (y - k.y) * perPx;
-      let v = roundTo(want, perPx), near = 7 * perPx;
+      // la velocità di una camma è per grado: si legge al secondo, se si sa quanto gira
+      const per = l.mode === "loop" ? r : 1, px = perPx * per, was = (start[i]!.run![0] / rk) * per, want = was - (y - k.y) * px;
+      let v = roundTo(want, px), near = 7 * px;
       // si aggancia allo zero e alle velocità degli altri tratti costanti
       if (snap && plan.type === "speed") for (const s of [0, ...plan.steps.flatMap((s, j) => (s.kind === "hold" && j !== part.n ? [s.v / rk, -s.v / rk] : []))]) if (Math.abs(s - want) < near) { near = Math.abs(s - want); v = s; }
-      run = (p, law) => (p.type === "speed" ? setSpeed(p, law, part.n, v * rk) : undefined);
-      tip = () => (v ? `${dec(v)} ${unit}` : "fermo");
+      run = (p, law) => (p.type === "move" ? undefined : setSpeed(p, law, part.n, (v * rk) / per));
+      tip = () => (v ? `${dec(v)} ${k.group.unit === "s" ? unit : "mm/°"}` : "fermo");
     } else {
       const v = roundTo(Math.max(perPx, (plan as Plan & { type: "move" }).speed / rk - Math.sign(i) * (y - k.y) * perPx), perPx);
       run = (p) => { if (p.type === "move") p.speed = v * rk; };
@@ -351,13 +365,13 @@ export class Timeline {
     this.host.applyPlan(l, (p, law) => {
       if (!way) { const why = dropPart(p, part.n); if (!why) pick(p, { n: Math.max(0, part.n - 1), rest: false }); return why; }
       if (way[0]) {
-        const why = setDuration(p, law, part.n, (p.type === "move" ? p.moves[part.n]!.hold : law[part.n]!.time) + way[0] * k * (l.period! < 1 ? 0.005 : 0.01));
+        const why = setDuration(p, law, part.n, timeOf(p, law, part.n) + way[0] * k * (l.mode === "loop" ? 1 : l.period! < 1 ? 0.005 : 0.01));
         pick(p, part);
         return why;
       }
       if (p.type === "move") { p.moves[part.n]!.to = Number((p.moves[part.n]!.to + way[1] * k * Timeline.rise(l)).toPrecision(12)); pick(p, part); return; }
-      const rk = rateOf(l)[1], top = Math.max(...law.flatMap((s) => [Math.abs(s.run![0]), Math.abs(s.run![1])])) / rk, s = p.steps[part.n]!;
-      return setSpeed(p, law, part.n, s.kind === "hold" ? Number((s.v + way[1] * k * rk * (top > 20 ? 1 : top > 2 ? 0.1 : 0.01)).toPrecision(12)) : 0);
+      const rk = rateOf(l)[1], top = Math.max(...law.flatMap((s) => [Math.abs(s.run![0]), Math.abs(s.run![1])])) / rk, was = !isHold(p, part.n) ? null : p.type === "table" ? p.rows[part.n]!.v ?? 0 : (p.steps[part.n] as HoldStep).v;
+      return setSpeed(p, law, part.n, was !== null ? Number((was + way[1] * k * rk * (top > 20 ? 1 : top > 2 ? 0.1 : 0.01)).toPrecision(12)) : 0);
     });
   }
 

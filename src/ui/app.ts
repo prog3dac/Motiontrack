@@ -25,6 +25,8 @@ import { checkCycle, checkDrives } from "../sim/inverse";
 import { checkCollisions, collide, type Collisions, hasPlanes } from "../sim/collisions";
 import { computeForces, type Forces, hasLoads } from "../sim/forces";
 import { mainMotor } from "../sim/drive";
+import { syncTurns } from "../sim/turn";
+import { tableCam } from "../model/table";
 import { computeCycle, type Cycle, type Sample, sampleAt, whyStuck } from "../sim/cycle";
 import { followerOf } from "../sim/cam";
 import { holdBases } from "../sim/apply";
@@ -52,6 +54,7 @@ import { hitTools } from "./parts/hit";
 import { fieldTools } from "./parts/fields";
 import { motorPanels } from "./parts/motors";
 import { planPanels, unitsOf } from "./parts/plans";
+import { tablePanels } from "./parts/table";
 import { pointPanels } from "./parts/points";
 import { motionPanels } from "./parts/motions";
 import { springPanels } from "./parts/springs";
@@ -126,6 +129,7 @@ export function start() {
     get isOff() { return isOff; }, get toggleLayer() { return toggleLayer; }, get onlyLayer() { return onlyLayer; }, get title() { return title; },
     get snapPt() { return snapPt; }, get snapV() { return snapV; }, get toWorld() { return toWorld; }, get baseName() { return baseName; },
     get lostWheels() { return lostWheels; }, get send() { return send; }, get fileName() { return fileName; },
+    markRow: (id, n, draw) => { if (!$("#laws").hidden) timeline.mark(id, n, draw); },
     posAt, reference, forces, clashes, goTo, toast, edit, look, reveal, setTool, refresh, runCommand, changeLaw, setMode, renderPalette, fit, showLayers, showKinds,
     showRows, raiseSkeleton, open, begin, closeDialogs,
   };
@@ -135,6 +139,7 @@ export function start() {
   const motorsPart = motorPanels(ctx);
   const pointsPart = pointPanels(ctx);
   const plansPart = planPanels(ctx);
+  const tablePart = tablePanels(ctx);
   const motionsPart = motionPanels(ctx);
   const springsPart = springPanels(ctx);
   const camsPart = camPanels(ctx);
@@ -150,7 +155,7 @@ export function start() {
   const menusPart = contextMenus(ctx);
   const createPart = createTools(ctx);
   const sheetPart = sheetDrawing(ctx);
-  const parts: Parts = { ...hitPart, ...fieldsPart, ...motorsPart, ...pointsPart, ...plansPart, ...motionsPart, ...springsPart, ...camsPart, ...linksPart, ...beltsPart, ...resultsPart, ...layersPart, ...treePart, ...posesPart, ...palettesPart, ...aboutPart, ...menusPart, ...createPart, ...sheetPart };
+  const parts: Parts = { ...hitPart, ...fieldsPart, ...motorsPart, ...pointsPart, ...plansPart, ...tablePart, ...motionsPart, ...springsPart, ...camsPart, ...linksPart, ...beltsPart, ...resultsPart, ...layersPart, ...treePart, ...posesPart, ...palettesPart, ...aboutPart, ...menusPart, ...createPart, ...sheetPart };
   Object.assign(ctx, parts);
   const { hitPoint, hitLinks, hit, hitId, hitSlot, pathOfSlot } = hitPart;
   const { button, note, h2, tidyTurn, tidy, check } = fieldsPart;
@@ -403,7 +408,7 @@ export function start() {
   function changed(before: string, swap = false) {
     // il comando di un motore vale anche per quello che segue e per quelli che lo seguono
     if (!swap) syncMotors(JSON.parse(before) as MechDoc, doc);
-    alignShafts(doc); nameMotors(doc);
+    alignShafts(doc); nameMotors(doc); syncTurns(doc);
     const idle = alignBelts(doc);
     // un raggio base bloccato vale più della modifica: il cedente torna alla sua distanza, o la modifica non si fa
     const stuck = swap ? null : holdBases(JSON.parse(before) as MechDoc, doc);
@@ -1055,6 +1060,11 @@ export function start() {
   }
   /** modifica il metodo da cui si ricava una legge; torna perché non si può */
   function changePlan(id: string, fn: (p: Plan, law: MotionStep[]) => string | void): string | null {
+    if (camOf(doc, id)?.plan) {
+      let why: string | void = undefined;
+      const done = camEdit(id, (k) => { why = fn(k.plan!, k.law as unknown as MotionStep[]); const law = why || tableCam(k.plan!); if (typeof law === "string") { why = law; return false; } k.law = law; });
+      return done ? null : why ?? "Con questi valori la camma non si può costruire";
+    }
     const x: Planned | undefined = doc.motions.find((m) => m.id === id) ?? doc.motors.find((m) => m.id === id) ?? doc.slides.find((s) => s.id === id)?.axis ?? cylinderOf(doc, id)?.axis;
     if (!x?.plan || !x.law) return "Questa legge non si modifica qui";
     const why = fn(x.plan, x.law);
@@ -1069,6 +1079,7 @@ export function start() {
     doc: () => doc, seen: sees, picked: () => sel, can: () => !!cycle, toast,
     color: (l) => (l.kind === "motion" ? "var(--given)" : colorOf(l.id)),
     pick: (l) => { if (pick) pick = null; if (!sel.has(l.target) || sel.size > 1) sel = new Set([l.target]); refresh(); },
+    part: (id, n) => tablePart.chooseRow(id, n),
     degrees: () => { const m = mainMotor(doc); return m && m.rpm ? 6 * Math.abs(m.rpm) : null; },
     begin: () => { const now = JSON.stringify(doc); lawDrag = { before: now, good: now }; },
     live: (l, fn) => {

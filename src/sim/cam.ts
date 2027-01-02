@@ -320,10 +320,29 @@ export interface CamReport {
   outer: number;
 }
 export function camReport(c: MCam, m: CamMotion): CamReport {
-  const r: CamReport = { press: 0, pressAt: 0, radius: Infinity, radiusAt: 0, lift: m.law.top, outer: 0 }, list = angles(m), n = list.length;
+  const r: CamReport = { press: 0, pressAt: 0, radius: Infinity, radiusAt: 0, lift: m.law.top, outer: 0 };
+  scan(c, m, (at, press, rho, far) => {
+    if (press > r.press) { r.press = press; r.pressAt = at; }
+    if (rho < r.radius) { r.radius = rho; r.radiusAt = at; }
+    r.outer = Math.max(r.outer, far);
+  });
+  r.press /= rad;
+  return r;
+}
+/** angolo di pressione massimo e raggio minimo del profilo in ogni tratto; `ends` sono i gradi in cui finiscono */
+export function camParts(c: MCam, m: CamMotion, ends: number[]): { press: number; radius: number }[] {
+  const out = ends.map(() => ({ press: 0, radius: Infinity }));
+  scan(c, m, (at, press, rho) => out.forEach((x, i) => {
+    if (at < (i ? ends[i - 1]! : 0) - 1e-6 || at > ends[i]! + 1e-6) return;
+    x.press = Math.max(x.press, press / rad); x.radius = Math.min(x.radius, rho);
+  }));
+  return out;
+}
+/** percorre il profilo: punto della legge, angolo di pressione in radianti, raggio, distanza dal centro */
+function scan(c: MCam, m: CamMotion, see: (at: number, press: number, rho: number, far: number) => void) {
+  const list = angles(m), n = list.length;
   for (const k of m.mate ? [m, m.mate] : [m]) list.forEach((a, i) => {
     const p = k.at(a), last = i === n - 1;
-    if (p.press > r.press) { r.press = p.press; r.pressAt = a / m.per; }
     let rho = Math.min(p.rho, p.rho2);
     // tra due tratti la direzione può cambiare di colpo: lo spigolo convesso non si può seguire
     const next = list[(i + 1) % n]!, gap = next - a, small = Math.abs(gap) < 1e-6 * (m.linear ? list[n - 1]! : 1) || (!m.linear && last);
@@ -332,11 +351,8 @@ export function camReport(c: MCam, m: CamMotion): CamReport {
       const bend = (q.nx - p.nx) * p.tx + (q.ny - p.ny) * p.ty;
       if (bend > 0.002 || (c.type === "groove" && bend < -0.002)) rho = Math.min(rho, -c.roller);
     }
-    if (rho < r.radius) { r.radius = rho; r.radiusAt = a / m.per; }
-    r.outer = Math.max(r.outer, Math.hypot(p.x, p.y) + (c.type === "groove" ? c.roller : -c.roller));
+    see(a / m.per, p.press, rho, Math.hypot(p.x, p.y) + (c.type === "groove" ? c.roller : -c.roller));
   });
-  r.press /= rad;
-  return r;
 }
 /** spessore minimo e massimo di una nervatura, mm: dove la spinta è inclinata i due fianchi si avvicinano */
 export function ribRange(c: MCam, m: CamMotion): [number, number] {

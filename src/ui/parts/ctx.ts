@@ -2,6 +2,7 @@
 import type { Center, Drag, Hit, Rail, Tool } from "./shared";
 import type { PlanUnits } from "./plans";
 import type { Planned } from "../../model/plan";
+import type { TablePlan } from "../../model/table";
 import type { StepOptions } from "../steps";
 import type { Pt } from "../render";
 import type { MenuGroups, MenuItem } from "../menu";
@@ -95,6 +96,8 @@ export interface Own {
   refresh: () => void;
   runCommand: (id: string) => void;
   lawsButton: (id: string) => HTMLButtonElement;
+  /** sceglie nella finestra Tratti la riga `n` della tabella */
+  markRow: (id: string, n: number, draw: boolean) => void;
   changeLaw: (id: string, fn: (d: Draft) => unknown, keep?: boolean) => boolean;
   setMode: (on: boolean) => void;
   showSkeleton: (on: boolean) => void;
@@ -192,6 +195,11 @@ export interface Parts {
   planFields: (id: string, get: () => Planned, u: PlanUnits, what: string, cam?: number) => Node[];
   methodFields: (id: string, get: () => Planned, unit: "mm" | "°", what: string, table: () => Node[], cam?: number) => Node[];
   setMethod: (x: Planned, v: string, rpm?: number) => boolean | void;
+  // --- table.ts
+  tableFields: (id: string, get: () => Planned, u: PlanUnits, what: string) => Node[];
+  camPlan: (c: MCam, m: CamMotion) => Node[];
+  firstTable: (v: number) => TablePlan;
+  chooseRow: (id: string, n: number) => void;
   // --- springs.ts
   ownFriction: (id: string) => Node[];
   lockRow: (held: boolean, sign: string, toggle: () => void, row: HTMLElement) => Node;
@@ -216,6 +224,7 @@ export interface Parts {
   readonly PLATE_NAMES: Partial<Record<CamType, string>>;
   readonly CAM_NAMES: Record<CamType, string>;
   lockBase: (id: string, on: boolean) => void;
+  camEdit: (id: string, fn: (c: MCam) => boolean | void, base?: number) => boolean;
   // --- links.ts
   towards: (a: Pt, back: boolean) => string;
   editBelt: (id: string) => void;
